@@ -1322,8 +1322,8 @@ fn compose_phase_prompt(
     // Never leak budget/stakes into fresh read-only `review` briefs (Rule 4).
     if phase_name == "adjudicate" {
         out.push_str(&format!("- Round budget: `{round_budget}`\n"));
-        let report_a = run_dir.join("review_a/findings-A.md");
-        let report_b = run_dir.join("review_b/findings-B.md");
+        let report_a = run_dir.join("r1a/findings.md");
+        let report_b = run_dir.join("r1b/findings.md");
         if last_name == "review_b" && report_a.is_file() && report_b.is_file() {
             out.push_str(&format!(
                 "- Reviewer A report (Neon): `{}`\n- Reviewer B report (Helium): `{}`\n",

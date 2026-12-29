@@ -53,13 +53,15 @@ fn pairs(pairs: &[(String, String)]) -> Value {
 
 /// Optional in-session policy for ACP `session/request_permission` requests (used by Antigravity so never-list
 /// commands are always denied immediately and `--away` runs proceed without stalling on safe worktree calls).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AutoPermission {
     #[default]
     None,
     Antigravity {
         read_only: bool,
         away: bool,
+        /// Optional phase output directory where a `read_only` role is still permitted to write its reports.
+        allowed_write_dir: Option<PathBuf>,
     },
 }
 

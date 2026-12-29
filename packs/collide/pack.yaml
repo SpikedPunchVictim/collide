@@ -185,7 +185,7 @@ workflows:
         prompt: review
         label: r1-A
         on_cold: fresh
-        outputs: [findings-A.md]
+        outputs: [findings.md]
         required_sections: [verdict, findings, acceptance, "checks run"]
         then: review_b
       review_b:
@@ -193,7 +193,7 @@ workflows:
         prompt: review
         label: r1-B
         on_cold: fresh
-        outputs: [findings-B.md]
+        outputs: [findings.md]
         required_sections: [verdict, findings, acceptance, "checks run"]
         then: adjudicate
       review:

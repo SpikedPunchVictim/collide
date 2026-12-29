@@ -398,9 +398,16 @@ impl AcpSession {
                 writes: vec![Outgoing::Reply(cancelled_reply(&message["id"]))],
             };
         }
-        if let AutoPermission::Antigravity { read_only, away } = self.options.auto_permission {
+        if let AutoPermission::Antigravity {
+            read_only,
+            away,
+            ref allowed_write_dir,
+        } = self.options.auto_permission
+        {
             let (raw_id, request) = self.build_request(message);
-            if let Some(reply) = antigravity::check_permission(&request, read_only, away) {
+            if let Some(reply) =
+                antigravity::check_permission(&request, read_only, away, allowed_write_dir.as_deref())
+            {
                 let (label, outcome) = match reply {
                     PermissionReply::Allow {} => {
                         let opt = request

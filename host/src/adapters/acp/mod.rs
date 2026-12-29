@@ -112,7 +112,7 @@ impl AcpAdapter {
     ) -> Result<AgentFeed, String> {
         let mut options = AcpOptions::new(cwd.to_path_buf(), String::new())
             .with_mcp_servers(self.mcp_servers.clone())
-            .with_auto_permission(self.auto_permission)
+            .with_auto_permission(self.auto_permission.clone())
             .with_usage(
                 self.profile
                     .usage_report
@@ -177,7 +177,7 @@ impl AgentAdapter for AcpAdapter {
     fn session(&self, request: &LaunchRequest) -> Box<dyn AgentSession + Send> {
         let mut options = AcpOptions::new(request.cwd.clone(), request.prompt.clone())
             .with_mcp_servers(self.mcp_servers.clone())
-            .with_auto_permission(self.auto_permission)
+            .with_auto_permission(self.auto_permission.clone())
             .with_usage(
                 self.profile
                     .usage_report

@@ -410,6 +410,8 @@ fn first_phase() -> String {
 /// always stay within the 103-byte `SUN_LEN` limit even when `runs_dir` sits under `Application Support/Collide`.
 fn short_phase_folder(phase: &str) -> &str {
     match phase {
+        "review_a" => "r1a",
+        "review_b" => "r1b",
         "adjudicate" => "adj",
         "closing_fix" => "cfix",
         "acceptance" => "acc",
@@ -443,6 +445,8 @@ pub(crate) fn phase_of(id: &str) -> &str {
         _ => id,
     };
     match stem {
+        "r1a" => "review_a",
+        "r1b" => "review_b",
         "rev" => "review",
         "adj" => "adjudicate",
         "cfix" => "closing_fix",
@@ -1973,9 +1977,11 @@ impl FileRuns {
             ctx.read_only_status = None;
         }
         let is_agy = is_antigravity(&ctx.role().agent);
+        let phase_dir = run_dir.join(ctx.phase_id());
         let agy_policy = AutoPermission::Antigravity {
             read_only: ctx.role().read_only,
             away: ctx.presence == Presence::Absent,
+            allowed_write_dir: Some(phase_dir),
         };
         let prompt_for_request = if is_agy && !active_definition.trim().is_empty() {
             format!("{}\n\n---\n\n{}", active_definition.trim(), first_turn)
@@ -2333,6 +2339,7 @@ impl FileRuns {
                 .with_auto_permission(AutoPermission::Antigravity {
                     read_only: request.role.read_only,
                     away: ctx.presence == Presence::Absent,
+                    allowed_write_dir: Some(phase_dir.clone()),
                 })
                 .feed(&request, &phase_dir)
         } else {
@@ -3455,6 +3462,7 @@ impl FileRuns {
                 AutoPermission::Antigravity {
                     read_only: role.read_only,
                     away: presence == Presence::Absent,
+                    allowed_write_dir: Some(dir.to_path_buf()),
                 },
             );
             return match adapter.rebuild_feed_in(&cwd, model.as_ref(), dir) {
