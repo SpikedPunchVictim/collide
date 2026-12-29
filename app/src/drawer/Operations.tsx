@@ -32,28 +32,59 @@ export function saidOf({ result, queued, confirmation }: TaskApplyResultOutput):
   return confirmation?.reason ?? 'Nothing was applied.'
 }
 
+/** The task's version as read when a form opened, so a change made while the person types is a conflict. */
+export function heldVersion(owner: OwnerClient, boardId: string, taskKey: string) {
+  const read = () => {
+    const version = owner.rpc('task.get', { board: boardId, id: taskKey }).then((got) => got.task?.version)
+    version.catch(() => {}) // Said at submit, which awaits it.
+    return version
+  }
+  let held = read()
+  return {
+    version: () => held,
+    /** After a conflict or a failed read, so the next submit can succeed. */
+    retake: () => {
+      held = read()
+    },
+  }
+}
+
+export type HeldVersion = ReturnType<typeof heldVersion>
+
+/** Apply an op with the version held for its form; `held` is null for an op that takes none. */
+export async function sendOp(
+  owner: OwnerClient,
+  boardId: string,
+  taskKey: string,
+  op: string,
+  args: Record<string, unknown>,
+  held: HeldVersion | null,
+): Promise<TaskApplyResultOutput> {
+  let version: string | undefined
+  try {
+    version = await held?.version()
+  } catch (failure) {
+    held?.retake()
+    throw failure
+  }
+  const answer = await owner.rpc('task.apply', {
+    board: boardId,
+    ...(takesNoItem(op) ? { source: taskKey.slice(0, taskKey.indexOf(':')) } : {}),
+    apply: { op, ...(takesNoItem(op) ? {} : { id: taskKey }), ...(version ? { version } : {}), args },
+  })
+  if (answer.result?.outcome === 'conflict') held?.retake()
+  return answer
+}
+
 export function Operations({ owner, boardId, taskKey, ops, create, stamp, onOpenTask, onDone }: OperationsProps) {
   const [open, setOpen] = useState<string | null>(null)
   const [applied, setApplied] = useState(0)
   const all = [...ops.filter((op) => op.name !== 'create'), ...(create === null ? [] : [create])]
   const chosen = all.find((op) => op.name === open)
-  const source = taskKey.slice(0, taskKey.indexOf(':'))
 
-  const submit = async (op: OpDecl, args: Record<string, unknown>): Promise<string | null> => {
+  const submit = async (op: OpDecl, args: Record<string, unknown>, held: HeldVersion | null): Promise<string | null> => {
     try {
-      const version = takesNoVersion(op.name)
-        ? null
-        : (await owner.rpc('task.get', { board: boardId, id: taskKey })).task?.version
-      const answer = await owner.rpc('task.apply', {
-        board: boardId,
-        ...(takesNoItem(op.name) ? { source } : {}),
-        apply: {
-          op: op.name,
-          ...(takesNoItem(op.name) ? {} : { id: taskKey }),
-          ...(version ? { version } : {}),
-          args,
-        },
-      })
+      const answer = await sendOp(owner, boardId, taskKey, op.name, args, held)
       const said = saidOf(answer)
       if (said !== null) return said
       setOpen(null)
@@ -86,11 +117,30 @@ export function Operations({ owner, boardId, taskKey, ops, create, stamp, onOpen
         </div>
       )}
       {chosen === undefined ? null : (
-        <OpForm key={`${taskKey}|${chosen.name}`} op={chosen} onSubmit={(args) => submit(chosen, args)} />
+        <OpenOp
+          key={`${taskKey}|${chosen.name}`}
+          op={chosen}
+          hold={() => (takesNoVersion(chosen.name) ? null : heldVersion(owner, boardId, taskKey))}
+          onSubmit={(args, held) => submit(chosen, args, held)}
+        />
       )}
       <Record owner={owner} boardId={boardId} read={`${stamp}|${applied}`} />
     </div>
   )
+}
+
+/** One opening of a form: it lasts until the form closes, or another op or task is shown. */
+function OpenOp({
+  op,
+  hold,
+  onSubmit,
+}: {
+  op: OpDecl
+  hold: () => HeldVersion | null
+  onSubmit: (args: Record<string, unknown>, held: HeldVersion | null) => Promise<string | null>
+}) {
+  const [held] = useState(hold)
+  return <OpForm op={op} onSubmit={(args) => onSubmit(args, held)} />
 }
 
 function Record({ owner, boardId, read }: { owner: OwnerClient; boardId: string; read: string }) {

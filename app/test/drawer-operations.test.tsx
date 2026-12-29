@@ -1,8 +1,9 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { OpForm } from '../src/drawer/OpForm.tsx'
-import { Operations, RecordView, saidOf } from '../src/drawer/Operations.tsx'
+import { heldVersion, Operations, RecordView, saidOf, sendOp } from '../src/drawer/Operations.tsx'
 import { argsOf, fieldsOf } from '../src/drawer/ops.ts'
+import type { OwnerClient } from '../src/owner/client.ts'
 import { TasksWorld } from './support/tasks-world.ts'
 
 // The drawer's operation forms and Record (ts-0387-wu), over a source with one argument of each type.
@@ -109,6 +110,27 @@ describe('the drawer operations', () => {
       'Waiting: a rebase is in progress',
     )
     expect(saidOf({ result: { outcome: 'refused', message: 'No.' } })).toBe('No.')
+  })
+})
+
+describe('the version an op sends', () => {
+  test('is the one from when the form opened, and is taken again after a conflict', async () => {
+    let version = 'v1'
+    const sent: unknown[] = []
+    const owner = {
+      rpc: async (method: string, params: { apply: { version?: string } }) => {
+        if (method === 'task.get') return { task: { version } }
+        sent.push(params.apply.version)
+        return { result: { outcome: params.apply.version === version ? 'ok' : 'conflict' } }
+      },
+    } as unknown as OwnerClient
+    const held = heldVersion(owner, 'b-alpha', 'plan:ts-0001-aa')
+    version = 'v2' // An edit made while the person types.
+    const send = () => sendOp(owner, 'b-alpha', 'plan:ts-0001-aa', 'move', {}, held)
+
+    expect(saidOf(await send())).toBe('This task changed. Try again.')
+    expect(saidOf(await send())).toBeNull()
+    expect(sent).toEqual(['v1', 'v2'])
   })
 })
 
