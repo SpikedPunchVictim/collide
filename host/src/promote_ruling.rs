@@ -188,6 +188,15 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
     {
         return Err(PromoteError::SymlinkRefused(full));
     }
+    // A linked folder on the way there would take the write out of the repository.
+    if let Some(linked) = full
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != req.repo_root)
+        .find(|dir| fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_symlink()))
+    {
+        return Err(PromoteError::SymlinkRefused(linked.to_path_buf()));
+    }
 
     let existing = match fs::read_to_string(&full) {
         Ok(content) => content,
@@ -217,7 +226,9 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
                 &[rel_str],
                 "Promote owner review ruling to repository instructions",
             )
-            .map_err(|e| PromoteError::RecordFailed(e.to_string()))?;
+            .map_err(|e| {
+                PromoteError::RecordFailed(format!("the rule was written but not committed: {e}"))
+            })?;
             commit = Some(sha);
         }
     }

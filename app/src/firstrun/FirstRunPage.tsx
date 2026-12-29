@@ -4,7 +4,7 @@
 // named with its fix and the board still opens, as does `gh` signed out (an optional check, shown only for a folder
 // with GitHub to read). Nothing is written into the folder from here. It is a function of its props, so a test draws
 // it for every state.
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useId, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -26,6 +26,8 @@ export interface FirstRunPageProps {
   readonly onOpen: () => void
   readonly onCheckAgain: () => void
   readonly onMakeRepo: () => void
+  /** The stack presets the folder shows, drawn above what was found in it. */
+  readonly presets?: ReactNode
   /** What the clipboard is written with, for a test. */
   readonly write?: (text: string) => Promise<void>
 }
@@ -60,6 +62,7 @@ export function FirstRunPage(props: FirstRunPageProps) {
               ))}
             </ul>
           )}
+          {props.presets}
           <h2 className="font-semibold">Found in this folder</h2>
           <ul aria-label="Found in this folder" className="flex flex-col gap-1">
             <li>

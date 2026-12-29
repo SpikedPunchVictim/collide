@@ -24,6 +24,8 @@ import { memoryStore } from './tasks/folds.ts'
 import { githubSignedOutQuietly } from './tasks/model.ts'
 import { EcosystemBanner } from './settings/EcosystemCaches.tsx'
 import { FirstRunPage } from './firstrun/FirstRunPage.tsx'
+import { RulingOffers } from './runs/ruling-offer.tsx'
+import { FolderPresets } from './firstrun/StackPresetsBanner.tsx'
 import { GitInitWindow } from './firstrun/GitInitWindow.tsx'
 import type { Check } from './firstrun/model.ts'
 import { makeScratch } from './firstrun/scratch.ts'
@@ -377,7 +379,7 @@ function Window({
       />
     </div>
   )
-  return (
+  const page = (
     <Peek
       owner={owner}
       boardId={missing ? null : state.boardId}
@@ -544,6 +546,11 @@ function Window({
                 onOpen={() => void openFirst()}
                 onCheckAgain={() => first?.folder != null && void look(first.folder)}
                 onMakeRepo={() => setMakingRepo(true)}
+                presets={
+                  first?.folder == null ? null : (
+                    <FolderPresets owner={owner} folder={first.folder} stamp={first.checks} />
+                  )
+                }
               />
             ) : state.loading ? (
               <section aria-label="Tasks">
@@ -693,5 +700,10 @@ function Window({
         ) : null}
       </WorkingContext.Provider>
     </Peek>
+  )
+  return (
+    <RulingOffers owner={owner} boardId={missing ? null : state.boardId}>
+      {page}
+    </RulingOffers>
   )
 }

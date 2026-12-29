@@ -38,6 +38,7 @@ import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
 import { unkept } from './follow-ups.ts'
+import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import { FLAG_STAYS_WORDS, refFindingPieces } from './ref-findings.ts'
 import type { LoopState } from './state.ts'
 import {
@@ -422,12 +423,15 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
 function AskHumanItem(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
   const { item, sending, actions } = props
   const [reply, setReply] = useState('')
+  const offerRuling = useOfferRuling()
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const submitText = (event: FormEvent) => {
     event.preventDefault()
     if (reply.trim() === '' || actions.answerText === undefined) return
     void actions.answerText(item.id, reply.trim()).then((err) => {
-      if (err === null) setReply('')
+      if (err !== null) return
+      setReply('')
+      offerRuling({ source: item.task ?? item.run ?? item.id, rule: `${item.title}: ${reply.trim()}` })
     })
   }
   return (

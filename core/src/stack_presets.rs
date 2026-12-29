@@ -3,11 +3,14 @@
 //! Pure declarative data and marker matching with zero filesystem I/O so `core` tests cover single-stack and
 //! polyglot repos directly, and `host` simply feeds top-level directory names from a repository root.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Supported built-in stack presets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum StackKind {
     RustCargo,
@@ -18,11 +21,13 @@ pub enum StackKind {
 }
 
 /// Declarative zero-config preset for one technology stack.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StackPreset {
     pub kind: StackKind,
     pub id: String,
     pub name: String,
+    /// The top-level files that showed the stack, such as `Cargo.toml`. Empty for a preset no repository was read for.
+    pub source: String,
     pub fast_check: String,
     pub full_check: String,
     pub allowed_hosts: Vec<String>,
@@ -45,6 +50,7 @@ pub fn rust_cargo_preset() -> StackPreset {
         kind: StackKind::RustCargo,
         id: "rust-cargo".to_string(),
         name: "Rust (Cargo)".to_string(),
+        source: String::new(),
         fast_check: "cargo check --workspace".to_string(),
         full_check: "cargo test --workspace".to_string(),
         allowed_hosts: vec![
@@ -61,6 +67,7 @@ pub fn node_pnpm_preset() -> StackPreset {
         kind: StackKind::NodePnpm,
         id: "node-pnpm".to_string(),
         name: "Node / TypeScript (pnpm)".to_string(),
+        source: String::new(),
         fast_check: "pnpm typecheck".to_string(),
         full_check: "pnpm test".to_string(),
         allowed_hosts: vec!["registry.npmjs.org".to_string()],
@@ -73,6 +80,7 @@ pub fn node_npm_preset() -> StackPreset {
         kind: StackKind::NodeNpm,
         id: "node-npm".to_string(),
         name: "Node / TypeScript (npm)".to_string(),
+        source: String::new(),
         fast_check: "npm run typecheck".to_string(),
         full_check: "npm test".to_string(),
         allowed_hosts: vec!["registry.npmjs.org".to_string()],
@@ -85,6 +93,7 @@ pub fn python_pytest_preset() -> StackPreset {
         kind: StackKind::PythonPytest,
         id: "python-pytest".to_string(),
         name: "Python (pytest)".to_string(),
+        source: String::new(),
         fast_check: "pytest -q -x".to_string(),
         full_check: "pytest".to_string(),
         allowed_hosts: vec!["pypi.org".to_string(), "files.pythonhosted.org".to_string()],
@@ -97,6 +106,7 @@ pub fn go_preset() -> StackPreset {
         kind: StackKind::Go,
         id: "go".to_string(),
         name: "Go".to_string(),
+        source: String::new(),
         fast_check: "go vet ./...".to_string(),
         full_check: "go test ./...".to_string(),
         allowed_hosts: vec!["proxy.golang.org".to_string(), "sum.golang.org".to_string()],
@@ -108,22 +118,33 @@ pub fn go_preset() -> StackPreset {
 pub fn detect_stack_presets(top_level_entries: &[String]) -> Vec<StackPreset> {
     let entries: BTreeSet<&str> = top_level_entries.iter().map(String::as_str).collect();
     let mut found = Vec::new();
-    if entries.contains("Cargo.toml") {
-        found.push(rust_cargo_preset());
-    }
+    let mut add = |preset: StackPreset, markers: &[&str]| {
+        let source: Vec<&str> = markers
+            .iter()
+            .copied()
+            .filter(|marker| entries.contains(marker))
+            .collect();
+        if !source.is_empty() {
+            found.push(StackPreset {
+                source: source.join(", "),
+                ..preset
+            });
+        }
+    };
+    add(rust_cargo_preset(), &["Cargo.toml"]);
     if entries.contains("package.json") {
-        if entries.contains("pnpm-lock.yaml") || entries.contains("pnpm-workspace.yaml") {
-            found.push(node_pnpm_preset());
+        let pnpm = ["pnpm-lock.yaml", "pnpm-workspace.yaml"];
+        if pnpm.iter().any(|marker| entries.contains(marker)) {
+            add(
+                node_pnpm_preset(),
+                &["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"],
+            );
         } else {
-            found.push(node_npm_preset());
+            add(node_npm_preset(), &["package.json"]);
         }
     }
-    if entries.contains("pyproject.toml") || entries.contains("pytest.ini") {
-        found.push(python_pytest_preset());
-    }
-    if entries.contains("go.mod") {
-        found.push(go_preset());
-    }
+    add(python_pytest_preset(), &["pyproject.toml", "pytest.ini"]);
+    add(go_preset(), &["go.mod"]);
     found
 }
 

@@ -8,35 +8,27 @@ describe('StackPresetsBanner', () => {
     expect(renderToString(<StackPresetsBanner presets={[]} />)).toBe('')
   })
 
-  test('renders detected polyglot presets with checks, hosts, seed dirs, and override layer badges', () => {
+  test('renders each preset with its checks, hosts, build folders and the files that showed it', () => {
     const html = renderToString(
       <StackPresetsBanner
         presets={[
           {
-            id: 'rust-cargo',
-            name: 'Rust (Cargo)',
-            fastCheck: 'cargo check --workspace',
-            fullCheck: 'cargo test --workspace',
-            allowedHosts: ['crates.io', 'index.crates.io'],
-            seedArtifactPaths: ['target'],
-          },
-          {
+            kind: 'node-pnpm',
             id: 'node-pnpm',
             name: 'Node / TypeScript (pnpm)',
-            fastCheck: 'pnpm typecheck',
-            fullCheck: 'pnpm test',
-            allowedHosts: ['registry.npmjs.org'],
-            seedArtifactPaths: ['node_modules'],
-            overriddenByBoard: true,
+            source: 'package.json, pnpm-lock.yaml',
+            fast_check: 'pnpm typecheck',
+            full_check: 'pnpm test',
+            allowed_hosts: ['registry.npmjs.org'],
+            seed_artifact_paths: ['node_modules'],
           },
         ]}
       />,
-    )
-    expect(html).toContain('Auto-detected stack presets')
-    expect(html).toContain('Rust (Cargo)')
-    expect(html).toContain('cargo check --workspace')
-    expect(html).toContain('crates.io, index.crates.io')
-    expect(html).toContain('Built-in preset')
-    expect(html).toContain('Overridden by board.yaml')
+    ).replaceAll('<!-- -->', '')
+    expect(html).toContain('From package.json, pnpm-lock.yaml')
+    expect(html).toContain('pnpm typecheck')
+    expect(html).toContain('registry.npmjs.org')
+    expect(html).toContain('node_modules')
+    expect(html).toContain('Collide does not run them by itself')
   })
 })

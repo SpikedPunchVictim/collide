@@ -12,6 +12,18 @@ import { OwnerError } from '../../src/owner/index.ts'
 import { TasksWorld, PLAN, SCRATCH, task } from './tasks-world.ts'
 import { type Board, board } from './loop-world.ts'
 
+/** What the daemon reads from a folder with a `Cargo.toml` at its top. */
+const CARGO_PRESET = {
+  kind: 'rust-cargo',
+  id: 'rust-cargo',
+  name: 'Rust (Cargo)',
+  source: 'Cargo.toml',
+  fast_check: 'cargo check --workspace',
+  full_check: 'cargo test --workspace',
+  allowed_hosts: ['crates.io'],
+  seed_artifact_paths: ['target'],
+} as const
+
 export type Check = BoardChecksResultOutput['checks'][number]
 export type Review = BoardTrustReviewResultOutput
 
@@ -153,6 +165,7 @@ export class FirstRunWorld extends TasksWorld {
     super()
     this.sources = [SCRATCH, PLAN]
     const owner = this.owner
+    owner.handle('board.stack_presets', ({ root }) => ({ presets: root === '/work/fresh' ? [{ ...CARGO_PRESET, allowed_hosts: ['crates.io'], seed_artifact_paths: ['target'] }] : [] }))
     owner.handle('board.checks', ({ root }) => {
       const known = this.folders.get(root)
       const fallback = known !== undefined && 'id' in known ? CHECKS.allPass : CHECKS.notARepo

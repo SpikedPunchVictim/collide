@@ -99,3 +99,19 @@ test('the page fits 800 by 600', async ({ openFake }) => {
   await expect(plan(page).getByRole('button', { name: 'Accept the plan' })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800)
 })
+
+test('an answered question is offered to the instructions, and only a confirm writes it', async ({ openFake }) => {
+  const page = await open(openFake)
+  await openPlan(page)
+  await plan(page).getByRole('button', { name: /Drop it/ }).click()
+
+  await page.getByRole('button', { name: 'Add to instructions' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save to repo instructions' })
+  await expect(dialog.getByLabel('Target instruction file')).toHaveValue('CLAUDE.md')
+  await expect(dialog.getByLabel(/Rule to append/)).toHaveValue(/Drop it/)
+  expect(await calls(page)).not.toContain('board.promote_ruling')
+
+  await dialog.getByRole('button', { name: 'Save rule' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await calls(page)).toContain('board.promote_ruling')
+})

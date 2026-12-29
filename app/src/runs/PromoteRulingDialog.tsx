@@ -100,7 +100,7 @@ export function PromoteRulingDialog({
             checked={commitOnBase}
             onChange={(e) => setCommitOnBase(e.target.checked)}
           />
-          Commit directly on base checkout (single-file record commit; uncheck to leave staged in worktree)
+          Commit the file now, with any other uncommitted changes in it. Unchecked, the change stays uncommitted.
         </label>
 
         {problem === null ? null : (

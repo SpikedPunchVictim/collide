@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { shortIdOf, tailOf } from '../tasks/model.ts'
 import type { TasksData, Task } from '../tasks/types.ts'
+import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import {
   type FeatureRow,
   askForTasks,
@@ -397,12 +398,17 @@ function Question(props: {
 }) {
   const { question, open, drafts, apply, data, onOpenTask } = props
   const answer = useSend(apply)
+  const offerRuling = useOfferRuling()
   const field = `${question.key}/answer`
   const words = drafts.values[field] ?? ''
   const { options, recommended } = question.fields
   const choices = Array.isArray(options) ? options.filter((each): each is string => typeof each === 'string') : []
   const give = (args: Record<string, string>) =>
-    void answer.send(question.key, 'resolve', args).then((written) => written && drafts.set({ [field]: null }))
+    void answer.send(question.key, 'resolve', args).then((written) => {
+      if (!written) return
+      drafts.set({ [field]: null })
+      offerRuling({ source: question.key, rule: `${question.title}: ${args.choice ?? args.text ?? ''}` })
+    })
   return (
     <li data-question={question.key} className="flex flex-col items-start gap-1.5">
       <button type="button" className={linkClass} onClick={() => onOpenTask(question.key)}>

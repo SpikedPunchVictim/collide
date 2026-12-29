@@ -390,3 +390,11 @@ test('the buttons of the first-run page and the trust window are a verb and a no
   expect(await countButtons(window)).toBeGreaterThan(1)
   expect(await oneWordButtons(window)).toEqual([])
 })
+
+test('a folder shows the stack presets found in it, with the file each came from', async ({ openFake }) => {
+  const page = await openFake('first-run')
+  await look(page, '/work/fresh')
+  const presets = page.getByRole('region', { name: 'Detected stack presets' })
+  await expect(presets).toContainText('Rust (Cargo)')
+  await expect(presets).toContainText('From Cargo.toml')
+})

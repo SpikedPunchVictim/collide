@@ -271,6 +271,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::Ack>();
     registry.add::<owner::BoardChecksParams>();
     registry.add::<owner::BoardChecksResult>();
+    registry.add::<owner::BoardStackPresetsParams>();
+    registry.add::<owner::BoardStackPresetsResult>();
+    registry.add::<owner::BoardPromoteRulingParams>();
+    registry.add::<owner::BoardPromoteRulingResult>();
     registry.add::<owner::BoardInitParams>();
     registry.add::<owner::BoardInitResult>();
     registry.add::<owner::BoardListParams>();
