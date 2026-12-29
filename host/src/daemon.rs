@@ -5059,7 +5059,9 @@ fn workflow_save_template(
             })?;
             let root = std::path::PathBuf::from(board_root(shared, board_id)?);
             let collide_dir = crate::pack_manage::collide_dir_on_disk(&root);
-            (root, vec![collide_dir, "packs".to_string(), slug.clone()])
+            let steps = crate::workflow_request::repo_pack_steps(&collide_dir, &slug)
+                .map_err(|err| RpcError::new(code::INVALID_PARAMS, err))?;
+            (root, steps)
         }
         other => {
             return Err(RpcError::new(

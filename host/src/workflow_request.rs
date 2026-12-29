@@ -331,6 +331,24 @@ impl From<PackWriteError> for RpcError {
     }
 }
 
+/// The steps from the repository root down to the pack of `slug`, for [`write_saved_pack`]. `collide_dir` comes from
+/// the `.collide` pointer, which is repository content: one the board loader would not follow is refused. Each part is
+/// its own step, so the symlink check sees every folder below the root.
+pub fn repo_pack_steps(collide_dir: &str, slug: &str) -> Result<Vec<String>, String> {
+    let pointer = collide_core::board::CollidePointer {
+        dir: collide_dir.to_string(),
+    };
+    collide_core::board::check_pointer(&pointer).map_err(|error| format!("`.collide`: {error}"))?;
+    let mut steps: Vec<String> = collide_dir.split('/').map(str::to_string).collect();
+    if steps.iter().any(|part| part.is_empty() || part == ".") {
+        return Err(format!(
+            "`.collide`: `dir: {collide_dir}` is not a plain relative path: no empty or `.` part, no trailing `/`"
+        ));
+    }
+    steps.extend(["packs".to_string(), slug.to_string()]);
+    Ok(steps)
+}
+
 /// Writes the files of [`to_pack_files`] into `base` joined with `steps`. A pack already there is replaced only when
 /// `replace` says so and a save wrote it. No folder below `base` may be a symlink, so a repository cannot have a save
 /// write outside itself. `pack.yaml` is written last, so a half-written pack is not read as one.
@@ -671,6 +689,31 @@ phases:
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_collide_pointer_cannot_send_a_repo_save_outside_the_repository() {
+        let scratch = std::env::temp_dir().join(format!("collide-pointer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let (root, outside) = (scratch.join("repo"), scratch.join("outside"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(outside.join("sub")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let files = vec![("pack.yaml".to_string(), "name: ship\n".to_string())];
+        let save = |dir: &str| {
+            let steps = repo_pack_steps(dir, "ship")?;
+            write_saved_pack(&root, &steps, &files, false).map_err(|error| format!("{error:?}"))
+        };
+        let absolute = outside.to_str().unwrap();
+        for dir in ["../outside", absolute, "link/sub", "a//b", "./a", "a/"] {
+            assert!(save(dir).is_err(), "{dir}");
+            assert!(!outside.join("packs").exists(), "{dir}");
+            assert!(!outside.join("sub/packs").exists(), "{dir}");
+            assert!(!root.join("a").exists(), "{dir}");
+        }
+        save("config/collide").unwrap();
+        assert!(root.join("config/collide/packs/ship/pack.yaml").is_file());
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
     #[test]
     fn a_save_does_not_follow_a_symlink_out_of_the_repository() {
         let scratch = std::env::temp_dir().join(format!("collide-save-{}", std::process::id()));

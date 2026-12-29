@@ -159,3 +159,64 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         "name: ship-feature\n"
     );
 }
+
+#[test]
+fn a_repo_save_stays_inside_the_repository_whatever_the_pointer_says() {
+    let fixture = Fixture::with_options(|options| {
+        let home = std::path::PathBuf::from(options.home.as_ref().unwrap());
+        let cfg = home.join(".config/collide");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("models.yaml"),
+            "tools:\n  claude:\n    fast:\n      name: Fast\n      id: claude-sonnet-4\n",
+        )
+        .unwrap();
+    });
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let work = fixture.repo.work().to_path_buf();
+    let outside = work.parent().unwrap().join("outside");
+    std::fs::create_dir_all(outside.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&outside, work.join("link")).unwrap();
+    if work.join(".collide").is_dir() {
+        std::fs::remove_dir_all(work.join(".collide")).unwrap();
+    }
+
+    let save = WorkflowSaveTemplateParams {
+        name: "ship".into(),
+        steps: vec![WorkflowStepWire {
+            name: "build".into(),
+            model_alias: "fast".into(),
+            instruction: "do it".into(),
+            extra: BTreeMap::new(),
+        }],
+        params: vec![],
+        last_outcome: None,
+        grants: vec![],
+        replace: false,
+        scope: Some("repo".into()),
+        board: Some(board),
+    };
+    let absolute = outside.to_str().unwrap();
+    for dir in [
+        "../outside",
+        absolute,
+        "link/sub",
+        "config//collide",
+        "./config",
+    ] {
+        std::fs::write(work.join(".collide"), format!("dir: '{dir}'\n")).unwrap();
+        client
+            .call::<_, WorkflowTemplateWire>("workflow.save_template", &save, Some(ANSWER))
+            .expect_err(dir);
+        assert!(!outside.join("packs").exists(), "{dir}");
+        assert!(!outside.join("sub/packs").exists(), "{dir}");
+        assert!(!work.join("config").exists(), "{dir}");
+    }
+
+    std::fs::write(work.join(".collide"), "dir: config/collide\n").unwrap();
+    let _: WorkflowTemplateWire = client
+        .call("workflow.save_template", &save, Some(ANSWER))
+        .unwrap();
+    assert!(work.join("config/collide/packs/ship/pack.yaml").is_file());
+}
