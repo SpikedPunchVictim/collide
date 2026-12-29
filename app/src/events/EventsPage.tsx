@@ -194,7 +194,7 @@ export function EventsPage({ events, lastSeenMs = 0, error = null, onRetry }: Ev
                   </span>
                 </button>
                 {open ? (
-                  <div className="flex flex-col gap-3 border-t p-3 text-sm">
+                  <div className="fold-in flex flex-col gap-3 border-t p-3 text-sm">
                     <p className="text-xs text-muted-foreground">
                       {ev.poster.kind === 'desk'
                         ? 'Posted by the Desk (agent words)'

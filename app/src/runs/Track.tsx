@@ -1,6 +1,7 @@
 // The bar of a run (0.11): its steps in order, each a button that opens it, with its state named in words, and the run's
 // time and spend.
 import { Badge } from '@/components/ui/badge'
+import { useStateChanged } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { runStateWords } from '../components/words.ts'
 import { DOT, TEXT } from '../tasks/colours.ts'
@@ -33,6 +34,7 @@ export function Track({ run, nowMs, openStep, needsYou, works = false, onPick }:
   const segments = trackOf(run, nowMs)
   const spent = spendOf(segments)
   const budget = run.budget_usd ?? null
+  const stateChanged = useStateChanged(`${run.state.state}|${needsYou}`)
   return (
     <article
       aria-label={`Run ${run.id}`}
@@ -40,7 +42,15 @@ export function Track({ run, nowMs, openStep, needsYou, works = false, onPick }:
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{run.workflow}</span>
-        <Badge variant="secondary" className="text-2xs">
+        <Badge
+          variant="secondary"
+          data-run-state={run.state.state}
+          data-state-changed={stateChanged ? 'true' : undefined}
+          className={cn(
+            'text-2xs transition-[color,background-color,border-color] duration-(--dur-normal) ease-(--ease-in-out)',
+            stateChanged && 'state-in',
+          )}
+        >
           {runStateWords(run.state)}
         </Badge>
         {needsYou > 0 ? (
@@ -74,6 +84,7 @@ export function Track({ run, nowMs, openStep, needsYou, works = false, onPick }:
                 onClick={() => onPick(step.name)}
                 className={cn(
                   'flex h-full w-full cursor-pointer flex-col gap-0.5 rounded-md border p-2 text-left text-xs',
+                  'transition-[color,background-color,border-color] duration-(--dur-normal) ease-(--ease-in-out)',
                   'hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring',
                   step.status === 'pending' && 'border-dashed text-muted-foreground',
                   openStep === step.name && 'border-ring bg-accent/50',

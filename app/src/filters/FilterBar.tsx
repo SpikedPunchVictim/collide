@@ -122,7 +122,7 @@ export function FilterBar(props: FilterBarProps) {
         ) : null}
       </h3>
       {folded ? null : (
-        <div className="flex flex-col gap-2.5 border-t px-3 py-2.5">
+        <div className="fold-in flex flex-col gap-2.5 border-t px-3 py-2.5">
           {describe}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             {groups.epics.length === 0 ? null : (

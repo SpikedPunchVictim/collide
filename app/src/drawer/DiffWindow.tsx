@@ -14,7 +14,7 @@ import { DiffLines } from './DiffLines.tsx'
 import { type DiffLine, firstChange, patchLines, wholeLines } from './diff.ts'
 
 const WINDOW = [
-  'm-auto w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] flex-col rounded-lg border bg-card p-0',
+  'dialog-in m-auto w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] flex-col rounded-lg border bg-card p-0',
   'text-sm text-card-foreground shadow-modal backdrop:bg-overlay open:flex',
 ].join(' ')
 

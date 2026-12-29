@@ -38,6 +38,7 @@ export function CardButton({
     <button
       type="button"
       data-card={card.id}
+      data-card-slot={card.slot}
       data-copy={card.copy ? 'true' : undefined}
       data-flash={flash ? 'true' : undefined}
       data-lit={lit ? 'true' : undefined}

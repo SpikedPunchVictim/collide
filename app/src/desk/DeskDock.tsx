@@ -28,7 +28,7 @@ export function DeskDock({
   onClose,
 }: DeskDockProps) {
   return (
-    <aside aria-label="Dock" className="desk-dock border-t bg-card px-4 py-2 shadow-pop">
+    <aside aria-label="Dock" className="desk-dock panel-up border-t bg-card px-4 py-2 shadow-pop">
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <h2 className="text-sm font-semibold">The Desk</h2>
         <p className="truncate text-xs text-muted-foreground max-md:sr-only">

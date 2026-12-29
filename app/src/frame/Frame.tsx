@@ -166,17 +166,21 @@ export function Frame(props: FrameProps) {
       </header>
       <main className="flex w-full flex-1 flex-col gap-3 p-4">
         {settingsOpen ? (
-          props.settings(() => onSettingsOpen(false))
+          <div key="settings" className="page-in flex flex-col gap-3">
+            {props.settings(() => onSettingsOpen(false))}
+          </div>
         ) : (
           <TabsContent value={tab} className="flex flex-col gap-3">
-            <Page
-              tab={tab}
-              tasks={props.tasks}
-              overview={props.overview}
-              planning={props.planning}
-              comms={props.comms}
-              events={props.events}
-            />
+            <div key={tab} className="page-in flex flex-col gap-3">
+              <Page
+                tab={tab}
+                tasks={props.tasks}
+                overview={props.overview}
+                planning={props.planning}
+                comms={props.comms}
+                events={props.events}
+              />
+            </div>
           </TabsContent>
         )}
       </main>

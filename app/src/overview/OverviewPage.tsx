@@ -321,7 +321,7 @@ export function OverviewPage(props: OverviewPageProps) {
           <Chips inUse={chips.inUse} published={null} />
         )}
         {promptOpen ? (
-          <section aria-label="Quick prompt" className="flex flex-col gap-2">
+          <section aria-label="Quick prompt" className="fold-in flex flex-col gap-2">
             {board === undefined ? null : (
               <p className="text-sm text-muted-foreground">
                 The run starts in <b className="text-foreground">{boardName(board)}</b>. Choose another project in the menu
@@ -401,7 +401,7 @@ export function OverviewPage(props: OverviewPageProps) {
                   </button>
                 </h2>
                 {folded.has(section.id) ? null : (
-                  <>
+                  <div className="fold-in flex flex-col gap-2">
                     {section.missing ? (
                       <p className="text-xs text-muted-foreground">
                         Its folder was not found. Choose the project in the menu above to locate it.
@@ -470,7 +470,7 @@ export function OverviewPage(props: OverviewPageProps) {
                         ) : null}
                       </Fragment>
                     ))}
-                  </>
+                  </div>
                 )}
               </section>
             )

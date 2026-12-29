@@ -240,7 +240,7 @@ export function StatusBar({
           tabIndex={-1}
           role="dialog"
           aria-label="Metrics sheet"
-          className="absolute right-0 bottom-full left-0 z-30 flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t bg-card p-4 shadow-pop outline-none"
+          className="panel-up absolute right-0 bottom-full left-0 z-30 flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t bg-card p-4 shadow-pop outline-none"
         >
           <div className="flex flex-wrap items-center gap-2 border-b pb-2">
             <Button

@@ -3,7 +3,7 @@
 // from the sources' declared statuses (`model.ts`); a fold is kept per board and view (`folds.ts`).
 import type { PlanTarget } from '../planning/session.ts'
 import { Callout } from '@/components/callout'
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card as Panel } from '@/components/ui/card'
@@ -20,6 +20,7 @@ import { boardLit, boardWords, epicsOf, litIds, outsideView, walkWords } from '.
 import { FilterBar } from '../filters/FilterBar.tsx'
 import { NO_FILTERS, filterCount, headingOf, summaryOf } from '../filters/model.ts'
 import { FilterEpicsPills } from './FilterEpicsPills.tsx'
+import { useCardMotion } from './card-motion.ts'
 import { GroupBuildBar } from './GroupBuildBar.tsx'
 import { GroupBuildDialog } from './GroupBuildDialog.tsx'
 import { type SelectableTask, rangeSelection, toggleSelection } from './selection.ts'
@@ -467,7 +468,14 @@ function Board(props: BoardProps) {
     setPicked(null)
     setEpicOpen(false)
   }
+  const [layoutMoved, setLayoutMoved] = useState(false)
+  const layoutKey = lens !== null ? 'lens' : layout
+  const initialLayout = useRef(layoutKey)
+  useEffect(() => {
+    if (layoutKey !== initialLayout.current) setLayoutMoved(true)
+  }, [layoutKey])
   const choose = (next: LayoutKind) => {
+    setLayoutMoved(true)
     writeLayout(kept, boardId, view, next)
     remember((count) => count + 1)
   }
@@ -646,49 +654,52 @@ function Board(props: BoardProps) {
         />
       )}
       <div className="flex items-start gap-3">
-        {lens !== null && lensBoard !== null ? (
-          <LensBoard
-            lens={lens}
-            board={lensBoard}
-            selectedIds={selectedIds}
-            selected={selected}
-            flashed={flashed}
-            onSelect={select}
-            onSelectGroup={onSelectGroup}
-          />
-        ) : layout === 'board' ? (
-          <Columns
-            lanes={lanes}
-            stateOf={(lane) => columnStateOf(lane, data)}
-            updatedAt={updatedAt}
-            onRetry={onRetry ?? noRetry}
-            folds={folds}
-            selected={selected}
-            flashed={flashed}
-            lit={lit}
-            litShut={onLit?.byFolded ?? NO_LIT}
-            multiSelected={multiSelected}
-            onMultiSelect={onMultiSelect}
-            onSelect={select}
-            onFlip={flip}
-          />
-        ) : (
-          <WalkView
-            layout={layout}
-            data={shownData}
-            steps={stepsOf(report, shownData)}
-            cycle={report?.cycle ?? []}
-            own={ownGoal === null ? null : goalTitle(data, ownGoal)}
-            goals={goals}
-            goal={walkGoal}
-            lit={lit}
-            onGoal={chooseGoal}
-            problem={ownGoal === null ? data.walkProblem : null}
-            read={report !== null}
-            selected={selected}
-            onSelect={select}
-          />
-        )}
+        <div key={layoutKey} className={cn(layoutMoved && 'layout-in', 'flex min-w-0 flex-1 items-start gap-3')}>
+          {lens !== null && lensBoard !== null ? (
+            <LensBoard
+              lens={lens}
+              board={lensBoard}
+              selectedIds={selectedIds}
+              selected={selected}
+              flashed={flashed}
+              onSelect={select}
+              onSelectGroup={onSelectGroup}
+            />
+          ) : layout === 'board' ? (
+            <Columns
+              scopeKey={`${boardId}|${view ?? ''}|${groupBy ?? ''}`}
+              lanes={lanes}
+              stateOf={(lane) => columnStateOf(lane, data)}
+              updatedAt={updatedAt}
+              onRetry={onRetry ?? noRetry}
+              folds={folds}
+              selected={selected}
+              flashed={flashed}
+              lit={lit}
+              litShut={onLit?.byFolded ?? NO_LIT}
+              multiSelected={multiSelected}
+              onMultiSelect={onMultiSelect}
+              onSelect={select}
+              onFlip={flip}
+            />
+          ) : (
+            <WalkView
+              layout={layout}
+              data={shownData}
+              steps={stepsOf(report, shownData)}
+              cycle={report?.cycle ?? []}
+              own={ownGoal === null ? null : goalTitle(data, ownGoal)}
+              goals={goals}
+              goal={walkGoal}
+              lit={lit}
+              onGoal={chooseGoal}
+              problem={ownGoal === null ? data.walkProblem : null}
+              read={report !== null}
+              selected={selected}
+              onSelect={select}
+            />
+          )}
+        </div>
         {gone && here !== null ? (
           <GoneDrawer kind="epic" short={hereInfo!.short} store={store} onClose={closeDrawer} crumbs={crumbs} />
         ) : pickedEpic !== null && epicOpen ? (
@@ -774,6 +785,7 @@ function LiveStamp({ updatedAt }: { updatedAt: number }) {
 }
 
 interface ColumnsProps {
+  readonly scopeKey: string
   readonly lanes: readonly Lane[]
   /** Which of the four list states each column is in (ts-0309-ga). */
   readonly stateOf: (lane: Lane) => ColumnListState
@@ -794,6 +806,7 @@ interface ColumnsProps {
 }
 
 function Columns({
+  scopeKey,
   lanes,
   stateOf,
   updatedAt,
@@ -808,6 +821,13 @@ function Columns({
   onSelect,
   onFlip,
 }: ColumnsProps) {
+  const columnsRef = useRef<HTMLDivElement>(null)
+  const [foldedKey, setFoldedKey] = useState<string | null>(null)
+  useCardMotion(columnsRef, scopeKey, lanes)
+  const flipColumn = (column: Column) => {
+    setFoldedKey(column.key)
+    onFlip(column)
+  }
   /** Arrow keys between cards, and Enter on one, are the Tasks page's named actions (`../frame/actions.ts`). */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -834,6 +854,7 @@ function Columns({
     // The keys are heard on the board as a whole, from the card that has the focus.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
+      ref={columnsRef}
       aria-label="Columns"
       className="flex min-w-0 flex-1 items-start gap-3 overflow-x-auto pb-2"
       onKeyDown={onKeyDown}
@@ -844,7 +865,8 @@ function Columns({
             key={lane.column.key}
             lane={lane}
             lit={litShut.get(lane.column.key) ?? 0}
-            onOpen={() => onFlip(lane.column)}
+            ease={foldedKey === lane.column.key}
+            onOpen={() => flipColumn(lane.column)}
           />
         ) : (
           <OpenColumn
@@ -859,7 +881,8 @@ function Columns({
             multiSelected={multiSelected}
             onMultiSelect={onMultiSelect}
             onSelect={onSelect}
-            onFold={() => onFlip(lane.column)}
+            ease={foldedKey === lane.column.key}
+            onFold={() => flipColumn(lane.column)}
           />
         ),
       )}
@@ -867,7 +890,7 @@ function Columns({
   )
 }
 
-function ShutColumn({ lane, lit, onOpen }: { lane: Lane; lit: number; onOpen: () => void }) {
+function ShutColumn({ lane, lit, ease, onOpen }: { lane: Lane; lit: number; ease: boolean; onOpen: () => void }) {
   const { column, cards } = lane
   return (
     <button
@@ -876,7 +899,10 @@ function ShutColumn({ lane, lit, onOpen }: { lane: Lane; lit: number; onOpen: ()
       title={`Show ${column.label}`}
       aria-expanded={false}
       onClick={onOpen}
-      className="flex w-[52px] shrink-0 cursor-pointer flex-col items-center rounded-lg border bg-muted px-1 py-2.5"
+      className={cn(
+        'flex w-[52px] shrink-0 cursor-pointer flex-col items-center rounded-lg border bg-muted px-1 py-2.5',
+        ease && 'fold-in',
+      )}
     >
       <span className="flex rotate-180 items-center gap-2 font-semibold whitespace-nowrap [writing-mode:vertical-rl]">
         <span className={cn('size-2 rounded-full', columnDot(column))} />
@@ -899,6 +925,7 @@ interface OpenColumnProps {
   readonly multiSelected: ReadonlySet<string>
   readonly onMultiSelect: (key: string, shift: boolean) => void
   readonly onSelect: (id: string) => void
+  readonly ease: boolean
   readonly onFold: () => void
 }
 
@@ -916,6 +943,7 @@ function OpenColumn({
   multiSelected,
   onMultiSelect,
   onSelect,
+  ease,
   onFold,
 }: OpenColumnProps) {
   const { column, cards } = lane
@@ -939,6 +967,7 @@ function OpenColumn({
       aria-label={column.label}
       className={cn(
         'flex w-[280px] shrink-0 flex-col gap-2 rounded-lg border p-2.5',
+        ease && 'fold-in',
         column.category === 'review' ? 'bg-review-column' : 'bg-muted',
       )}
     >

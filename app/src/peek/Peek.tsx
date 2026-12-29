@@ -183,7 +183,7 @@ function PeekWindow({ book, sources, stack, at, pinned, onEnter, onLeave, onBack
         }}
         style={{ width: WIDTH, ...placement(at) }}
         className={cn(
-          'fixed z-50 flex max-h-[min(24rem,60vh)] max-w-[calc(100vw-1rem)] flex-col rounded-lg border bg-popover',
+          'pop-in fixed z-50 flex max-h-[min(24rem,60vh)] max-w-[calc(100vw-1rem)] flex-col rounded-lg border bg-popover',
           'text-sm text-popover-foreground shadow-pop',
         )}
       >

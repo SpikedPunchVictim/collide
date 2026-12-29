@@ -309,7 +309,7 @@ export function PartSection({ id, title, note, folded, onFlip, children }: PartS
           )}
         </button>
       </h3>
-      {folded ? null : <div className="pt-1 pb-1 break-words">{children}</div>}
+      {folded ? null : <div className="fold-in pt-1 pb-1 break-words">{children}</div>}
     </section>
   )
 }
@@ -320,7 +320,10 @@ export function Chevron({ folded }: { folded: boolean }) {
     <svg
       aria-hidden="true"
       viewBox="0 0 16 16"
-      className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', folded && '-rotate-90')}
+      className={cn(
+        'size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-fast) ease-(--ease-out)',
+        folded && '-rotate-90',
+      )}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"

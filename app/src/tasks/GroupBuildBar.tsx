@@ -14,7 +14,7 @@ export function GroupBuildBar({ count, onBuild, onClear }: GroupBuildBarProps) {
     <div
       role="region"
       aria-label="Selected tasks"
-      className="sticky bottom-3 z-20 mx-auto flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-pop"
+      className="panel-up sticky bottom-3 z-20 mx-auto flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-pop"
     >
       <span className="font-medium">{`${countOf(count, 'task')} selected`}</span>
       <Button size="sm" onClick={onBuild}>

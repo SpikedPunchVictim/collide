@@ -335,7 +335,7 @@
   }
 }
 
-/* The task drawer comes in from the right, once, when it opens (ts-0557-pn). */
+/* The task drawer and filter/epic pills come in from the right, once, when they open (ts-0557-pn, ts-0494-tf, ts-0496-pj). */
 @keyframes drawer-in {
   from {
     opacity: 0;
@@ -343,9 +343,131 @@
   }
 }
 
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes layout-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes panel-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fold-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes card-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes state-in {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .drawer-in {
-    animation: drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: drawer-in var(--dur-normal) var(--ease-out);
+  }
+
+  /* Opacity only so fixed drawers and sticky headers inside pages keep the viewport as their containing block. */
+  .page-in {
+    animation: page-in var(--dur-normal) var(--ease-out);
+  }
+
+  .layout-in {
+    animation: layout-in var(--dur-normal) var(--ease-out);
+  }
+
+  .panel-up {
+    animation: panel-up var(--dur-normal) var(--ease-out);
+  }
+
+  .pop-in[data-state='open'],
+  .pop-in[data-state='delayed-open'],
+  .pop-in[data-state='instant-open'],
+  .pop-in:not([data-state]) {
+    animation: pop-in var(--dur-fast) var(--ease-out);
+    transform-origin: var(--radix-popover-content-transform-origin, var(--radix-tooltip-content-transform-origin, center));
+  }
+
+  .dialog-in[open] {
+    animation: dialog-in var(--dur-normal) var(--ease-out);
+  }
+
+  .dialog-in[open]::backdrop {
+    animation: backdrop-in var(--dur-fast) var(--ease-out);
+  }
+
+  .fold-in,
+  details[open] > :not(summary) {
+    animation: fold-in var(--dur-fast) var(--ease-out);
+  }
+
+  .card-in {
+    animation: card-in var(--dur-fast) var(--ease-out);
+  }
+
+  .card-out {
+    animation: card-out var(--dur-fast) var(--ease-out) forwards;
+  }
+
+  .state-in {
+    animation: state-in var(--dur-normal) var(--ease-out);
   }
 }
 

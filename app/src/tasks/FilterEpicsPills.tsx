@@ -162,10 +162,11 @@ export function FilterEpicsPills({
       ) : null}
       {open === null ? null : (
         <div
+          key={open}
           role="dialog"
           aria-label={open === 'filters' ? 'Filters panel' : 'Epics panel'}
           className={cn(
-            'absolute top-full left-0 z-30 mt-1 max-h-[70vh] w-[min(92vw,42rem)] overflow-y-auto',
+            'drawer-in absolute top-full left-0 z-30 mt-1 max-h-[70vh] w-[min(92vw,42rem)] overflow-y-auto',
             'rounded-lg border bg-card p-3 shadow-pop',
           )}
         >

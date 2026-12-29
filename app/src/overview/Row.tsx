@@ -65,7 +65,7 @@ export function Row(props: RowProps) {
         </button>
       </h3>
       {/* The tab and the row say that it waits, so the heading of its cards is for a screen reader. */}
-      {open ? <div className="flex flex-col gap-4 p-4 [&_#queue-heading]:sr-only">{children}</div> : null}
+      {open ? <div className="fold-in flex flex-col gap-4 p-4 [&_#queue-heading]:sr-only">{children}</div> : null}
     </article>
   )
 }

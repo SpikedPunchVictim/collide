@@ -6,6 +6,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { MAX_ANIMATED_CHANGES } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { ListState } from '../components/list-state.tsx'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
@@ -271,19 +272,26 @@ function QueueRows(
   props: QueueProps & { readonly cards: readonly QueueItem[]; readonly rest: readonly QueueItem[] },
 ) {
   const { open, cards, rest: others } = props
+  const animate = (open === null ? 0 : 1) + cards.length + others.length <= MAX_ANIMATED_CHANGES
+  const enter = animate ? 'card-in' : undefined
   return (
     <div className="flex flex-col gap-3">
-      {open === null ? null : <Item {...props} item={open} />}
+      {open === null ? null : (
+        <div key={open.id} className={enter}>
+          <Item {...props} item={open} />
+        </div>
+      )}
       {cards.map((item) => {
         const CheckCard = item.kind === 'status_check' ? StatusCheckCard : SourceCheckCard
         return (
-          <CheckCard
-            key={item.id}
-            item={item}
-            facts={props.sourceFacts[item.id]}
-            sending={props.sending}
-            actions={props.actions}
-          />
+          <div key={item.id} className={enter}>
+            <CheckCard
+              item={item}
+              facts={props.sourceFacts[item.id]}
+              sending={props.sending}
+              actions={props.actions}
+            />
+          </div>
         )
       })}
       {others.length === 0 ? null : (
@@ -292,13 +300,17 @@ function QueueRows(
           <ul className="flex flex-col gap-2">
             {others.map((item) =>
               answersInList(item) ? (
-                <li key={item.id}>
+                <li key={item.id} className={enter}>
                   <Item {...props} item={item} listed />
                 </li>
               ) : (
                 <li
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-base"
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-base',
+                    'transition-[color,background-color,border-color] duration-(--dur-normal) ease-(--ease-in-out)',
+                    enter,
+                  )}
                 >
                   {item.kind === 'confirmation' ? (
                     <ConfirmationRow item={item} sending={props.sending} actions={props.actions} />

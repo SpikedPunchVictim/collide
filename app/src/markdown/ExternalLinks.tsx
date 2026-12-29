@@ -26,7 +26,7 @@ function hostOf(url: string): string | null {
 
 /** The window's look: centred, with the page behind it dimmed. */
 const WINDOW = [
-  'm-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border bg-card p-5',
+  'dialog-in m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border bg-card p-5',
   'text-sm text-card-foreground shadow-modal backdrop:bg-overlay',
 ].join(' ')
 

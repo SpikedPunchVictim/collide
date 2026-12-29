@@ -1,6 +1,7 @@
 // A run's row: its task, the model and the branch, where it stands, and its steps, time and cost.
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { useStateChanged } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { runStateWords } from '../components/words.ts'
 import { dollarsWords } from '../loop/budget.ts'
@@ -56,6 +57,8 @@ export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRow
   const step = steps[at]
   const spent = spendOf(steps)
   const tone = toneOf(entry)
+  const stateKey = `${run.state.state}|${quiet ? 'quiet' : ''}|${needs.length}`
+  const stateChanged = useStateChanged(stateKey)
   const facts = [
     step === undefined ? null : `${segmentLabel(step.name, step.round)}, step ${at + 1} of ${steps.length}`,
     durationWords(Math.max(0, (run.ended_ms ?? nowMs) - run.started_ms)),
@@ -71,7 +74,15 @@ export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRow
       onToggle={onToggle}
       state={
         <>
-          <span className={cn('flex items-center gap-1.5 font-semibold', tone.text)}>
+          <span
+            data-run-state={run.state.state}
+            data-state-changed={stateChanged ? 'true' : undefined}
+            className={cn(
+              'flex items-center gap-1.5 font-semibold transition-colors duration-(--dur-normal) ease-(--ease-in-out)',
+              tone.text,
+              stateChanged && 'state-in',
+            )}
+          >
             {tone.icon === 'failed' ? (
               <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" className="size-3.5 shrink-0">
                 <circle cx="8" cy="8" r="6" />
@@ -108,7 +119,13 @@ export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRow
         <>
           <span aria-hidden="true" className="flex w-20 shrink-0 gap-0.5">
             {steps.map((each) => (
-              <span key={each.name} className={cn('h-1 flex-1 rounded-full', STEP[each.status])} />
+              <span
+                key={each.name}
+                className={cn(
+                  'h-1 flex-1 rounded-full transition-colors duration-(--dur-normal) ease-(--ease-in-out)',
+                  STEP[each.status],
+                )}
+              />
             ))}
           </span>
           <span className="min-w-0">{facts.join(' · ')}</span>

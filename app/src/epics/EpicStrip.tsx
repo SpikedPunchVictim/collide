@@ -87,7 +87,7 @@ export function EpicStrip(props: EpicStripProps) {
         </button>
       </h3>
       {folded ? null : (
-        <div className="flex flex-col gap-2.5 border-t px-3.5 py-3">
+        <div className="fold-in flex flex-col gap-2.5 border-t px-3.5 py-3">
           {cards.length > FIND_OVER ? (
             <div className="flex flex-wrap items-center gap-2.5 text-sm">
               <label htmlFor="epic-strip-find" className="sr-only">
