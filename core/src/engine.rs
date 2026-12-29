@@ -768,7 +768,8 @@ impl Engine<'_> {
         log: &dyn StepLog,
         declared: &InitializeResult,
     ) -> Result<Vec<OpResult>, EngineError> {
-        let mut vars = BTreeMap::new();
+        // Nothing keeps hook outputs yet, so `state` is empty here.
+        let mut vars = crate::run_state::when_vars(&run.launch, &[], None);
         if let Some(o) = outcome {
             vars.insert("outcome".to_string(), Value::String(o.to_string()));
         }

@@ -121,6 +121,14 @@ pub fn layered_env(
 
 /// Fills `template`. What is put in is never read again as a template.
 pub fn render(template: &str, values: &TemplateValues) -> Result<String, TemplateError> {
+    render_with(template, |name| value_of(name, values))
+}
+
+/// The `{{ name }}` syntax alone: `value` says what a name stands for, or refuses it.
+pub(crate) fn render_with(
+    template: &str,
+    value: impl Fn(&str) -> Result<String, TemplateError>,
+) -> Result<String, TemplateError> {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = ["{{", "{%", "{#"]
@@ -135,7 +143,7 @@ pub fn render(template: &str, values: &TemplateValues) -> Result<String, Templat
         let body = tag.strip_prefix("{{").ok_or_else(syntax)?;
         let end = body.find("}}").ok_or_else(syntax)?;
         out.push_str(&rest[..start]);
-        out.push_str(&value_of(body[..end].trim(), values)?);
+        out.push_str(&value(body[..end].trim())?);
         rest = &body[end + 2..];
     }
     out.push_str(rest);
