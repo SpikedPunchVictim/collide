@@ -24,6 +24,7 @@ import { openIncludedQuestionsOf } from '../planning/model.ts'
 import type { DiffTarget } from './changes.ts'
 import { DiffWindow } from './DiffWindow.tsx'
 import { DrawerView } from './DrawerView.tsx'
+import { Operations } from './Operations.tsx'
 import { readShut, toggleShut } from './folds.ts'
 import { decisionsOf } from './decisions.ts'
 import { useDecisionBodies, useTaskGet } from './load.ts'
@@ -272,6 +273,21 @@ export function Drawer({
         onShowQueue={onShowQueue}
         onLaunch={onLaunch}
         onPlan={onPlan}
+        operations={
+          got?.task == null ? null : (
+            <Operations
+              key={shown.key}
+              owner={owner}
+              boardId={boardId}
+              taskKey={shown.key}
+              ops={got.ops ?? []}
+              create={data.sources.find((source) => shown.key.startsWith(`${source.name}:`))?.create ?? null}
+              stamp={stamp}
+              onOpenTask={onOpenTask}
+              onDone={onReload}
+            />
+          )
+        }
         onAnswerDecision={answerDecision}
         onAcceptProposal={acceptProposal}
         onFlip={(part) => {
