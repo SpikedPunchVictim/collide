@@ -113,13 +113,15 @@ impl FileRuns {
             .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
             .map(|text| ensure_agent_frontmatter(&local_role, &text));
         if is_antigravity(&role.agent)
-            && ctx.model.is_none()
             && let Some(model) = role.model.as_deref()
         {
-            ctx.model = Some(collide_core::agent::ModelRef {
+            let explicit = ctx.phase_models.get(start).cloned();
+            let resolved = explicit.unwrap_or_else(|| collide_core::agent::ModelRef {
                 name: resolve_model_id(model),
                 id: None,
             });
+            ctx.model = Some(resolved);
+            ctx.default_model = None;
         }
         ctx.phase = start.to_string();
         ctx.rounds.entry(start.to_string()).or_insert(1);
@@ -547,14 +549,18 @@ impl FileRuns {
         let is_agy_role = role.as_ref().is_some_and(|r| is_antigravity(&r.agent));
         let role_model = role.as_ref().and_then(|r| r.model.clone());
         ctx.phase_role = role;
-        // Its preference, else the launch's own model, else (for Antigravity) the role's declared model.
-        if let Some(model) = ctx.phase_models.get(name).or(ctx.default_model.as_ref()) {
+        // Its preference, else (for Antigravity) the role's declared model, else the launch's own model.
+        if let Some(model) = ctx.phase_models.get(name) {
             ctx.model = Some(model.clone());
-        } else if is_agy_role && let Some(model) = role_model.as_deref() {
+        } else if is_agy_role
+            && let Some(model) = role_model.as_deref()
+        {
             ctx.model = Some(collide_core::agent::ModelRef {
                 name: resolve_model_id(model),
                 id: None,
             });
+        } else if let Some(model) = ctx.default_model.as_ref() {
+            ctx.model = Some(model.clone());
         }
         ctx.phase_definition = definition;
         ctx.phase_outputs = outputs;
