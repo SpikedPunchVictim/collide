@@ -2,9 +2,10 @@
 //! check, each answer, and a daemon that stops while the run waits.
 
 use super::common::{TempRoot, wait_until};
-use super::file_run::Fixture;
+use super::file_run::{Fixture, Setup};
 use super::quick_run::{
-    call, own_pack, quick, run_get, start, start_params, trust_the_line, wait_item, write_file,
+    call, own_pack, quick_in, report_with, run_get, start, start_params, trust_the_line, wait_item,
+    write_file,
 };
 use collide_core::events::EventBody;
 use collide_core::owner::{
@@ -54,13 +55,32 @@ gates:
 
 fn answers_with(result: &str) -> String {
     format!(
-        "const fs = require('fs');\nfs.writeFileSync(process.env.COLLIDE_RESULT, JSON.stringify({result}));\n"
+        "import fs from 'node:fs';\nfs.writeFileSync(process.env.COLLIDE_RESULT, JSON.stringify({result}));\n"
     )
+}
+
+/// Shell profile snippet that puts this machine's `node` directory on the daemon's captured `PATH`.
+fn node_setup() -> Setup {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dir = std::env::split_paths(&path)
+        .find(|dir| collide_host::os::program_in(dir, "node").is_some())
+        .expect("node is on the PATH");
+    Setup {
+        profile: format!("export PATH=\"$PATH:{}\"", dir.display()),
+        ..Setup::default()
+    }
+}
+
+fn quick_with_node(root: &TempRoot) -> (Fixture, String, String) {
+    quick_in(Fixture::new(
+        &report_with(root, &[write_file("made.txt", "ok\n")]),
+        node_setup(),
+    ))
 }
 
 /// A run of `mine/<name>`, and the file whose presence says the gate's environment is back.
 fn run_of(root: &TempRoot, name: &str, workflows: &str) -> (Fixture, String, PathBuf) {
-    let (mut fx, board, key) = quick(root, &[write_file("made.txt", "ok\n")]);
+    let (mut fx, board, key) = quick_with_node(root);
     let back = root.join("environment-back");
     let pack = fx.repo.join(".collide/packs/mine");
     std::fs::create_dir_all(&pack).unwrap();
@@ -110,7 +130,7 @@ fn names(fx: &mut Fixture, run: &str) -> Vec<String> {
 
 fn restart(fx: &mut Fixture) {
     fx.stop_daemon();
-    fx.start_daemon();
+    fx.start_daemon_with(node_setup());
 }
 
 fn assert_held(fx: &mut Fixture, run: &str) {
@@ -283,15 +303,16 @@ fn run_stop_ends_a_run_held_at_a_human_phase() {
 fn run_stop_stops_a_running_gate_and_what_it_started() {
     let root = TempRoot::new();
     let pids = root.join("gate-pids");
-    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let (mut fx, board, key) = quick_with_node(&root);
     let pack = fx.repo.join(".collide/packs/mine");
     std::fs::create_dir_all(&pack).unwrap();
     let pids_text = serde_json::to_string(&pids).unwrap();
     std::fs::write(
         pack.join("env.js"),
         format!(
-            "const child = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {{}}, 1000)'], \
-             {{ stdio: 'ignore' }});\nrequire('fs').writeFileSync({pids_text}, `${{process.pid}} ${{child.pid}}\\n`);\n\
+            "import {{ spawn }} from 'node:child_process';\nimport fs from 'node:fs';\n\
+             const child = spawn(process.execPath, ['-e', 'setInterval(() => {{}}, 1000)'], \
+             {{ stdio: 'ignore' }});\nfs.writeFileSync({pids_text}, `${{process.pid}} ${{child.pid}}\\n`);\n\
              setInterval(() => {{}}, 1000);\n"
         ),
     )
@@ -333,7 +354,7 @@ fn run_stop_stops_a_running_gate_and_what_it_started() {
 fn run_stop_stops_a_shell_script_gate_and_what_it_started() {
     let root = TempRoot::new();
     let pids = root.join("gate-pids");
-    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let (mut fx, board, key) = quick_with_node(&root);
     let pack = fx.repo.join(".collide/packs/mine");
     std::fs::create_dir_all(&pack).unwrap();
     let script = pack.join("env.sh");

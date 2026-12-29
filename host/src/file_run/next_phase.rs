@@ -239,6 +239,7 @@ impl FileRuns {
                 let (_, pack_dir) =
                     self.read_pack_files(&quick.board, &live.ctx.repo, pack_name)?;
                 let payload = build_decision_payload(
+                    pack_name,
                     &last,
                     &last_phase_dir,
                     &self.config.runs_dir.join(&live.ctx.run),
@@ -958,11 +959,28 @@ fn read_phase_prompt(
 }
 
 fn build_decision_payload(
+    pack_name: &str,
     phase: &str,
     phase_dir: &Path,
     run_dir: &Path,
     last_adjudicate_phase_id: Option<&str>,
 ) -> Result<Value, String> {
+    if pack_name != "collide" {
+        let state_path = phase_dir.join("decision-state.json");
+        return if state_path.is_file() {
+            Ok(json!({
+                "mode": "decide",
+                "statePath": state_path,
+            }))
+        } else {
+            Ok(json!({
+                "mode": "decide",
+                "phase": phase,
+                "phaseDir": phase_dir,
+                "runDir": run_dir,
+            }))
+        };
+    }
     match phase {
         "acceptance" => {
             let path = phase_dir.join("acceptance.json");

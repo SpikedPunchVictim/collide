@@ -254,14 +254,18 @@ impl Guarded {
                     continue;
                 };
                 for phase in phases.flatten() {
-                    let Ok(text) = fs::read_to_string(phase.path().join("child.json")) else {
+                    let phase_dir = phase.path();
+                    push_child_record(&phase_dir, &mut found);
+                    let Ok(tries) = fs::read_dir(phase_dir.join("gates")) else {
                         continue;
                     };
-                    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-                        continue;
-                    };
-                    if let Some(id) = collide_host::shim::ChildIdentity::from_json(&value) {
-                        found.push((id.pid, id.started_unix_us));
+                    for trying in tries.flatten() {
+                        let Ok(hooks) = fs::read_dir(trying.path()) else {
+                            continue;
+                        };
+                        for hook in hooks.flatten() {
+                            push_child_record(&hook.path(), &mut found);
+                        }
                     }
                 }
             }
@@ -321,6 +325,19 @@ impl Guarded {
         self.refused.lock().unwrap().clone()
     }
 
+    fn is_same_and_was_ours(&self, pid: u32) -> bool {
+        let Some(now_started) = sysproc::start_time_us(pid) else {
+            return false;
+        };
+        let seen_started = self
+            .seen
+            .lock()
+            .unwrap()
+            .get(&pid)
+            .map(|(record, _)| record.started_us);
+        seen_started == Some(now_started) && self.was_ours_when_seen(pid)
+    }
+
     /// Panics if the stop asked to signal a process that has since ended and was not the test's by what the scan read
     /// of it.
     pub fn assert_vanished_were_ours(&self) {
@@ -371,7 +388,7 @@ impl Processes for Guarded {
         self.inner.command(pid)
     }
     fn signal(&self, pid: u32, signal: i32) -> io::Result<()> {
-        if !self.is_ours(pid) {
+        if !self.is_ours(pid) && !self.is_same_and_was_ours(pid) {
             // A process of the test's that is ending cannot be read, so it looks like a stranger for a moment. A pid
             // that cannot be read at all gets nothing sent (it is gone, as `kill` would say); one that can be read and
             // is not the test's is refused.
@@ -406,6 +423,18 @@ pub fn assert_the_kill_set_is_ours(table: &Guarded, request: &StopRequest) {
             id.pid,
             table.command(id.pid)
         );
+    }
+}
+
+fn push_child_record(dir: &std::path::Path, found: &mut Vec<(u32, u64)>) {
+    let Ok(text) = fs::read_to_string(dir.join("child.json")) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    if let Some(id) = collide_host::shim::ChildIdentity::from_json(&value) {
+        found.push((id.pid, id.started_unix_us));
     }
 }
 
