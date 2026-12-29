@@ -635,7 +635,7 @@ pub struct FileRuns {
     /// the entry out when the cache is made.
     cache_waits: Mutex<HashMap<String, Vec<String>>>,
     /// The runs that have a gate running now.
-    gates_running: Mutex<HashSet<String>>,
+    gates_running: Mutex<HashMap<String, PathBuf>>,
     /// The boards whose cache is being cleared ([`FileRuns::hold_cache`]).
     cache_clearing: Mutex<HashSet<String>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
@@ -838,7 +838,7 @@ impl FileRuns {
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
             cache_waits: Mutex::new(HashMap::new()),
-            gates_running: Mutex::new(HashSet::new()),
+            gates_running: Mutex::new(HashMap::new()),
             cache_clearing: Mutex::new(HashSet::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),

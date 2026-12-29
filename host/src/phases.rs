@@ -2784,6 +2784,16 @@ impl Phases {
     /// A run the daemon does not know is an error and nothing is signalled. A run whose phases are all final is
     /// swept too: what a finished run left running is what a stop is for.
     pub fn stop_run(&self, run: &str, grace: Option<Duration>) -> Result<StopReport, StopRunError> {
+        self.stop_run_with(run, grace, Vec::new())
+    }
+
+    /// [`Phases::stop_run`] with more roots than the phases' own children: what runs for the run outside a phase.
+    pub(crate) fn stop_run_with(
+        &self,
+        run: &str,
+        grace: Option<Duration>,
+        roots: Vec<Root>,
+    ) -> Result<StopReport, StopRunError> {
         check_name("run", run).map_err(StopRunError::Name)?;
         let entries: Vec<Arc<Entry>> = locked(&self.shared.table)
             .values()
@@ -2796,6 +2806,7 @@ impl Phases {
         let mut request = StopRequest::new(run);
         request.run_start_us = self.run_start_us(run);
         request.poll = self.shared.options.poll;
+        request.roots = roots;
         if let Some(grace) = grace {
             request.grace = grace;
         }
@@ -3476,6 +3487,9 @@ pub fn move_damaged_exit(dir: &Path, wall_ms: u64) -> io::Result<PathBuf> {
     }
     unreachable!("the loop ends by returning")
 }
+
+/// The file a shim records its child's identity in, under its run directory.
+pub(crate) const CHILD_FILE: &str = shim_files::CHILD;
 
 /// Reads a pid-and-start-time file ([`ChildIdentity`]'s shape): `child.json` or `shim.json`.
 pub fn read_identity(path: &Path) -> Option<ChildIdentity> {

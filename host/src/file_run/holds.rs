@@ -13,7 +13,8 @@ use super::{FileRuns, Live, locked, new_uuid};
 use crate::hooks::HookExecutor;
 use crate::metrics_store::WaitKind;
 use crate::phases::Phases;
-use crate::stop::StopReport;
+use crate::phases::read_identity;
+use crate::stop::{Root, StopReport, Survivor, SurvivorKind};
 use collide_core::adapter::PhaseOutcome;
 use collide_core::engine::{PhaseEnded, advance};
 use collide_core::events::EventBody;
@@ -297,7 +298,8 @@ impl FileRuns {
                             // What a stop finds the gate and its descendants by.
                             env.insert(crate::stop::RUN_MARKER.to_string(), run.clone());
                             // Under the run's lock, so a stop sees every gate that is about to start.
-                            locked(&runs.gates_running).insert(run.clone());
+                            let folder = executor.run_dir.clone();
+                            locked(&runs.gates_running).insert(run.clone(), folder);
                             (executor.with_base_env(env), request, index, run)
                         }
                         Ok(None) => {
@@ -464,11 +466,14 @@ impl FileRuns {
         run: &str,
         grace: Option<Duration>,
     ) -> StopReport {
-        let in_flight = || locked(&self.gates_running).contains(run);
+        let folder = || locked(&self.gates_running).get(run).cloned();
+        let in_flight = || folder().is_some();
         let mut report = StopReport::default();
         let until = Instant::now() + GATE_STOP_WAIT;
         while in_flight() {
-            match phases.stop_run(run, grace) {
+            // The gate's own process is a root: macOS hides the marker in the environment of `/bin/sh` and its like.
+            let roots = folder().map(|dir| gate_roots(&dir)).unwrap_or_default();
+            match phases.stop_run_with(run, grace, roots) {
                 Ok(swept) => {
                     report.signalled.extend(swept.signalled);
                     report.killed.extend(swept.killed);
@@ -488,8 +493,19 @@ impl FileRuns {
                 break;
             }
         }
-        if in_flight() {
+        if let Some(dir) = folder() {
             report.problems.push("the gate did not end".to_string());
+            // The reply carries survivors and no problems: it must not read as a clean stop.
+            if report.survivors.is_empty() {
+                report.survivors = gate_roots(&dir)
+                    .into_iter()
+                    .map(|root| Survivor {
+                        pid: root.pid,
+                        command: "a gate that did not end".to_string(),
+                        kind: SurvivorKind::Found,
+                    })
+                    .collect();
+            }
         }
         report
     }
@@ -515,9 +531,42 @@ pub(super) fn gates_of<'a>(table: Option<&'a Workflow>, name: &str) -> &'a [Stri
     }
 }
 
+/// The processes of the gate in `folder`, as each of its shims recorded them. None before the gate has spawned.
+fn gate_roots(folder: &std::path::Path) -> Vec<Root> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| read_identity(&entry.path().join(crate::phases::CHILD_FILE)))
+        .map(|child| Root {
+            pid: child.pid,
+            started_us: child.started_unix_us,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gate_s_child_record_is_a_root_of_its_stop() {
+        let folder = std::env::temp_dir().join(format!("gate-roots-{}", std::process::id()));
+        assert!(gate_roots(&folder).is_empty());
+        std::fs::create_dir_all(folder.join("hook-0")).unwrap();
+        let child = r#"{"pid":7,"started_unix_us":9}"#;
+        std::fs::write(folder.join("hook-0/child.json"), child).unwrap();
+        let roots = gate_roots(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            roots,
+            [Root {
+                pid: 7,
+                started_us: 9
+            }]
+        );
+    }
 
     fn pack(text: &str) -> collide_core::pack::PackManifest {
         let text =

@@ -327,3 +327,52 @@ fn run_stop_stops_a_running_gate_and_what_it_started() {
     }
     assert_eq!(wait_end(&mut fx, &run), ["make"]);
 }
+
+/// macOS hides the environment of `/bin/sh`, so its run marker cannot find it: the stop needs the gate's own process.
+#[test]
+fn run_stop_stops_a_shell_script_gate_and_what_it_started() {
+    let root = TempRoot::new();
+    let pids = root.join("gate-pids");
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    let script = pack.join("env.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nsleep 600 &\necho \"$$ $!\" > '{}'\nwait\n",
+            pids.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    own_pack(&fx, &GATED.replace("env.js", "env.sh"));
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/gated"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+    let written = || std::fs::read_to_string(&pids).unwrap_or_default();
+    wait_until("the gate to start", Duration::from_secs(30), || {
+        written().ends_with('\n')
+    });
+
+    let stopped: RunStopResult = call(&mut fx, "run.stop", &json!({ "run": run }));
+
+    assert_eq!(stopped.state, RunState::Stopped {});
+    assert!(stopped.signalled >= 2, "{}", stopped.signalled);
+    assert!(stopped.survivors.is_empty());
+    for pid in written().split_whitespace() {
+        wait_until(
+            "the gate's process to be gone",
+            Duration::from_secs(30),
+            || {
+                !std::process::Command::new("kill")
+                    .args(["-0", pid])
+                    .status()
+                    .unwrap()
+                    .success()
+            },
+        );
+    }
+}
