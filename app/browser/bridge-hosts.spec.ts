@@ -59,7 +59,7 @@ test('a git host is allowed for the phase, another for the run, and Revoke ends 
   await expect(page.getByRole('button', { name: 'Allow for this phase' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Allow for this run' }).click()
   await openTab(page, 'Details')
-  await expect(page.getByRole('heading', { name: 'Hosts you allowed' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Allowed hosts' })).toBeVisible()
   await expect(page.getByRole('cell', { name: HOST, exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'collide/builder role', exact: true })).toBeVisible()
   expect(await heldOf(world, page)).toEqual([`${HOST} collide/builder`])
@@ -69,7 +69,7 @@ test('a git host is allowed for the phase, another for the run, and Revoke ends 
   await expect(page.getByText(LAST, { exact: true }).first()).toBeVisible()
   await openTab(page, 'Details')
   await page.getByRole('button', { name: `Revoke ${HOST}` }).click()
-  await expect(page.getByRole('heading', { name: 'Hosts you allowed' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Allowed hosts' })).toHaveCount(0)
   await expect(page.getByText('stays reachable until the current phase ends.')).toBeVisible()
   expect(await heldOf(world, page)).toEqual([])
 

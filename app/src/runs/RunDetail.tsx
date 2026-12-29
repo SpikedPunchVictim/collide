@@ -4,6 +4,7 @@ import { Suspense, lazy, useState } from 'react'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Button } from '@/components/ui/button'
 import { AllowedHosts } from '../loop/HostCard.tsx'
+import { Refusals } from '../loop/Refusals.tsx'
 import { RunCard } from '../loop/RunCard.tsx'
 import type { Loop } from '../loop/loop.ts'
 import type { LoopState } from '../loop/state.ts'
@@ -143,12 +144,16 @@ export function RunDetail({ owner, state, run, followed, step, onStep = () => {}
         </>
       )}
       {!all && part !== 'details' ? null : (
-        <AllowedHosts
-          hosts={!runIsOver(run) ? (state.record?.held_hosts ?? []) : []}
-          sending={state.sending}
-          onRevoke={actions.revokeHost}
-          refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
-        />
+        <>
+          <AllowedHosts
+            hosts={!runIsOver(run) ? (state.record?.held_hosts ?? []) : []}
+            egress={!runIsOver(run) ? (state.record?.egress_decisions ?? []) : []}
+            sending={state.sending}
+            onRevoke={actions.revokeHost}
+            refusal={state.hostRefusal?.item === null ? state.hostRefusal.message : null}
+          />
+          <Refusals decisions={state.record?.decisions ?? []} egress={state.record?.egress_decisions} />
+        </>
       )}
     </>
   )
