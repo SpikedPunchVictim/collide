@@ -130,6 +130,7 @@ impl FileRuns {
             alias: prior.alias.clone(),
             budget_usd: budget_usd.or(prior.budget_usd),
             task_text: words.to_string(),
+            start_template: None,
             model: prior.model.clone(),
             quick: Some(next.clone()),
             config: prior.config,

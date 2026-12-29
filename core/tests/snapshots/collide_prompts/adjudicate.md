@@ -52,7 +52,7 @@ each file in your final message using a tagged fenced code block (` ```markdown:
    {
      "round": 1,
      "budget": 5,
-     "clean_rounds_required": 1,
+     "clean_rounds_required": {{ launch.clean_rounds }},
      "consecutive_clean_rounds": 0,
      "closing_fix_done": false,
      "closing_fix_changed_behavior": false,

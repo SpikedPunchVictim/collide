@@ -254,3 +254,53 @@ fn a_workflow_that_goes_around_without_end_is_stopped_for_its_review() {
         ["make", "verify.20", "make.2"]
     );
 }
+
+#[test]
+fn a_phase_is_prompted_from_its_template_with_launch_values_and_a_missing_artifact_fails_it() {
+    let root = TempRoot::new();
+    let release = root.join("release");
+    let (mut fx, board, key) = quick(&root, &[json!({"wait_file": release})]);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("make.md"), "Make {{ launch.size }} of them.\n").unwrap();
+    own_pack(
+        &fx,
+        "  gap:
+    phases:
+      make: { role: collide/builder, prompt: make }
+      verify: { role: collide/builder, prompt: { artifact: make/brief.md } }
+launch:
+  size: { type: integer, default: 4 }
+prompts:
+  make: make.md
+",
+    );
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/gap"));
+    params
+        .launch
+        .insert("size".to_string(), Value::String("two".to_string()));
+    let RunStartResult::Refused { problems } = start(&mut fx, &params) else {
+        panic!("a launch value of the wrong type started a run");
+    };
+    assert!(problems[0].message.contains("`size`"), "{problems:?}");
+    params.launch.insert("size".to_string(), json!(7));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+
+    let stored = context(&fx, &run);
+    let goal = stored["goal"].as_str().unwrap();
+    assert!(!goal.is_empty() && !goal.contains("Make 7"), "{goal}");
+    assert_eq!(
+        stored["task_text"],
+        json!(format!("Make 7 of them.\n\n---\n\n{goal}"))
+    );
+    std::fs::write(&release, "").unwrap();
+    wait_item(&mut fx, &run, QueueKind::Review);
+
+    assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+    let stored = context(&fx, &run);
+    let reason = stored["prompt_error"].as_str().unwrap();
+    assert!(reason.contains("`make/brief.md` is missing"), "{reason}");
+}
