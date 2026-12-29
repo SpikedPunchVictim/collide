@@ -43,6 +43,7 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec![],
         last_outcome: None,
         grants: vec![],
+        replace: false,
         scope: None,
         board: None,
     };
@@ -65,6 +66,7 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec![],
         last_outcome: None,
         grants: vec![],
+        replace: false,
         scope: None,
         board: None,
     };
@@ -84,6 +86,7 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
         params: vec!["feature".into()],
         last_outcome: Some("ended done ($0.40)".into()),
         grants: vec!["push:github.com".into()],
+        replace: false,
         scope: None,
         board: None,
     };
@@ -114,14 +117,45 @@ fn save_template_refuses_forbidden_keys_nested_variants_and_strips_grants() {
     .unwrap();
     assert!(!raw.contains("push:github.com"));
 
-    // Verify the ordinary YAML workflow file was also written without grants.
-    let yaml_path = fixture
+    // The pack was written beside it, without grants, and reads as a pack.
+    let pack = fixture
         .daemon
         .paths()
         .runs_dir
-        .with_file_name("workflows")
-        .join("ship-feature.yaml");
-    let yaml = std::fs::read_to_string(&yaml_path).unwrap();
-    assert!(yaml.contains("phases:"));
-    assert!(!yaml.contains("push:github.com"));
+        .with_file_name("packs")
+        .join("ship-feature");
+    let text = std::fs::read_to_string(pack.join("pack.yaml")).unwrap();
+    assert!(!text.contains("push:github.com"));
+    let manifest: collide_core::pack::PackManifest =
+        collide_core::yaml::load_yaml(text.as_bytes(), "pack.yaml").unwrap();
+    assert_eq!(manifest.workflows["ship-feature"].params, vec!["feature"]);
+    assert_eq!(manifest.prompts.len(), 1);
+
+    // Saving the name again is refused until the person says to replace it.
+    let again = client
+        .call::<_, WorkflowTemplateWire>("workflow.save_template", &good, Some(ANSWER))
+        .unwrap_err();
+    assert!(format!("{again:?}").contains("replace"), "{again:?}");
+    let mut renamed_step = good.clone();
+    renamed_step.replace = true;
+    renamed_step.steps[0].name = "Other".to_string();
+    let _: WorkflowTemplateWire = client
+        .call("workflow.save_template", &renamed_step, Some(ANSWER))
+        .unwrap();
+    let prompts: Vec<_> = std::fs::read_dir(pack.join("prompts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(prompts, ["other.md"]);
+
+    // A pack no save wrote is never replaced.
+    std::fs::write(pack.join("pack.yaml"), "name: ship-feature\n").unwrap();
+    let hand = client
+        .call::<_, WorkflowTemplateWire>("workflow.save_template", &renamed_step, Some(ANSWER))
+        .unwrap_err();
+    assert!(format!("{hand:?}").contains("no save wrote"), "{hand:?}");
+    assert_eq!(
+        std::fs::read_to_string(pack.join("pack.yaml")).unwrap(),
+        "name: ship-feature\n"
+    );
 }

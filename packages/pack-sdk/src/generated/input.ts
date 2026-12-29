@@ -4717,6 +4717,10 @@ export interface Workflow {
   integrate?: string | null
   on_end?: WorkflowOp[]
   on_start?: WorkflowOp[]
+  /**
+   * The values a launch fills in: each `{{name}}` of the workflow's prompts that is listed here (ts-0505-rw).
+   */
+  params?: string[]
   phases: PhaseTable
   /**
    * The first phase. The first one declared when this is missing.
@@ -6787,7 +6791,7 @@ export interface WorkflowStepWire {
  */
 export interface WorkflowSaveTemplateParams {
   /**
-   * Board whose repository receives `.collide/workflows/<slug>.yaml` when `scope` is `"repo"`.
+   * Board whose repository receives `.collide/packs/<slug>/` when `scope` is `"repo"`.
    */
   board?: string | null
   /**
@@ -6798,7 +6802,11 @@ export interface WorkflowSaveTemplateParams {
   name: string
   params?: string[]
   /**
-   * Where to write the ordinary YAML workflow file: `"personal"` (default) or `"repo"`.
+   * Replace the workflow saved under this name. Without it, a name already saved is refused.
+   */
+  replace?: boolean
+  /**
+   * Where to write the workflow's pack: `"personal"` (default) or `"repo"`.
    */
   scope?: string | null
   steps: WorkflowStepWire[]

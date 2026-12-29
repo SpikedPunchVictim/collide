@@ -163,7 +163,7 @@ pub fn plan(line: &LoadedLine) -> Plan {
 }
 
 /// The built-in pack whose workflows every board has.
-const BUILTIN_WORKFLOWS: &str = "collide";
+pub(crate) const BUILTIN_WORKFLOWS: &str = "collide";
 
 /// The name of the planning source: the provider `collide/plan` declares, which a board's own pack may replace.
 pub const PLANNING_SOURCE: &str = "plan";

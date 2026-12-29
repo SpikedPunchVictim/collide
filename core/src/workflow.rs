@@ -734,6 +734,9 @@ pub struct WorkflowOp {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Workflow {
+    /// The values a launch fills in: each `{{name}}` of the workflow's prompts that is listed here (ts-0505-rw).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepts: Option<Accepts>,
     /// A `pack/name` workspace implementation. Without it the built-in one is used (0.4).

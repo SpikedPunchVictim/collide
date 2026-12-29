@@ -4,8 +4,14 @@
 //! (recursively across normalized keys); requires every model alias to resolve explicitly (never guessed); and strips
 //! grants when saving a workflow template for reuse.
 
+use crate::atomic_write::write_atomically;
+use collide_core::owner::{RpcError, code};
+use collide_core::yaml_out::to_yaml;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 
 /// Normalized keys (lowercase, `_` and `-` removed) that a request-generated workflow may never set.
 pub const FORBIDDEN_LIMIT_KEYS: [&str; 7] = [
@@ -248,73 +254,145 @@ pub fn slug_conflict<'a>(listed: impl IntoIterator<Item = &'a str>, name: &str) 
         .find(|other| *other != name && slugify_template_name(other).is_ok_and(|s| s == slug))
 }
 
-/// `text` as the rest of a YAML comment line. A `\r` or a Unicode line break ends a comment as `\n` does, and what
-/// follows would be read as YAML, so no saved text may carry one.
-fn one_line(text: &str) -> String {
-    text.replace(
-        |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'),
-        " ",
-    )
-}
+/// The comment that marks a pack as one a save wrote, so a later save may replace it.
+pub const SAVED_PACK_HEADER: &str =
+    "A workflow saved in Collide. Saving it again under the same name replaces this file.";
 
-/// Renders a saved request template (with grants stripped) as an ordinary YAML workflow file (`ts-0505-rw`).
-pub fn to_workflow_yaml(template: &RequestWorkflow) -> String {
-    let mut out = String::new();
-    out.push_str(&format!("# Saved workflow: {}\n", one_line(&template.name)));
+/// The files of a saved workflow's pack, as paths in the pack's folder with their text: `pack.yaml`, then one prompt
+/// for each step. The pack and its one workflow are both named `slug`. Each step is a phase with a role of its own,
+/// so it keeps its model. Grants are never written.
+pub fn to_pack_files(
+    template: &RequestWorkflow,
+    slug: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let mut phase_names: Vec<String> = Vec::with_capacity(template.steps.len());
+    for (index, step) in template.steps.iter().enumerate() {
+        let base = slugify_template_name(&step.name).unwrap_or_else(|_| "step".to_string());
+        let mut name = base.clone();
+        let mut next = index + 1;
+        // `ask_human` and `end` name no phase of their own, and a slug cannot spell the first.
+        while name == "end" || phase_names.contains(&name) {
+            name = format!("{base}-{next}");
+            next += 1;
+        }
+        phase_names.push(name);
+    }
+
+    let mut roles = serde_json::Map::new();
+    let mut prompts = serde_json::Map::new();
+    let mut phases = serde_json::Map::new();
+    let mut files = Vec::with_capacity(template.steps.len() + 1);
+    for (index, (step, name)) in template.steps.iter().zip(&phase_names).enumerate() {
+        let path = format!("prompts/{name}.md");
+        roles.insert(
+            name.clone(),
+            json!({ "agent": "claude", "model": step.model_alias }),
+        );
+        prompts.insert(name.clone(), json!(path));
+        let mut phase = json!({ "role": name, "prompt": name });
+        if let Some(following) = phase_names.get(index + 1) {
+            phase["then"] = json!(following);
+        }
+        phases.insert(name.clone(), phase);
+        files.push((path, format!("{}\n", step.instruction.trim_end())));
+    }
+
+    let mut workflow = json!({ "start": phase_names.first(), "phases": phases });
     if !template.params.is_empty() {
-        out.push_str(&format!("# params: {}\n", template.params.join(", ")));
+        workflow["params"] = json!(template.params);
     }
-    if let Some(outcome) = &template.last_outcome {
-        out.push_str(&format!("# last_outcome: {}\n", one_line(outcome)));
-    }
-    out.push_str("phases:\n");
-    let mut taken = BTreeSet::new();
-    for (idx, step) in template.steps.iter().enumerate() {
-        let mut phase_id =
-            slugify_template_name(&step.name).unwrap_or_else(|_| format!("step-{}", idx + 1));
-        // Two steps may slug alike, and a repeated key makes the file unreadable.
-        while !taken.insert(phase_id.clone()) {
-            phase_id = format!("{phase_id}-{}", idx + 1);
-        }
-        out.push_str(&format!("  {phase_id}:\n"));
-        out.push_str("    role: builder\n");
-        let prompt_key = format!("step-{}", idx + 1);
-        out.push_str(&format!("    prompt: {prompt_key}\n"));
-        if !step.model_alias.trim().is_empty() {
-            out.push_str(&format!(
-                "    # model_alias: {}\n",
-                one_line(&step.model_alias)
-            ));
-        }
-        if !step.instruction.trim().is_empty() {
-            out.push_str(&format!(
-                "    # instruction: {}\n",
-                one_line(&step.instruction)
-            ));
-        }
-    }
-    out
+    let manifest = json!({
+        "apiVersion": "collide/v0",
+        "name": slug,
+        "requires": { "agents": ["claude"] },
+        "roles": roles,
+        "prompts": prompts,
+        "workflows": { slug: workflow },
+    });
+    let yaml = to_yaml(&manifest, SAVED_PACK_HEADER).map_err(|error| error.to_string())?;
+    files.insert(0, ("pack.yaml".to_string(), yaml));
+    Ok(files)
 }
 
-/// Stable content hash of a saved repository workflow file for trust checks (`ts-0505-rw`).
-pub fn template_file_hash(yaml: &str) -> u32 {
-    crate::git_fetch::fnv1a(yaml)
+/// Why [`write_saved_pack`] wrote nothing, or stopped.
+#[derive(Debug)]
+pub enum PackWriteError {
+    /// A pack is in the folder already.
+    Exists(String),
+    Failed(String),
 }
 
-/// Verifies a repository-stored workflow file matches its previously trusted hash (`ts-0505-rw`).
-pub fn check_template_trust(yaml: &str, trusted_hash: Option<u32>) -> Result<(), String> {
-    let actual = template_file_hash(yaml);
-    match trusted_hash {
-        Some(expected) if expected == actual => Ok(()),
-        Some(_) => Err(
-            "repository workflow changed since it was trusted; review diff and trust again"
-                .to_string(),
-        ),
-        None => Err(
-            "repository workflow is not trusted yet; review and trust it before running"
-                .to_string(),
-        ),
+impl From<PackWriteError> for RpcError {
+    fn from(error: PackWriteError) -> RpcError {
+        match error {
+            PackWriteError::Exists(message) => RpcError::new(code::CONFLICT, message),
+            PackWriteError::Failed(message) => RpcError::new(code::INTERNAL_ERROR, message),
+        }
     }
+}
+
+/// Writes the files of [`to_pack_files`] into `base` joined with `steps`. A pack already there is replaced only when
+/// `replace` says so and a save wrote it. No folder below `base` may be a symlink, so a repository cannot have a save
+/// write outside itself. `pack.yaml` is written last, so a half-written pack is not read as one.
+pub fn write_saved_pack(
+    base: &Path,
+    steps: &[String],
+    files: &[(String, String)],
+    replace: bool,
+) -> Result<(), PackWriteError> {
+    let failed = |path: &Path, error: std::io::Error| {
+        PackWriteError::Failed(format!("{}: {error}", path.display()))
+    };
+    let real_folder = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(found) if !found.is_dir() => Err(PackWriteError::Failed(format!(
+            "{} is not a folder (a symlink is not followed)",
+            path.display()
+        ))),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(failed(path, error)),
+    };
+    let mut dir = base.to_path_buf();
+    for step in steps {
+        dir.push(step);
+        real_folder(&dir)?;
+    }
+    let prompts = dir.join("prompts");
+    real_folder(&prompts)?;
+    match fs::read_to_string(dir.join("pack.yaml")) {
+        Ok(found) if !found.starts_with(&format!("# {SAVED_PACK_HEADER}")) => {
+            return Err(PackWriteError::Exists(format!(
+                "{} holds a pack that no save wrote; choose another name",
+                dir.display()
+            )));
+        }
+        Ok(_) if !replace => {
+            return Err(PackWriteError::Exists(format!(
+                "a workflow is already saved in {}; save it with `replace` to replace it",
+                dir.display()
+            )));
+        }
+        // The prompts of steps the new workflow no longer has go with the old pack.
+        Ok(_) => match fs::remove_dir_all(&prompts) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failed(&prompts, error));
+            }
+            _ => {}
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(failed(&dir.join("pack.yaml"), error)),
+    }
+    fs::create_dir_all(&prompts).map_err(|error| failed(&prompts, error))?;
+    for (path, text) in files.iter().rev() {
+        let target = dir.join(path);
+        let (parent, name) = (
+            target.parent().unwrap_or(&dir),
+            target.file_name().and_then(|n| n.to_str()).unwrap_or(path),
+        );
+        write_atomically(parent, name, text.as_bytes(), 0o644, |file| file)
+            .map_err(|error| PackWriteError::Failed(error.to_string()))?;
+    }
+    Ok(())
 }
 
 /// Checks a YAML workflow written for one request using `collide_core::workflow_check::check_request` (ts-0499-dk).
@@ -476,55 +554,135 @@ phases:
         assert!(errs.iter().any(|e| e.contains("unknown-role")));
     }
 
+    /// The pack as the loader reads it: `pack.yaml` parsed and passed through the manifest check.
+    fn manifest(files: &[(String, String)]) -> collide_core::pack::PackManifest {
+        assert_eq!(files[0].0, "pack.yaml");
+        let manifest: collide_core::pack::PackManifest =
+            collide_core::yaml::load_yaml(files[0].1.as_bytes(), "pack.yaml").expect("loads");
+        collide_core::pack_check::check_manifest(&manifest).expect("checks");
+        manifest
+    }
+
     #[test]
-    fn saved_workflow_yaml_parses_without_grants_and_detects_trust_drift() {
+    fn saved_pack_loads_with_params_and_a_prompt_for_each_step_and_no_grants() {
         let wf = RequestWorkflow {
             name: "Ship Feature!".into(),
-            steps: vec![RequestStep {
-                name: "Build Task".into(),
-                model_alias: "fast".into(),
-                instruction: "Implement {{feature}}".into(),
-                extra: BTreeMap::new(),
-            }],
+            steps: vec![
+                RequestStep {
+                    name: "Build Task".into(),
+                    model_alias: "fast".into(),
+                    instruction: "Implement {{feature}}".into(),
+                    extra: BTreeMap::new(),
+                },
+                RequestStep {
+                    name: "Check".into(),
+                    model_alias: "strong".into(),
+                    instruction: "Check {{feature}}".into(),
+                    extra: BTreeMap::new(),
+                },
+            ],
             params: vec!["feature".into()],
             last_outcome: Some("ended done ($0.40)".into()),
             grants: vec!["push:github.com".into()],
         };
-        let saved = to_saved_template(&wf, "Ship Feature!");
-        assert_eq!(slugify_template_name(&saved.name).unwrap(), "ship-feature");
-        let yaml = to_workflow_yaml(&saved);
-        assert!(!yaml.contains("push:github.com"));
-        let parsed: collide_core::workflow::Workflow =
-            collide_core::yaml::load_yaml(yaml.as_bytes(), "saved").unwrap();
-        assert!(parsed.phases.contains("build-task"));
-
-        let trusted = template_file_hash(&yaml);
-        assert!(check_template_trust(&yaml, Some(trusted)).is_ok());
-        assert!(check_template_trust(&yaml, None).is_err());
-        let tampered = format!("{yaml}# extra line\n");
-        assert!(check_template_trust(&tampered, Some(trusted)).is_err());
+        let files =
+            to_pack_files(&to_saved_template(&wf, "Ship Feature!"), "ship-feature").unwrap();
+        assert!(
+            files
+                .iter()
+                .all(|(_, text)| !text.contains("push:github.com"))
+        );
+        assert_eq!(
+            files[1],
+            (
+                "prompts/build-task.md".to_string(),
+                "Implement {{feature}}\n".to_string()
+            )
+        );
+        let manifest = manifest(&files);
+        assert_eq!(manifest.name, "ship-feature");
+        assert_eq!(manifest.roles["check"].model.as_deref(), Some("strong"));
+        let workflow = &manifest.workflows["ship-feature"];
+        assert_eq!(workflow.params, vec!["feature"]);
+        assert_eq!(workflow.start_phase(), Some("build-task"));
+        assert!(workflow.external.is_empty());
     }
 
     #[test]
-    fn saved_yaml_keeps_text_in_comments_and_phase_keys_unique() {
+    fn saved_pack_keeps_hostile_text_out_of_the_manifest_and_phase_names_unique() {
         let step = |name: &str| RequestStep {
             name: name.into(),
-            model_alias: "fast".into(),
-            instruction: "go\rexternal:\r- push\u{2028}start: x".into(),
+            model_alias: "fast\rexternal: [x]".into(),
+            instruction: "go".into(),
             extra: BTreeMap::new(),
         };
-        let yaml = to_workflow_yaml(&RequestWorkflow {
-            name: "a\rexternal: []".into(),
-            steps: vec![step("Build"), step("build")],
-            params: vec![],
-            last_outcome: Some("ok\rstart: x".into()),
-            grants: vec![],
-        });
-        assert!(!yaml.contains(['\r', '\u{2028}']));
-        let read: collide_core::workflow::Workflow =
-            collide_core::yaml::load_yaml(yaml.as_bytes(), "saved").expect("loads");
-        assert!(read.external.is_empty() && read.start.is_none());
-        assert_eq!(read.phases.iter().count(), 2);
+        let files = to_pack_files(
+            &RequestWorkflow {
+                name: "a".into(),
+                steps: vec![step("Build"), step("build"), step("../../x"), step("end")],
+                params: vec![],
+                last_outcome: None,
+                grants: vec![],
+            },
+            "a",
+        )
+        .unwrap();
+        let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "pack.yaml",
+                "prompts/build.md",
+                "prompts/build-2.md",
+                "prompts/x.md",
+                "prompts/end-4.md"
+            ]
+        );
+        let workflow = &manifest(&files).workflows["a"];
+        assert!(workflow.external.is_empty());
+        assert_eq!(workflow.phases.iter().count(), 4);
+    }
+
+    #[test]
+    fn only_a_saved_pack_is_replaced_and_only_when_asked() {
+        let scratch = std::env::temp_dir().join(format!("collide-replace-{}", std::process::id()));
+        let steps = ["a".to_string()];
+        let files = |prompt: &str| {
+            [
+                (
+                    "pack.yaml".to_string(),
+                    format!("# {SAVED_PACK_HEADER}\nname: a\n"),
+                ),
+                (format!("prompts/{prompt}.md"), "go\n".to_string()),
+            ]
+        };
+        write_saved_pack(&scratch, &steps, &files("old"), false).unwrap();
+        assert!(matches!(
+            write_saved_pack(&scratch, &steps, &files("new"), false),
+            Err(PackWriteError::Exists(_))
+        ));
+        write_saved_pack(&scratch, &steps, &files("new"), true).unwrap();
+        assert!(!scratch.join("a/prompts/old.md").exists());
+        assert!(scratch.join("a/prompts/new.md").exists());
+
+        fs::write(scratch.join("a/pack.yaml"), "name: a\n").unwrap();
+        assert!(write_saved_pack(&scratch, &steps, &files("new"), true).is_err());
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_does_not_follow_a_symlink_out_of_the_repository() {
+        let scratch = std::env::temp_dir().join(format!("collide-save-{}", std::process::id()));
+        let (repo, outside) = (scratch.join("repo"), scratch.join("outside"));
+        fs::create_dir_all(repo.join(".collide")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, repo.join(".collide/packs")).unwrap();
+        let files = [("pack.yaml".to_string(), "name: a\n".to_string())];
+        let steps = [".collide", "packs", "a"].map(String::from);
+        assert!(write_saved_pack(&repo, &steps, &files, true).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        fs::remove_dir_all(&scratch).unwrap();
     }
 
     #[test]

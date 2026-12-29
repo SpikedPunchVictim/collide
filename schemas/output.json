@@ -17604,6 +17604,13 @@
           },
           "type": "array"
         },
+        "params": {
+          "description": "The values a launch fills in: each `{{name}}` of the workflow's prompts that is listed here (ts-0505-rw).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "phases": {
           "$ref": "#/$defs/PhaseTable"
         },
@@ -17719,7 +17726,7 @@
       "description": "`workflow.save_template` params (ts-0499-dk, ts-0505-rw).",
       "properties": {
         "board": {
-          "description": "Board whose repository receives `.collide/workflows/<slug>.yaml` when `scope` is `\"repo\"`.",
+          "description": "Board whose repository receives `.collide/packs/<slug>/` when `scope` is `\"repo\"`.",
           "type": [
             "string",
             "null"
@@ -17749,8 +17756,13 @@
           },
           "type": "array"
         },
+        "replace": {
+          "default": false,
+          "description": "Replace the workflow saved under this name. Without it, a name already saved is refused.",
+          "type": "boolean"
+        },
         "scope": {
-          "description": "Where to write the ordinary YAML workflow file: `\"personal\"` (default) or `\"repo\"`.",
+          "description": "Where to write the workflow's pack: `\"personal\"` (default) or `\"repo\"`.",
           "type": [
             "string",
             "null"
@@ -17767,7 +17779,8 @@
         "name",
         "steps",
         "params",
-        "grants"
+        "grants",
+        "replace"
       ],
       "type": "object"
     },

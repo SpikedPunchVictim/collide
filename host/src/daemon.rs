@@ -5036,13 +5036,20 @@ fn workflow_save_template(
     let saved = crate::workflow_request::to_saved_template(&wf, &params.name);
     let slug = crate::workflow_request::slugify_template_name(&saved.name)
         .map_err(|err| RpcError::new(code::INVALID_PARAMS, err))?;
-    let yaml = crate::workflow_request::to_workflow_yaml(&saved);
-    let yaml_path = match params.scope.as_deref().unwrap_or("personal") {
-        "personal" => shared
-            .paths
-            .runs_dir
-            .with_file_name("workflows")
-            .join(format!("{slug}.yaml")),
+    if slug == crate::sources::BUILTIN_WORKFLOWS {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("`{slug}` is the name of the built-in pack; choose another name"),
+        ));
+    }
+    let files = crate::workflow_request::to_pack_files(&saved, &slug)
+        .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    // The pack's folder, as the folder it must stay under and the steps down from it.
+    let (base, steps) = match params.scope.as_deref().unwrap_or("personal") {
+        "personal" => (
+            shared.paths.runs_dir.with_file_name("packs"),
+            vec![slug.clone()],
+        ),
         "repo" => {
             let board_id = params.board.as_deref().ok_or_else(|| {
                 RpcError::new(
@@ -5050,10 +5057,9 @@ fn workflow_save_template(
                     "`board` is required when saving a workflow to the repository",
                 )
             })?;
-            std::path::PathBuf::from(board_root(shared, board_id)?)
-                .join(".collide")
-                .join("workflows")
-                .join(format!("{slug}.yaml"))
+            let root = std::path::PathBuf::from(board_root(shared, board_id)?);
+            let collide_dir = crate::pack_manage::collide_dir_on_disk(&root);
+            (root, vec![collide_dir, "packs".to_string(), slug.clone()])
         }
         other => {
             return Err(RpcError::new(
@@ -5080,25 +5086,21 @@ fn workflow_save_template(
         return Err(RpcError::new(
             code::INVALID_PARAMS,
             format!(
-                "`{}` would overwrite the file of the saved workflow `{other}`; choose another name",
+                "`{}` would overwrite the pack of the saved workflow `{other}`; choose another name",
                 saved.name
             ),
         ));
     }
-    if let Some(parent) = yaml_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| {
-            RpcError::new(
-                code::INTERNAL_ERROR,
-                format!("creating workflows folder: {err}"),
-            )
-        })?;
+    if !params.replace && templates.iter().any(|t| t.name == saved.name) {
+        return Err(RpcError::new(
+            code::CONFLICT,
+            format!(
+                "`{}` is already saved; save it with `replace` to replace it",
+                saved.name
+            ),
+        ));
     }
-    std::fs::write(&yaml_path, yaml.as_bytes()).map_err(|err| {
-        RpcError::new(
-            code::INTERNAL_ERROR,
-            format!("writing workflow file: {err}"),
-        )
-    })?;
+    crate::workflow_request::write_saved_pack(&base, &steps, &files, params.replace)?;
     let wire = WorkflowTemplateWire {
         name: saved.name,
         steps: saved
