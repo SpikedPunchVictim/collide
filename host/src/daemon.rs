@@ -5036,12 +5036,8 @@ fn workflow_save_template(
     let saved = crate::workflow_request::to_saved_template(&wf, &params.name);
     let slug = crate::workflow_request::slugify_template_name(&saved.name)
         .map_err(|err| RpcError::new(code::INVALID_PARAMS, err))?;
-    if slug == crate::sources::BUILTIN_WORKFLOWS {
-        return Err(RpcError::new(
-            code::INVALID_PARAMS,
-            format!("`{slug}` is the name of the built-in pack; choose another name"),
-        ));
-    }
+    crate::workflow_request::check_slug_free(&slug)
+        .map_err(|err| RpcError::new(code::INVALID_PARAMS, err))?;
     let files = crate::workflow_request::to_pack_files(&saved, &slug)
         .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
     // The pack's folder, as the folder it must stay under and the steps down from it.

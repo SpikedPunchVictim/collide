@@ -258,6 +258,21 @@ pub fn slug_conflict<'a>(listed: impl IntoIterator<Item = &'a str>, name: &str) 
 pub const SAVED_PACK_HEADER: &str =
     "A workflow saved in Collide. Saving it again under the same name replaces this file.";
 
+/// Why `slug` cannot name a saved workflow's pack: the built-in pack and each root of Collide's own settings are taken.
+pub fn check_slug_free(slug: &str) -> Result<(), String> {
+    if slug == crate::sources::BUILTIN_WORKFLOWS {
+        return Err(format!(
+            "`{slug}` is the name of the built-in pack; choose another name"
+        ));
+    }
+    if collide_core::settings_registry::collide_roots().contains(&slug) {
+        return Err(format!(
+            "`{slug}` is the name of Collide's own settings; choose another name"
+        ));
+    }
+    Ok(())
+}
+
 /// The files of a saved workflow's pack, as paths in the pack's folder with their text: `pack.yaml`, then one prompt
 /// for each step. The pack and its one workflow are both named `slug`. Each step is a phase with a role of its own,
 /// so it keeps its model. Grants are never written.
@@ -351,7 +366,8 @@ pub fn repo_pack_steps(collide_dir: &str, slug: &str) -> Result<Vec<String>, Str
 
 /// Writes the files of [`to_pack_files`] into `base` joined with `steps`. A pack already there is replaced only when
 /// `replace` says so and a save wrote it. No folder below `base` may be a symlink, so a repository cannot have a save
-/// write outside itself. `pack.yaml` is written last, so a half-written pack is not read as one.
+/// write outside itself. `pack.yaml` is written last, so a half-written pack is not read as one, and the old prompts it
+/// no longer names are removed only after that, so a replace that stops partway leaves every prompt the old one names.
 pub fn write_saved_pack(
     base: &Path,
     steps: &[String],
@@ -390,13 +406,7 @@ pub fn write_saved_pack(
                 dir.display()
             )));
         }
-        // The prompts of steps the new workflow no longer has go with the old pack.
-        Ok(_) => match fs::remove_dir_all(&prompts) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(failed(&prompts, error));
-            }
-            _ => {}
-        },
+        Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(failed(&dir.join("pack.yaml"), error)),
     }
@@ -409,6 +419,21 @@ pub fn write_saved_pack(
         );
         write_atomically(parent, name, text.as_bytes(), 0o644, |file| file)
             .map_err(|error| PackWriteError::Failed(error.to_string()))?;
+    }
+    // The prompts of steps the new workflow no longer has go with the old pack.
+    for entry in fs::read_dir(&prompts).map_err(|error| failed(&prompts, error))? {
+        let entry = entry.map_err(|error| failed(&prompts, error))?;
+        let path = entry.path();
+        if files.iter().any(|(file, _)| dir.join(file) == path) {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|error| failed(&path, error))?;
+        let removed = if kind.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        removed.map_err(|error| failed(&path, error))?;
     }
     Ok(())
 }
@@ -686,6 +711,41 @@ phases:
         fs::write(scratch.join("a/pack.yaml"), "name: a\n").unwrap();
         assert!(write_saved_pack(&scratch, &steps, &files("new"), true).is_err());
         fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[test]
+    fn a_replace_that_stops_partway_keeps_every_prompt_of_the_old_pack() {
+        let scratch = std::env::temp_dir().join(format!("collide-partway-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        let steps = ["a".to_string()];
+        let manifest = format!("# {SAVED_PACK_HEADER}\nname: a\n");
+        let files = |prompts: &[&str], manifest: &str| {
+            let mut files = vec![("pack.yaml".to_string(), manifest.to_string())];
+            for prompt in prompts {
+                files.push((format!("prompts/{prompt}.md"), "go\n".to_string()));
+            }
+            files
+        };
+        write_saved_pack(&scratch, &steps, &files(&["one", "two"], &manifest), false).unwrap();
+        // A folder where a new prompt goes stops the write after the other new prompt.
+        fs::create_dir_all(scratch.join("a/prompts/blocked.md/full")).unwrap();
+        let new = files(&["blocked", "three"], "new\n");
+        assert!(write_saved_pack(&scratch, &steps, &new, true).is_err());
+        assert_eq!(
+            fs::read_to_string(scratch.join("a/pack.yaml")).unwrap(),
+            manifest
+        );
+        assert!(scratch.join("a/prompts/one.md").is_file());
+        assert!(scratch.join("a/prompts/two.md").is_file());
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[test]
+    fn a_pack_cannot_take_the_name_of_the_built_in_pack_or_of_collides_settings() {
+        for slug in ["collide", "agents", "disk"] {
+            assert!(check_slug_free(slug).is_err(), "{slug}");
+        }
+        assert!(check_slug_free("ship-feature").is_ok());
     }
 
     #[cfg(unix)]
