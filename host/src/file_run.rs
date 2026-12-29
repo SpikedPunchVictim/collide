@@ -243,6 +243,23 @@ fn check_run_temp(run_temp: &Path) -> Result<(), String> {
 /// a user turn before it goes on (S1).
 pub const RESUME_TURN: &str = "Continue where you left off.";
 
+/// What waits on a person to raise the budget or stop the run, when held on a budget ask.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum BudgetWait {
+    /// Start the next phase once the total budget is raised.
+    Phase {
+        name: String,
+        round: u32,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    /// Resume the paused session of the current phase once the budget is raised.
+    Resume,
+    /// Resume the current phase for its missing-sections retry once the total budget is raised.
+    SectionRetry,
+}
+
 /// What a file-task run keeps in the store, so a restart can go on with it: what it was asked, the session of its agent,
 /// where its worktree is, and what the session has cost. It is the daemon's own text, not a wire type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -400,6 +417,12 @@ struct RunContext {
     /// (`<phase>.finish`) while reading/writing the round's original report directory.
     #[serde(default)]
     report_dir_override: Option<String>,
+    /// What waits on a person to raise the budget or stop the run, when held on a budget ask.
+    #[serde(default)]
+    budget_wait: Option<BudgetWait>,
+    /// Extra budget granted to the current paused session's role cap (USD).
+    #[serde(default)]
+    session_budget_extra_usd: f64,
 }
 
 fn first_phase() -> String {
@@ -460,27 +483,59 @@ pub(crate) fn is_report_retry(id: &str) -> bool {
     phase_of(id) != id && id.ends_with('f')
 }
 
+fn report_retry_phase_id(phase: &str, round: u32) -> String {
+    let short = if phase == "review" {
+        "rev"
+    } else {
+        short_phase_folder(phase)
+    };
+    if round <= 1 {
+        format!("{short}.f")
+    } else {
+        format!("{short}.{round}f")
+    }
+}
+
+pub(super) fn cost_phase_id(
+    phase: &str,
+    round: u32,
+    budget_wait: Option<&BudgetWait>,
+    report_dir_override: Option<&str>,
+    review_section_retried: bool,
+) -> String {
+    if matches!(budget_wait, Some(BudgetWait::SectionRetry)) {
+        phase_id(phase, round)
+    } else if report_dir_override.is_some() || review_section_retried {
+        report_retry_phase_id(phase, round)
+    } else {
+        phase_id(phase, round)
+    }
+}
+
 impl RunContext {
     fn phase_id(&self) -> String {
-        let base = phase_id(
-            &self.phase,
-            self.rounds.get(&self.phase).copied().unwrap_or(1),
-        );
+        let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
         if self.report_dir_override.is_some() {
-            let short = if self.phase == "review" {
-                "rev"
-            } else {
-                short_phase_folder(&self.phase)
-            };
-            let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
-            if round <= 1 {
-                format!("{short}.f")
-            } else {
-                format!("{short}.{round}f")
-            }
+            report_retry_phase_id(&self.phase, round)
         } else {
-            base
+            phase_id(&self.phase, round)
         }
+    }
+
+    /// The phase id whose recorded spend should be checked by `run_cost`. When held on `BudgetWait::SectionRetry`,
+    /// `report_dir_override` has already switched [`Self::phase_id`] to the not-yet-started `<phase>.f`, so the
+    /// recorded spend lives under the ended base phase. After `<phase>.f` completes, `report_dir_override` is cleared
+    /// for routing/holds while `review_section_retried` stays true until `stage_phase`, so the completed retry's
+    /// recorded spend still lives under `<phase>.f`.
+    fn cost_phase_id(&self) -> String {
+        let round = self.rounds.get(&self.phase).copied().unwrap_or(1);
+        cost_phase_id(
+            &self.phase,
+            round,
+            self.budget_wait.as_ref(),
+            self.report_dir_override.as_deref(),
+            self.review_section_retried,
+        )
     }
 
     /// The workspace's name: the run's own id unless the run took over another run's worktree.
@@ -559,6 +614,8 @@ impl RunContext {
             ask_token: None,
             ask_phase: None,
             report_dir_override: None,
+            budget_wait: None,
+            session_budget_extra_usd: 0.0,
         }
     }
 
@@ -597,6 +654,78 @@ impl RunContext {
             &self.task_text
         } else {
             &self.goal
+        }
+    }
+
+    #[cfg(test)]
+    fn new_for_test(
+        phase_role: Role,
+        budget_usd: Option<f64>,
+        replaced_spent_usd: f64,
+        spent_usd: f64,
+    ) -> Self {
+        Self {
+            run: "run-test".to_string(),
+            repo: "/repo".to_string(),
+            task_file: None,
+            alias: None,
+            budget_usd,
+            task_text: String::new(),
+            phase: first_phase(),
+            rounds: BTreeMap::new(),
+            phase_due: false,
+            pause_asked: false,
+            model: None,
+            default_model: None,
+            phase_models: BTreeMap::new(),
+            session_id: "sess".to_string(),
+            on_cold: OnCold::default(),
+            cache_written_ms: None,
+            replaced_spent_usd,
+            goal: String::new(),
+            prompt_error: None,
+            sessions: Vec::new(),
+            rewound: None,
+            fresh_session: false,
+            attempt: 1,
+            spent_usd,
+            run_state: RunState::Paused {
+                cause: PauseCause::AskHuman,
+            },
+            workspace_state: WorkspaceState::Idle,
+            workspace_path: "/ws".to_string(),
+            git_dir: None,
+            branch: "collide/run-test".to_string(),
+            workspace_recorded: true,
+            quick: None,
+            workspace_name: None,
+            config: None,
+            base_commit: None,
+            guard: None,
+            mode: RunMode::Headless,
+            presence: Presence::default(),
+            env_removed: Vec::new(),
+            env_blanked: Vec::new(),
+            hosts: RunHosts::default(),
+            refs_at_launch: None,
+            ref_findings: Vec::new(),
+            phase_role_name: None,
+            phase_role: Some(phase_role),
+            phase_definition: None,
+            phase_outputs: Vec::new(),
+            phase_required_sections: Vec::new(),
+            review_budget_rounds: None,
+            human_phase: None,
+            gate_next: None,
+            review_section_retried: false,
+            last_adjudicate_phase_id: None,
+            read_only_head: None,
+            read_only_status: None,
+            ask_token: None,
+            ask_phase: None,
+            report_dir_override: None,
+            budget_wait: None,
+            session_budget_extra_usd: 0.0,
         }
     }
 
@@ -1132,6 +1261,8 @@ impl FileRuns {
                 ask_token: None,
                 ask_phase: None,
                 report_dir_override: None,
+                budget_wait: None,
+                session_budget_extra_usd: 0.0,
             },
         };
         locked(&self.presences).insert(run.clone(), ctx.presence);
@@ -1352,7 +1483,10 @@ impl FileRuns {
             // after minutes of cloning. The files can change meanwhile: the start after the wait checks again.
             let planned = self.planned_cache(ctx)?;
             let first_turn = ctx.task_text.clone();
-            let budget = ctx.budget_usd;
+            let budget = effective_budget_left(
+                ctx.budget_usd,
+                ctx.role().budget.as_ref().map(|b| b.usd),
+            );
             self.prepare_start(
                 phases,
                 run,
@@ -1388,6 +1522,8 @@ impl FileRuns {
         // Read now and not at the first step: the person's own commits during a cache clone are not the run's.
         self.record_refs_at_launch(workspace, ctx);
         let first_turn = ctx.task_text.clone();
+        // `launch` always starts a fresh phase key (including `<short>.f` for a section retry);
+        // `run_attempt` still charges prior session spend when `report_dir_override` is set.
         self.start_attempt(phases, run, workspace, ctx, base, &first_turn, false)?;
         Ok(Launched::Started)
     }
@@ -2276,12 +2412,23 @@ impl FileRuns {
             .location()
             .ok_or_else(|| problem("the worktree has no location"))?;
         // A re-prompt is a new run with a new cap: only a later attempt of the same run has spent some of it.
-        let budget_left = if resume {
+        // A section retry runs under a fresh phase key (`resume == false`) but still resumes the prior session.
+        let charge_prior_session = resume || ctx.report_dir_override.is_some();
+        let run_left = if charge_prior_session {
             ctx.budget_left()
         } else {
             // What the run's earlier phases cost is spent, whichever phase is starting.
             ctx.budget_usd.map(|budget| budget - ctx.replaced_spent_usd)
         };
+        let session_spent = (ctx.spent_usd - ctx.replaced_spent_usd).max(0.0);
+        let role_left = ctx.role().budget.as_ref().map(|budget| {
+            if charge_prior_session {
+                budget.usd + ctx.session_budget_extra_usd - session_spent
+            } else {
+                budget.usd
+            }
+        });
+        let budget_left = effective_budget_left(run_left, role_left);
         let floor = (self.config.floor)(ctx.quick.as_ref().map(|quick| quick.board.as_str()));
         let guard = DiskGuard::new(self.config.free_space.as_ref(), floor);
         let cache = self.board_cache(&guard, ctx, base)?;
@@ -2831,60 +2978,94 @@ impl FileRuns {
                 self.arm_timer(phases, run, reset_ms, self.config.limit_min_pause);
             }
             PauseCause::AskHuman => {
-                let item = budget_item_id(run);
-                self.config.metrics.wait_started(
-                    run,
-                    &paused.key.phase,
-                    WaitKind::Budget,
-                    Some(&item),
-                );
-                self.append(
-                    phases,
-                    run,
-                    EventBody::BudgetExceeded {
-                        run: run.clone(),
-                        scope: BudgetScope::Phase,
-                    },
-                );
-                self.append(
-                    phases,
-                    run,
-                    EventBody::AskHumanAsked {
-                        run: run.clone(),
-                        cause: "budget".to_string(),
-                        queue_item: item.clone(),
-                    },
-                );
-                self.config.queue.push(QueueItem {
-                    id: item,
-                    kind: QueueKind::BudgetExceeded,
-                    run: Some(run.clone()),
-                    phase: Some(paused.key.phase.clone()),
-                    task: None,
-                    since_ms,
-                    title: "The phase used its whole budget".to_string(),
-                    permission: None,
-                    untrusted_input: false,
-                    host: None,
-                    cache: None,
-                    reset_ms: None,
-                    show: Vec::new(),
-                    tokens: Vec::new(),
-                    answers: vec![AnswerKind::Stop],
-                    source: None,
-                    detail: None,
-                    status: None,
-                });
-                self.log(&format!("run {run}: paused, its phase used its budget"));
+                let is_workflow = live
+                    .ctx
+                    .quick
+                    .as_ref()
+                    .is_some_and(|quick| quick.workflow != quick_run::QUICK.workflow);
+                if is_workflow {
+                    let spent = live.ctx.spent_usd;
+                    let run_over = live
+                        .ctx
+                        .budget_usd
+                        .is_some_and(|budget| spent >= budget);
+                    let (scope, budget) = if run_over {
+                        (BudgetScope::Run, live.ctx.budget_usd)
+                    } else {
+                        let role_cap = live
+                            .ctx
+                            .role()
+                            .budget
+                            .as_ref()
+                            .map(|b| b.usd + live.ctx.session_budget_extra_usd);
+                        match role_cap {
+                            Some(cap) => (BudgetScope::Phase, Some(cap)),
+                            None => (BudgetScope::Run, live.ctx.budget_usd),
+                        }
+                    };
+                    self.hold_budget_ask(phases, &mut live, spent, budget, scope, BudgetWait::Resume);
+                    self.log(&format!("run {run}: paused at ask_human, budget reached"));
+                } else {
+                    let item = budget_item_id(run);
+                    self.config.metrics.wait_started(
+                        run,
+                        &paused.key.phase,
+                        WaitKind::Budget,
+                        Some(&item),
+                    );
+                    self.append(
+                        phases,
+                        run,
+                        EventBody::BudgetExceeded {
+                            run: run.clone(),
+                            scope: BudgetScope::Phase,
+                        },
+                    );
+                    self.append(
+                        phases,
+                        run,
+                        EventBody::AskHumanAsked {
+                            run: run.clone(),
+                            cause: "budget".to_string(),
+                            queue_item: item.clone(),
+                        },
+                    );
+                    self.config.queue.push(QueueItem {
+                        id: item,
+                        kind: QueueKind::BudgetExceeded,
+                        run: Some(run.clone()),
+                        phase: Some(paused.key.phase.clone()),
+                        task: None,
+                        since_ms,
+                        title: "The phase used its whole budget".to_string(),
+                        permission: None,
+                        untrusted_input: false,
+                        host: None,
+                        cache: None,
+                        reset_ms: None,
+                        show: Vec::new(),
+                        tokens: Vec::new(),
+                        answers: vec![AnswerKind::Stop],
+                        source: None,
+                        detail: None,
+                        status: None,
+                    });
+                    self.log(&format!("run {run}: paused, its phase used its budget"));
+                }
             }
             // A phase never pauses for the cache: only a run waits for it, before it has a phase.
             PauseCause::Person => self.held_by_person(run, &paused.key.phase),
             PauseCause::Disk | PauseCause::Cache => {}
         }
-        // A prompt run has no step to go on to, so Stop is the only answer its budget item takes: the run stops here
-        // and goes to its review, where its work is re-prompted or discarded. The item stays for the person to answer
-        // if the stop fails.
-        let budget_ran_out = cause == PauseCause::AskHuman && live.ctx.quick.is_some();
+        // A single-phase `collide/quick` run has no step to go on to, so Stop is the only answer its budget item
+        // takes: the run stops here and goes to its review, where its work is re-prompted or discarded. The item stays
+        // for the person to answer if the stop fails.
+        let budget_ran_out = cause == PauseCause::AskHuman
+            && live
+                .ctx
+                .quick
+                .as_ref()
+                .is_some_and(|quick| quick.workflow == quick_run::QUICK.workflow);
         let phase = live.ctx.phase_id();
         drop(live);
         if budget_ran_out {
@@ -3246,6 +3427,7 @@ impl FileRuns {
         live.ctx.gate_next = None;
         live.ctx.human_phase = None;
         live.ctx.ask_phase = None;
+        live.ctx.budget_wait = None;
         for runs in locked(&self.cache_waits).values_mut() {
             runs.retain(|waiting| waiting != run);
         }
@@ -3325,6 +3507,10 @@ impl FileRuns {
                     self.answer_unverified(phases, taken, false)
                 }
                 Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
+            QueueAnswer::RaiseCap { amount } => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) => self.raise_budget(phases, taken, amount),
             },
             QueueAnswer::Resume {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
@@ -3524,6 +3710,17 @@ pub fn layered_env(
     extra.insert(crate::stop::RUN_MARKER.to_string(), run.to_string());
     extra.insert(RUN_START_MARKER.to_string(), run_start_us.to_string());
     extra
+}
+
+/// The effective `--max-budget-usd` for a launch: the tighter of the run's remaining total and the role's remaining
+/// per-phase budget.
+fn effective_budget_left(run_left: Option<f64>, role_left: Option<f64>) -> Option<f64> {
+    match (run_left, role_left) {
+        (Some(run), Some(role)) => Some(run.min(role)),
+        (Some(run), None) => Some(run),
+        (None, Some(role)) => Some(role),
+        (None, None) => None,
+    }
 }
 
 /// Why `budget_usd` cannot cap a phase: it is not an amount above zero.
@@ -3755,5 +3952,28 @@ mod tests {
         std::fs::write(dir.join("phase_models.json"), "{corrupt").unwrap();
         assert!(read().is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn budget_wait_phase_deserializes_legacy_records_without_note() {
+        let parsed: BudgetWait =
+            serde_json::from_str(r#"{"kind":"phase","name":"fix","round":2}"#).unwrap();
+        assert_eq!(
+            parsed,
+            BudgetWait::Phase {
+                name: "fix".to_string(),
+                round: 2,
+                note: None,
+            }
+        );
+    }
+
+    #[test]
+    fn effective_budget_left_picks_the_tighter_of_run_and_role_budgets() {
+        assert_eq!(effective_budget_left(None, None), None);
+        assert_eq!(effective_budget_left(Some(2.5), None), Some(2.5));
+        assert_eq!(effective_budget_left(None, Some(0.5)), Some(0.5));
+        assert_eq!(effective_budget_left(Some(2.5), Some(0.5)), Some(0.5));
+        assert_eq!(effective_budget_left(Some(0.3), Some(0.5)), Some(0.3));
     }
 }

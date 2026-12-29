@@ -9,15 +9,16 @@
 //!   gate again, Proceed counts it as passed, Stop ends the run. Any other verdict than `ok` fails the run.
 
 use super::next_phase::NextStep;
-use super::{FileRuns, Live, locked, new_uuid};
+use super::{BudgetWait, FileRuns, Live, RunContext, locked, new_uuid};
 use crate::hooks::HookExecutor;
 use crate::metrics_store::WaitKind;
 use crate::phases::Phases;
 use crate::phases::read_identity;
 use crate::stop::{Root, StopReport, Survivor, SurvivorKind};
 use collide_core::adapter::PhaseOutcome;
+use collide_core::agent::Money;
 use collide_core::engine::{PhaseEnded, advance};
-use collide_core::events::EventBody;
+use collide_core::events::{BudgetScope, EventBody};
 use collide_core::hook::WorkspaceKind;
 use collide_core::hook::{
     HookInput, HookKind, HookPhase, HookResult, HookState, HookStatus, HookWorkspace,
@@ -67,9 +68,105 @@ pub(super) fn is_held(live: &Live) -> bool {
     waits && (ctx.ask_phase.is_some() || ctx.human_phase.is_some() || ctx.gate_next.is_some())
 }
 
+/// Applies a USD raise to whichever cap(s) apply for the current hold (`budget_usd` when `run_over`, and
+/// `role.budget + session_budget_extra_usd` when `role_over` or on a phase/role cap hold with `!run_over`),
+/// leaving `ctx` unchanged if the raise does not clear the spend.
+fn apply_session_raise(ctx: &mut RunContext, spent: f64, amount: f64) -> Result<(), String> {
+    let run_over = ctx.budget_usd.is_some_and(|budget| spent >= budget);
+    let session_spent = (spent - ctx.replaced_spent_usd).max(0.0);
+    let role_cap = ctx
+        .role()
+        .budget
+        .as_ref()
+        .map(|b| b.usd + ctx.session_budget_extra_usd);
+    let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
+    let raise_role = role_over || (!run_over && role_cap.is_some());
+    let before = (ctx.budget_usd, ctx.session_budget_extra_usd);
+    if run_over {
+        let current = ctx.budget_usd.unwrap_or(spent);
+        let next = current + amount;
+        if next <= spent {
+            return Err(format!(
+                "raising the budget to {} is still at or below the {} already spent",
+                format_usd(next),
+                format_usd(spent)
+            ));
+        }
+        ctx.budget_usd = Some(next);
+    }
+    if raise_role {
+        let current = role_cap.unwrap_or(session_spent);
+        let next = current + amount;
+        if next <= session_spent {
+            ctx.budget_usd = before.0;
+            ctx.session_budget_extra_usd = before.1;
+            return Err(format!(
+                "raising the phase budget to {} is still at or below the {} already spent",
+                format_usd(next),
+                format_usd(session_spent)
+            ));
+        }
+        ctx.session_budget_extra_usd += amount;
+    }
+    if !run_over && !raise_role {
+        if let Some(current) = ctx.budget_usd {
+            ctx.budget_usd = Some(current + amount);
+        } else {
+            ctx.session_budget_extra_usd += amount;
+        }
+    }
+    Ok(())
+}
+
+/// Format a USD amount cleanly, keeping at least 2 decimals and up to 6 when sub-cent.
+fn format_usd(amount: f64) -> String {
+    let fixed = format!("{amount:.6}");
+    let trimmed = fixed.trim_end_matches('0');
+    let (whole, frac) = trimmed.split_once('.').unwrap_or((trimmed, ""));
+    if frac.len() < 2 {
+        format!("${amount:.2}")
+    } else {
+        format!("${whole}.{frac}")
+    }
+}
+
+/// Formats the Queue item title for a budget `ask_human` hold. Phase-scoped holds report this session's own spend
+/// rather than cumulative spend from earlier phases.
+fn budget_ask_title(
+    scope: BudgetScope,
+    spent: f64,
+    replaced_spent_usd: f64,
+    budget: Option<f64>,
+) -> String {
+    match (scope, budget) {
+        (BudgetScope::Run, Some(limit)) => format!(
+            "The run used {} of its {} budget; raise the cap to go on or stop.",
+            format_usd(spent),
+            format_usd(limit)
+        ),
+        (BudgetScope::Phase, Some(limit)) => format!(
+            "The phase used {} of its {} budget; raise the cap to go on or stop.",
+            format_usd((spent - replaced_spent_usd).max(0.0)),
+            format_usd(limit)
+        ),
+        _ => "The run used its budget; raise the cap to go on or stop.".to_string(),
+    }
+}
+
 impl FileRuns {
     /// Holds the run with a Queue item of the run's own and counts the wait.
     pub(super) fn hold(&self, phases: &Phases, live: &mut Live, item: QueueItem) {
+        self.hold_with_wait(phases, live, item, WaitKind::Person);
+    }
+
+    /// Holds the run with a Queue item of the run's own, counting the wait as `wait`.
+    pub(super) fn hold_with_wait(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        item: QueueItem,
+        wait: WaitKind,
+    ) {
         let run = live.ctx.run.clone();
         self.record_run_state(
             phases,
@@ -81,10 +178,198 @@ impl FileRuns {
         self.config.metrics.wait_started(
             &run,
             item.phase.as_deref().unwrap_or_default(),
-            WaitKind::Person,
+            wait,
             Some(&item.id),
         );
         self.config.queue.push(item);
+    }
+
+    /// Holds a workflow run at `ask_human` with cause `budget`, offering `RaiseCap` and `Stop`.
+    pub(super) fn hold_budget_ask(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        spent: f64,
+        budget: Option<f64>,
+        scope: BudgetScope,
+        wait: BudgetWait,
+    ) {
+        let run = live.ctx.run.clone();
+        let id = format!("{run}-ask-budget");
+        let title = budget_ask_title(scope, spent, live.ctx.replaced_spent_usd, budget);
+        let is_resume = wait == BudgetWait::Resume;
+        live.ctx.ask_token = Some("budget".to_string());
+        live.ctx.ask_phase = (!is_resume).then(|| live.ctx.phase_id());
+        live.ctx.budget_wait = Some(wait);
+        live.ctx.spent_usd = spent;
+        let mut item = self.hold_item(live, id.clone(), QueueKind::AskHuman, title);
+        item.detail = Some("budget".to_string());
+        item.answers = vec![AnswerKind::RaiseCap, AnswerKind::Stop];
+        self.append(
+            phases,
+            &run,
+            EventBody::BudgetExceeded {
+                run: run.clone(),
+                scope,
+            },
+        );
+        self.append(
+            phases,
+            &run,
+            EventBody::AskHumanAsked {
+                run: run.clone(),
+                cause: "budget".to_string(),
+                queue_item: id,
+            },
+        );
+        if is_resume {
+            // `on_phase_pause` already recorded `Paused { cause: AskHuman }`; leave `ask_phase` unset so `Stop`
+            // flows through `phases.stop_run` and `on_phase_end`. Persist before pushing the item so a restart
+            // or immediate `RaiseCap` sees `budget_wait`.
+            self.sync(live);
+            self.config.metrics.wait_started(
+                &run,
+                item.phase.as_deref().unwrap_or_default(),
+                WaitKind::Budget,
+                Some(&item.id),
+            );
+            self.config.queue.push(item);
+        } else {
+            self.hold_with_wait(phases, live, item, WaitKind::Budget);
+        }
+    }
+
+    /// Raises the run's total budget (and/or the paused session's role cap) by `amount` and resumes execution.
+    pub(super) fn raise_budget(
+        self: &Arc<Self>,
+        phases: &Phases,
+        item: QueueItem,
+        amount: &Money,
+    ) -> Result<(), String> {
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        if amount.currency != "USD" {
+            return Err(restore(format!(
+                "budget must be raised in USD, not {}",
+                amount.currency
+            )));
+        }
+        if !amount.amount.is_finite() || amount.amount <= 0.0 {
+            return Err(restore(format!(
+                "the raise amount ({}) must be above zero",
+                amount.amount
+            )));
+        }
+        let run = item.run.clone().unwrap_or_default();
+        let own = self
+            .live_of(&run)
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
+        let wait = {
+            let live = locked(&own);
+            live.ctx.budget_wait.clone()
+        }
+        .ok_or_else(|| restore(format!("run {run} is not waiting on a budget")))?;
+        // For mid-phase resume, capture the base environment before taking the run's lock.
+        let base = if wait == BudgetWait::Resume {
+            Some(
+                (self.config.base_env)(self.config.capture_wait).ok_or_else(|| {
+                    restore(
+                        "the base environment was not captured in time, so no phase can resume"
+                            .to_string(),
+                    )
+                })?,
+            )
+        } else {
+            None
+        };
+        let mut live = locked(&own);
+        if live.ctx.budget_wait.as_ref() != Some(&wait) {
+            return Err(restore(format!("run {run} is no longer waiting on a budget")));
+        }
+        let spent = self.run_cost(&live).map_err(restore)?;
+        let before = (
+            live.ctx.budget_usd,
+            live.ctx.session_budget_extra_usd,
+            live.ctx.budget_wait.clone(),
+            live.ctx.ask_token.clone(),
+            live.ctx.ask_phase.clone(),
+            live.ctx.spent_usd,
+        );
+        match wait {
+            BudgetWait::Resume => {
+                apply_session_raise(&mut live.ctx, spent, amount.amount).map_err(restore)?;
+                live.ctx.spent_usd = spent;
+                live.ctx.budget_wait = None;
+                live.ctx.ask_token = None;
+                live.ctx.ask_phase = None;
+                let base = base.expect("base environment was captured for Resume");
+                if let Err(message) = self.resume_session(phases, &mut live, &base) {
+                    live.ctx.budget_usd = before.0;
+                    live.ctx.session_budget_extra_usd = before.1;
+                    live.ctx.budget_wait = before.2;
+                    live.ctx.ask_token = before.3;
+                    live.ctx.ask_phase = before.4;
+                    live.ctx.spent_usd = before.5;
+                    self.sync(&mut live);
+                    return Err(restore(message));
+                }
+                self.answered(phases, &item, &format!("raise_cap:{}", amount.amount));
+                Ok(())
+            }
+            BudgetWait::Phase { name, round, note } => {
+                let current = live.ctx.budget_usd.unwrap_or(spent);
+                let next = current + amount.amount;
+                if next <= spent {
+                    return Err(restore(format!(
+                        "raising the budget to {} is still at or below the {} already spent",
+                        format_usd(next),
+                        format_usd(spent)
+                    )));
+                }
+                let Some((quick, table)) = live
+                    .ctx
+                    .quick
+                    .clone()
+                    .and_then(|quick| quick.table.clone().map(|table| (quick, table)))
+                else {
+                    return Err(restore(format!("run {run} has no stored workflow table")));
+                };
+                let last_name = live.ctx.phase.clone();
+                let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
+                live.ctx.budget_usd = Some(next);
+                self.stage_phase(
+                    &mut live,
+                    &quick,
+                    &table,
+                    &name,
+                    round,
+                    &last_name,
+                    &last_phase_dir,
+                    spent,
+                    note.as_deref(),
+                )
+                .map_err(|message| {
+                    live.ctx.budget_usd = before.0;
+                    restore(message)
+                })?;
+                self.answered(phases, &item, &format!("raise_cap:{}", amount.amount));
+                self.go_on(phases, own.clone(), &mut live, Ok(NextStep::StartNext));
+                Ok(())
+            }
+            BudgetWait::SectionRetry => {
+                apply_session_raise(&mut live.ctx, spent, amount.amount).map_err(restore)?;
+                live.ctx.budget_wait = None;
+                live.ctx.ask_token = None;
+                live.ctx.ask_phase = None;
+                live.ctx.spent_usd = spent;
+                live.ctx.phase_due = true;
+                self.answered(phases, &item, &format!("raise_cap:{}", amount.amount));
+                self.go_on(phases, own.clone(), &mut live, Ok(NextStep::StartNext));
+                Ok(())
+            }
+        }
     }
 
     /// A Queue item of the run's last phase, with nothing but what every hold has.
@@ -256,6 +541,7 @@ impl FileRuns {
         live.ctx.gate_next = None;
         live.ctx.human_phase = None;
         live.ctx.ask_phase = None;
+        live.ctx.budget_wait = None;
         let to = if ended {
             RunState::Ended {
                 outcome: collide_core::non_empty::NonEmpty::new("done")
@@ -601,5 +887,60 @@ gates:
         assert!(gates_of(Some(table), "verify").is_empty());
         assert!(manifest.gates.contains_key("env"));
         collide_core::workflow_check::validate(table).unwrap();
+    }
+
+    #[test]
+    fn budget_ask_title_uses_session_spend_for_phase_scope_and_total_for_run_scope() {
+        assert_eq!(
+            budget_ask_title(BudgetScope::Phase, 0.75, 0.40, Some(0.30)),
+            "The phase used $0.35 of its $0.30 budget; raise the cap to go on or stop."
+        );
+        assert_eq!(
+            budget_ask_title(BudgetScope::Phase, 0.20, 0.40, Some(0.30)),
+            "The phase used $0.00 of its $0.30 budget; raise the cap to go on or stop."
+        );
+        assert_eq!(
+            budget_ask_title(BudgetScope::Run, 0.75, 0.40, Some(0.70)),
+            "The run used $0.75 of its $0.70 budget; raise the cap to go on or stop."
+        );
+    }
+
+    #[test]
+    fn apply_session_raise_routes_phase_cap_fp_boundary_to_session_extra() {
+        use collide_core::pack::{Role, RunBudget};
+
+        let mut role = super::super::builder_role();
+        role.budget = Some(RunBudget { usd: 0.1 });
+        let mut ctx = RunContext::new_for_test(role, Some(1.0), 0.6, 0.7);
+        // IEEE-754 boundary: (0.7 - 0.6) == 0.09999999999999998 < 0.1.
+        let session_spent = (ctx.spent_usd - ctx.replaced_spent_usd).max(0.0);
+        assert!(session_spent < 0.1, "expected fp boundary below 0.1, got {session_spent}");
+
+        apply_session_raise(&mut ctx, 0.7, 0.25).unwrap();
+        assert!((ctx.session_budget_extra_usd - 0.25).abs() < 1e-12);
+        assert_eq!(ctx.budget_usd, Some(1.0));
+        let role_left = ctx
+            .role()
+            .budget
+            .unwrap()
+            .usd
+            + ctx.session_budget_extra_usd
+            - session_spent;
+        assert!(
+            (role_left - 0.25).abs() < 1e-12,
+            "expected role_left ~0.25, got {role_left}"
+        );
+
+        // When the run cap is exceeded, `apply_session_raise` still raises `budget_usd`.
+        let mut run_over_ctx = RunContext::new_for_test(Role { ..ctx.role() }, Some(0.7), 0.6, 0.7);
+        apply_session_raise(&mut run_over_ctx, 0.7, 0.25).unwrap();
+        assert!((run_over_ctx.budget_usd.unwrap() - 0.95).abs() < 1e-12);
+        assert_eq!(run_over_ctx.session_budget_extra_usd, 0.0);
+
+        // A raise that stays at or below session_spent returns Err and leaves ctx unchanged.
+        let mut under_ctx = RunContext::new_for_test(ctx.role(), Some(1.0), 0.6, 0.7);
+        assert!(apply_session_raise(&mut under_ctx, 0.7, -0.05).is_err());
+        assert_eq!(under_ctx.budget_usd, Some(1.0));
+        assert_eq!(under_ctx.session_budget_extra_usd, 0.0);
     }
 }

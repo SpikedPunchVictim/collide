@@ -18,15 +18,15 @@
 
 use super::holds::{AGENT_REPORT, answer_tokens, gates_of};
 use super::quick_run::cannot_run;
-use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
+use super::{BudgetWait, FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
 use crate::adapters::acp::antigravity::{is_antigravity, resolve_model_id};
 use crate::phases::{PhaseKey, Phases};
-use crate::run_summary::spend_of;
+use crate::run_summary::{run_spend, spend_of};
 use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::domain::AskHumanCause;
 use collide_core::engine::{Advance, PhaseEnded, advance};
-use collide_core::events::EventBody;
+use collide_core::events::{BudgetScope, EventBody};
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
 use collide_core::prompt::{PromptBody, PromptValues, phase_instruction, resolve_launch};
@@ -226,10 +226,16 @@ impl FileRuns {
                 missing_required_sections(&report_path, &live.ctx.phase_required_sections);
             if !missing.is_empty() {
                 if !live.ctx.review_section_retried {
-                    let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
-                    if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
-                        return Err("its budget is spent".to_string());
-                    }
+                    let spent = self.run_cost(live)?;
+                    let run_over = live.ctx.budget_usd.is_some_and(|budget| spent >= budget);
+                    let session_spent = (spent - live.ctx.replaced_spent_usd).max(0.0);
+                    let role_cap = live
+                        .ctx
+                        .role()
+                        .budget
+                        .as_ref()
+                        .map(|b| b.usd + live.ctx.session_budget_extra_usd);
+                    let role_over = role_cap.is_some_and(|cap| session_spent >= cap);
                     let ctx = &mut live.ctx;
                     ctx.review_section_retried = true;
                     ctx.report_dir_override = Some(report_dir.to_string_lossy().into_owned());
@@ -241,10 +247,28 @@ impl FileRuns {
                         report_path.display(),
                         missing.join(", ")
                     );
-                    ctx.phase_due = true;
                     ctx.cache_written_ms = None;
-                    ctx.replaced_spent_usd = spent;
+                    // Keep `replaced_spent_usd` unchanged: this resumes the same phase session, and `run_cost`
+                    // already counts every phase, instance, and resumed session once.
                     ctx.spent_usd = spent;
+                    if run_over || role_over {
+                        let (scope, budget) = if run_over {
+                            (BudgetScope::Run, ctx.budget_usd)
+                        } else {
+                            (BudgetScope::Phase, role_cap)
+                        };
+                        ctx.phase_due = false;
+                        self.hold_budget_ask(
+                            phases,
+                            live,
+                            spent,
+                            budget,
+                            scope,
+                            BudgetWait::SectionRetry,
+                        );
+                        return Ok(NextStep::AskedHuman);
+                    }
+                    ctx.phase_due = true;
                     return Ok(NextStep::StartNext);
                 }
                 live.ctx.report_dir_override = None;
@@ -356,6 +380,21 @@ impl FileRuns {
 
         match next {
             Advance::Ended { .. } => Ok(NextStep::EndRun),
+            Advance::AskHuman {
+                cause: AskHumanCause::Budget,
+            } => {
+                let spent = self.run_cost(live).unwrap_or(live.ctx.spent_usd);
+                let budget = live.ctx.budget_usd;
+                self.hold_budget_ask(
+                    phases,
+                    live,
+                    spent,
+                    budget,
+                    BudgetScope::Run,
+                    BudgetWait::Resume,
+                );
+                Ok(NextStep::AskedHuman)
+            }
             Advance::AskHuman { cause } => {
                 let (ask_token, title, cause) = match cause {
                     AskHumanCause::Decision { token } => (
@@ -363,11 +402,7 @@ impl FileRuns {
                         ask_human_title(&token, live.ctx.review_budget_rounds),
                         format!("decision:{token}"),
                     ),
-                    AskHumanCause::Budget => (
-                        "ask_human".to_string(),
-                        "The run used its budget".to_string(),
-                        "budget".to_string(),
-                    ),
+                    AskHumanCause::Budget => unreachable!("handled above"),
                     AskHumanCause::AgentReport => (
                         "ask_human".to_string(),
                         "The agent stopped and reported".to_string(),
@@ -394,9 +429,23 @@ impl FileRuns {
                 {
                     return Err(reason);
                 }
-                let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
-                if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
-                    return Err("its budget is spent".to_string());
+                let spent = self.run_cost(live)?;
+                if let Some(budget) = live.ctx.budget_usd
+                    && spent >= budget
+                {
+                    self.hold_budget_ask(
+                        phases,
+                        live,
+                        spent,
+                        Some(budget),
+                        BudgetScope::Run,
+                        BudgetWait::Phase {
+                            name,
+                            round,
+                            note: None,
+                        },
+                    );
+                    return Ok(NextStep::AskedHuman);
                 }
                 self.stage_phase(
                     live,
@@ -417,7 +466,7 @@ impl FileRuns {
     /// Configures `live.ctx` to launch `name` (round `round`) with the pack's role, definition, prompt, and a fresh
     /// session UUID.
     #[allow(clippy::too_many_arguments)]
-    fn stage_phase(
+    pub(super) fn stage_phase(
         &self,
         live: &mut Live,
         quick: &super::quick_run::QuickRun,
@@ -573,6 +622,8 @@ impl FileRuns {
         ctx.ask_phase = None;
         ctx.human_phase = None;
         ctx.gate_next = None;
+        ctx.budget_wait = None;
+        ctx.session_budget_extra_usd = 0.0;
         ctx.session_id = session;
         ctx.fresh_session = true;
         ctx.attempt = 0;
@@ -636,21 +687,28 @@ impl FileRuns {
         item: QueueItem,
         text: Option<String>,
     ) -> Result<(), String> {
-        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        let run = item
+            .run
+            .clone()
+            .ok_or_else(|| restore("ask_human item has no run".to_string()))?;
         let own = self
             .live_of(&run)
-            .ok_or_else(|| format!("run {run} is not live"))?;
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
         let (target_phase, note) = {
             let mut live = locked(&own);
             let quick = live
                 .ctx
                 .quick
                 .clone()
-                .ok_or("ask_human is only supported on prompt runs")?;
+                .ok_or_else(|| restore("ask_human is only supported on prompt runs".to_string()))?;
             let table = quick
                 .table
                 .clone()
-                .ok_or("run has no stored workflow table")?;
+                .ok_or_else(|| restore("run has no stored workflow table".to_string()))?;
             let ask_token = live
                 .ctx
                 .ask_token
@@ -660,30 +718,31 @@ impl FileRuns {
             let last_name = live.ctx.phase.clone();
             let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
 
-            let (next_phase, owner_note) = match ask_token.as_str() {
+            let (next_phase, owner_note, new_review_budget_rounds) = match ask_token.as_str() {
                 "ask_budget" => {
                     let extra = parse_extra_rounds(text.as_deref());
                     let current = live
                         .ctx
                         .review_budget_rounds
                         .unwrap_or(DEFAULT_REVIEW_BUDGET_ROUNDS);
-                    live.ctx.review_budget_rounds = Some(current.saturating_add(extra));
+                    let updated = current.saturating_add(extra);
                     (
                         "fix",
                         Some(format!(
-                            "Owner allowed {extra} more round(s) (new budget: {}). {}",
-                            current.saturating_add(extra),
+                            "Owner allowed {extra} more round(s) (new budget: {updated}). {}",
                             text.unwrap_or_default()
                         )),
+                        Some(updated),
                     )
                 }
-                "ask_incomplete_report" => ("review", text),
+                "ask_incomplete_report" => ("review", text, None),
                 "ask_reversal" => (
                     "fix",
                     Some(format!(
                         "Owner accepted the reversal. {}",
                         text.unwrap_or_default()
                     )),
+                    None,
                 ),
                 _ => (
                     "fix",
@@ -691,6 +750,7 @@ impl FileRuns {
                         "Owner requested fixing the unmet acceptance item(s). {}",
                         text.unwrap_or_default()
                     )),
+                    None,
                 ),
             };
             let next_round = live
@@ -700,7 +760,30 @@ impl FileRuns {
                 .copied()
                 .map(|r| r + 1)
                 .unwrap_or(1);
-            let spent = live.ctx.spent_usd;
+            let spent = self.run_cost(&live).map_err(restore)?;
+            let prev_review_budget_rounds = live.ctx.review_budget_rounds;
+            if let Some(updated) = new_review_budget_rounds {
+                live.ctx.review_budget_rounds = Some(updated);
+            }
+            if let Some(budget) = live.ctx.budget_usd
+                && spent >= budget
+            {
+                self.answered(phases, &item, "proceed");
+                self.hold_budget_ask(
+                    phases,
+                    &mut live,
+                    spent,
+                    Some(budget),
+                    BudgetScope::Run,
+                    BudgetWait::Phase {
+                        name: next_phase.to_string(),
+                        round: next_round,
+                        note: owner_note,
+                    },
+                );
+                self.sync(&mut live);
+                return Ok(());
+            }
             self.stage_phase(
                 &mut live,
                 &quick,
@@ -711,7 +794,11 @@ impl FileRuns {
                 &last_phase_dir,
                 spent,
                 owner_note.as_deref(),
-            )?;
+            )
+            .map_err(|message| {
+                live.ctx.review_budget_rounds = prev_review_budget_rounds;
+                restore(message)
+            })?;
             self.record_run_state(phases, &mut live, RunState::Running {});
             self.sync(&mut live);
             (next_phase.to_string(), owner_note)
@@ -728,10 +815,17 @@ impl FileRuns {
         phases: &Phases,
         item: QueueItem,
     ) -> Result<(), String> {
-        let run = item.run.clone().ok_or("ask_human item has no run")?;
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        let run = item
+            .run
+            .clone()
+            .ok_or_else(|| restore("ask_human item has no run".to_string()))?;
         let own = self
             .live_of(&run)
-            .ok_or_else(|| format!("run {run} is not live"))?;
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
         let start_next = {
             let mut live = locked(&own);
             let ask_token = live
@@ -760,11 +854,11 @@ impl FileRuns {
                     .ctx
                     .quick
                     .clone()
-                    .ok_or("ask_human is only supported on prompt runs")?;
+                    .ok_or_else(|| restore("ask_human is only supported on prompt runs".to_string()))?;
                 let table = quick
                     .table
                     .clone()
-                    .ok_or("run has no stored workflow table")?;
+                    .ok_or_else(|| restore("run has no stored workflow table".to_string()))?;
                 let last_name = live.ctx.phase.clone();
                 let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
                 let (next_phase, note) = if ask_token == "ask_budget" {
@@ -785,7 +879,26 @@ impl FileRuns {
                     .copied()
                     .map(|r| r + 1)
                     .unwrap_or(1);
-                let spent = live.ctx.spent_usd;
+                let spent = self.run_cost(&live).map_err(restore)?;
+                if let Some(budget) = live.ctx.budget_usd
+                    && spent >= budget
+                {
+                    self.answered(phases, &item, "dismiss");
+                    self.hold_budget_ask(
+                        phases,
+                        &mut live,
+                        spent,
+                        Some(budget),
+                        BudgetScope::Run,
+                        BudgetWait::Phase {
+                            name: next_phase.to_string(),
+                            round: next_round,
+                            note: Some(note.to_string()),
+                        },
+                    );
+                    self.sync(&mut live);
+                    return Ok(());
+                }
                 self.stage_phase(
                     &mut live,
                     &quick,
@@ -796,7 +909,8 @@ impl FileRuns {
                     &last_phase_dir,
                     spent,
                     Some(note),
-                )?;
+                )
+                .map_err(restore)?;
                 self.record_run_state(phases, &mut live, RunState::Running {});
                 self.sync(&mut live);
                 true
@@ -812,21 +926,19 @@ impl FileRuns {
         Ok(())
     }
 
-    /// What the phase that ended cost. With no budget to keep, a cost nobody knows counts as nothing.
-    fn phase_cost(&self, live: &Live) -> Result<f64, String> {
+    /// Total USD cost across every phase, fan-out instance, and resumed session of the run, counted once per
+    /// recorded model call. Uses `live.ctx.spent_usd` as a floor so a resumed process's reported total is not lost if
+    /// it lacked a per-turn delta. With a budget to keep, the current phase must have a recorded USD cost so a phase
+    /// lacking cost data is never silently treated as `$0`. With no budget to keep, a cost nobody knows counts as
+    /// nothing.
+    pub(super) fn run_cost(&self, live: &Live) -> Result<f64, String> {
         let run = &live.ctx.run;
+        let phase = live.ctx.cost_phase_id();
         let store = &self.config.store;
-        let read = || -> Result<Option<f64>, crate::store::StoreError> {
-            let spans = store.spans(run)?;
-            let usage = store.usage_rows(run, None)?;
-            Ok(spend_of(&live.ctx.phase_id(), &spans, &usage))
-        };
-        match read() {
-            Ok(Some(cost)) => Ok(cost),
-            _ if live.ctx.budget_usd.is_none() => Ok(0.0),
-            Ok(None) => Err("the cost of its last phase is not known, and it has a budget".into()),
-            Err(error) => Err(format!("the cost of its last phase was not read: {error}")),
-        }
+        let read = (|| -> Result<_, crate::store::StoreError> {
+            Ok((store.spans(run)?, store.usage_rows(run, None)?))
+        })();
+        compute_run_cost(&phase, live.ctx.budget_usd, live.ctx.spent_usd, read)
     }
 
     /// Starts the phase the run is at, on a thread: a phase's end is told while a daemon starts too, before it answers
@@ -886,6 +998,33 @@ impl FileRuns {
             drop(live);
             self.start_due_phase(phases, own);
         }
+    }
+}
+
+/// Pure cost-accounting check backing [`FileRuns::run_cost`].
+fn compute_run_cost(
+    phase: &str,
+    budget_usd: Option<f64>,
+    spent_usd: f64,
+    read: Result<
+        (
+            Vec<crate::metrics_store::Span>,
+            Vec<crate::metrics_store::UsageRow>,
+        ),
+        crate::store::StoreError,
+    >,
+) -> Result<f64, String> {
+    match read {
+        Ok((spans, usage)) => {
+            let phase_cost = spend_of(phase, &spans, &usage);
+            if budget_usd.is_some() && phase_cost.is_none() {
+                return Err("the cost of its last phase is not known, and it has a budget".into());
+            }
+            Ok(run_spend(&spans, &usage)
+                .or(phase_cost)
+                .map_or(spent_usd, |cost| cost.max(spent_usd)))
+        }
+        Err(error) => Err(format!("the cost of its last phase was not read: {error}")),
     }
 }
 
@@ -1520,5 +1659,111 @@ mod tests {
         .unwrap();
         assert_eq!(out.token, "fix");
         let _ = fs::remove_dir_all(&phase_dir);
+    }
+
+    #[test]
+    fn run_cost_errors_when_current_phase_has_no_usd_cost_under_budget() {
+        use crate::metrics_store::UsageRow;
+        use collide_core::agent::{Money, Usage, UsageQuality, UsageScope};
+
+        let row = |phase: &str, turn: i64, amount: Option<f64>| UsageRow {
+            phase: phase.to_string(),
+            turn: Some(turn),
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: amount.map(|amount| Money {
+                    amount,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+                first_answer_ms: None,
+                model: None,
+            },
+        };
+
+        let usage = vec![row("make", 1, Some(0.40)), row("verify", 2, None)];
+        // Phase 2 has no USD cost while `budget_usd` is set: must error instead of returning phase 1's $0.40.
+        assert!(compute_run_cost("verify", Some(1.0), 0.40, Ok((vec![], usage.clone()))).is_err());
+        assert!(compute_run_cost("verify", Some(1.0), 0.0, Ok((vec![], usage.clone()))).is_err());
+        // Without a run budget, unknown current-phase cost still falls back to recorded run spend.
+        let unbounded = compute_run_cost("verify", None, 0.40, Ok((vec![], usage))).unwrap();
+        assert!((unbounded - 0.40).abs() < 1e-9, "{unbounded}");
+        // Once phase 2 records a USD cost, total sums across both phases.
+        let both = vec![row("make", 1, Some(0.40)), row("verify", 2, Some(0.25))];
+        let total = compute_run_cost("verify", Some(1.0), 0.40, Ok((vec![], both))).unwrap();
+        assert!((total - 0.65).abs() < 1e-9, "{total}");
+    }
+
+    #[test]
+    fn cost_phase_id_checks_completed_section_retry_even_after_override_is_cleared() {
+        use crate::metrics_store::UsageRow;
+        use collide_core::agent::{Money, Usage, UsageQuality, UsageScope};
+
+        let row = |phase: &str, turn: i64, amount: Option<f64>| UsageRow {
+            phase: phase.to_string(),
+            turn: Some(turn),
+            usage: Usage {
+                scope: UsageScope::Turn,
+                quality: UsageQuality::Exact,
+                input: None,
+                output: None,
+                cache_read: None,
+                cache_write: None,
+                cache_write_1h: None,
+                cache_write_5m: None,
+                thought: None,
+                context_used: None,
+                context_size: None,
+                cost: amount.map(|amount| Money {
+                    amount,
+                    currency: "USD".to_string(),
+                }),
+                model_time_ms: None,
+                first_answer_ms: None,
+                model: None,
+            },
+        };
+
+        // Before `<phase>.f` starts (`BudgetWait::SectionRetry`), check the ended base phase.
+        assert_eq!(
+            super::super::cost_phase_id(
+                "review",
+                1,
+                Some(&BudgetWait::SectionRetry),
+                Some("/runs/r/review"),
+                true,
+            ),
+            "review"
+        );
+        // After `<phase>.f` finishes and `report_dir_override` is cleared for routing, still check `rev.f`.
+        let phase = super::super::cost_phase_id("review", 1, None, None, true);
+        assert_eq!(phase, "rev.f");
+        assert_eq!(
+            super::super::cost_phase_id("review", 2, None, None, true),
+            "rev.2f"
+        );
+        // Base phase has USD cost, completed retry lacks USD cost: under a run budget this must error.
+        let usage = vec![row("review", 1, Some(0.40)), row("rev.f", 2, None)];
+        assert!(compute_run_cost(&phase, Some(1.0), 0.40, Ok((vec![], usage))).is_err());
+    }
+
+    #[test]
+    fn compute_run_cost_propagates_store_read_errors_without_run_budget() {
+        let err = || crate::store::StoreError::Io {
+            context: "reading usage".into(),
+            source: std::io::Error::other("disk error"),
+        };
+        assert!(compute_run_cost("verify", Some(1.0), 0.40, Err(err())).is_err());
+        assert!(compute_run_cost("verify", None, 0.40, Err(err())).is_err());
     }
 }
