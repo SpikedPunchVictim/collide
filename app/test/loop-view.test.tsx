@@ -518,6 +518,26 @@ describe('the hosts you allowed (ts-0254-dc)', () => {
     expect(html).not.toContain('allowed-rule')
   })
 
+  test('lists no refusal for a ref change found at the end of a phase', () => {
+    const found: RunRecord['decisions'][number] = {
+      phase: 'work',
+      tool_call_id: '',
+      layer: 'harness',
+      verdict: 'deny',
+      rule: 'moved branch main',
+      scope: 'run',
+      actor: 'workflow',
+      at_ms: new Date(2026, 11, 4, 12, 0).getTime(),
+    }
+    const only = show(holding({ record: runRecord('r-1', { decisions: [found] }) }))
+    expect(only).not.toContain('Refusals')
+
+    const refused = { ...found, tool_call_id: 'c-1', scope: 'once', rule: 'host-not-listed' } as const
+    const both = show(holding({ record: runRecord('r-1', { decisions: [found, refused] }) }))
+    expect(both).toContain('>host-not-listed</td>')
+    expect(both).not.toContain('moved branch main')
+  })
+
   test('shows no list for a run that holds nothing and was refused nothing', () => {
     const html = show(holding({ record: runRecord('r-1') }))
     expect(html).not.toContain('Allowed hosts')

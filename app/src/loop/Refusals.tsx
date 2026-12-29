@@ -17,6 +17,10 @@ interface Refused {
 /** A person's Revoke is recorded as a denial of no call: it ends an allow and refuses nothing. */
 const isRevoke = (d: Decision): boolean => d.layer === 'person' && d.scope === 'run' && d.tool_call_id === ''
 
+/** The end-of-phase ref check records a change it found, of no call, as the harness's denial. Nothing was refused,
+ *  and the run's ref findings report it. */
+const isRefFinding = (d: Decision): boolean => d.layer === 'harness' && d.tool_call_id === ''
+
 /** The proxy names its rule inside the reason, as `(rule: run.hosts)`; without one, the reason says why. */
 const egressRule = (reason: string): string => /\(rule: ([^)]+)\)/.exec(reason)?.[1] ?? reason
 
@@ -30,7 +34,7 @@ export function refusalRows(decisions: readonly Decision[], egress: readonly Egr
     rows.set(key, row)
   }
   for (const d of decisions) {
-    if (d.verdict !== 'deny' || isRevoke(d)) continue
+    if (d.verdict !== 'deny' || isRevoke(d) || isRefFinding(d)) continue
     const unnamed = d.layer === 'person' && d.host != null ? HOST_DENIED_RULE_WORDS : NO_RULE_WORDS
     // The proxy's denials come from its own log, so the sandbox is the source of every other one.
     add(SANDBOX_SOURCE_WORDS, d.rule ?? unnamed, d.host ?? d.program ?? '—', d.at_ms)
