@@ -15,6 +15,15 @@ const height = async (page: Page) => (await box(page).boundingBox())!.height
 const reply = (page: Page, text: string) => page.evaluate((words) => window.collideChat.reply(words), text)
 const setTurns = (page: Page, turns: Array<{ id: string; mine: string | null; reply: string | null }>) =>
   page.evaluate((next) => window.collideChat.setTurns(next), turns)
+const setDraft = (page: Page, draft: string) => page.evaluate((next) => window.collideChat.setDraft(next), draft)
+const pressBurst = (page: Page, keys: Array<{ key: string; altKey?: boolean }>) =>
+  box(page).evaluate((el, items) => {
+    return items.map(({ key, altKey = false }) => {
+      const event = new KeyboardEvent('keydown', { key, altKey, bubbles: true, cancelable: true })
+      el.dispatchEvent(event)
+      return event.defaultPrevented
+    })
+  }, keys)
 
 test('the arrows go to each message, and are off at both ends', async ({ openFake }) => {
   const page = await openFake(world(3))
@@ -349,4 +358,66 @@ test('a reply arriving in the same conversation keeps active recall working', as
   await expect(page.getByText('Done', { exact: true })).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('First')
+})
+
+test('back-to-back arrow keys step cleanly before React commits draft', async ({ openFake }) => {
+  const page = await openFake(world(4))
+  await page.setViewportSize({ width: 900, height: 500 })
+  await box(page).focus()
+
+  // Two ArrowUp events from an empty box land on Question 3 (second-to-last), not Question 4.
+  // A following Alt+ArrowUp sees the pending non-empty draft and does not hop.
+  const fromEmpty = await pressBurst(page, [
+    { key: 'ArrowUp' },
+    { key: 'ArrowUp' },
+    { key: 'ArrowUp', altKey: true },
+  ])
+  expect(fromEmpty).toEqual([true, true, false])
+  await expect(box(page)).toHaveValue('Question 3')
+  await expect(place(page)).toContainText('4 of 4')
+
+  // Stepping back down with back-to-back ArrowDown events returns cleanly to empty.
+  const backDownFromThree = await pressBurst(page, [{ key: 'ArrowDown' }, { key: 'ArrowDown' }])
+  expect(backDownFromThree).toEqual([true, true])
+  await expect(box(page)).toHaveValue('')
+
+  // Two back-to-back ArrowUp events while recalling the last message keep recall active after commit.
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('Question 4')
+  const whileRecalling = await pressBurst(page, [{ key: 'ArrowUp' }, { key: 'ArrowUp' }])
+  expect(whileRecalling).toEqual([true, true])
+  await expect(box(page)).toHaveValue('Question 2')
+  const thirdUp = await pressBurst(page, [{ key: 'ArrowUp' }])
+  expect(thirdUp).toEqual([true])
+  await expect(box(page)).toHaveValue('Question 1')
+
+  // Three back-to-back ArrowDown events walk forward to Question 4, and a fourth returns to empty.
+  const downToLast = await pressBurst(page, [{ key: 'ArrowDown' }, { key: 'ArrowDown' }, { key: 'ArrowDown' }])
+  expect(downToLast).toEqual([true, true, true])
+  await expect(box(page)).toHaveValue('Question 4')
+  const downToEmpty = await pressBurst(page, [{ key: 'ArrowDown' }])
+  expect(downToEmpty).toEqual([true])
+  await expect(box(page)).toHaveValue('')
+})
+
+test('external draft change clears recall', async ({ openFake }) => {
+  const page = await openFake(world(3))
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('Question 3')
+
+  // External non-empty replacement leaves arrow keys to move the cursor.
+  await setDraft(page, 'external\nline')
+  await expect(box(page)).toHaveValue('external\nline')
+  await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+  expect(await pressBurst(page, [{ key: 'ArrowUp' }])).toEqual([false])
+  await expect(box(page)).toHaveValue('external\nline')
+
+  // External clear resets recall so ArrowUp starts again from the last message.
+  await box(page).fill('')
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('Question 3')
+  await setDraft(page, '')
+  await expect(box(page)).toHaveValue('')
+  await box(page).press('ArrowUp')
+  await expect(box(page)).toHaveValue('Question 3')
 })

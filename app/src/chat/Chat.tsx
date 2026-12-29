@@ -81,6 +81,9 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const hoppedTo = useRef<number | null>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   const recallRef = useRef<RecallState | null>(null)
+  const lastDraftRef = useRef(draft)
+  const pendingDraftRef = useRef<string | null>(null)
+  const pendingRecallRef = useRef<string[]>([])
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
@@ -133,8 +136,25 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   }, [said, look, toEnd])
 
   useLayoutEffect(() => {
+    if (lastDraftRef.current === draft) return
+    lastDraftRef.current = draft
+    const pending = pendingRecallRef.current
+    const matched = pending.lastIndexOf(draft)
+    if (matched >= 0) {
+      pending.splice(0, matched + 1)
+    } else {
+      pending.length = 0
+      recallRef.current = null
+    }
+    if (pending.length === 0) pendingDraftRef.current = null
+  }, [draft])
+
+  useLayoutEffect(() => {
     const current = recallRef.current
-    if (current !== null && !matchesRecall(turns, current)) recallRef.current = null
+    if (current !== null && !matchesRecall(turns, current)) {
+      recallRef.current = null
+      pendingRecallRef.current.length = 0
+    }
   }, [turns])
 
   useEffect(() => () => clearTimeout(settling.current), [])
@@ -184,19 +204,24 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     hoppedTo.current = null
     following.current = true
     recallRef.current = null
+    pendingRecallRef.current.length = 0
+    pendingDraftRef.current = null
     onSend(text)
   }
 
   const changeDraft = (next: string) => {
     recallRef.current = null
+    pendingRecallRef.current.length = 0
+    pendingDraftRef.current = next === draft ? null : next
     onDraft(next)
   }
 
   const boxKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    const effectiveDraft = pendingDraftRef.current ?? draft
     const direction = event.key === 'ArrowUp' ? 'up' : 'down'
     if (event.altKey) {
-      if (draft !== '') return
+      if (effectiveDraft !== '') return
       event.preventDefault()
       hop(direction === 'up' ? hops.up : hops.down)
       return
@@ -206,15 +231,26 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     const mine = turns.filter((turn): turn is ChatTurn & { readonly mine: string } => turn.mine !== null)
     const entry = current === null ? undefined : mine[current.at]
     const recalling =
-      current !== null && current.text === draft && entry?.id === current.id && entry.mine === current.text
+      current !== null && current.text === effectiveDraft && entry?.id === current.id && entry.mine === current.text
         ? current.at
         : null
-    if (current !== null && recalling === null) recallRef.current = null
-    if (draft !== '' && recalling === null) return
+    if (current !== null && recalling === null) {
+      recallRef.current = null
+      pendingRecallRef.current.length = 0
+    }
+    if (effectiveDraft !== '' && recalling === null) return
     const next = recallOf({ messages: mine.map((turn) => turn.mine), at: recalling, key: direction })
     if (next !== null) {
       event.preventDefault()
-      recallRef.current = next.at === null ? null : { at: next.at, id: mine[next.at]!.id, text: next.text }
+      if (next.at === null) {
+        recallRef.current = null
+        pendingRecallRef.current.length = 0
+        pendingDraftRef.current = next.text === draft ? null : next.text
+      } else {
+        recallRef.current = { at: next.at, id: mine[next.at]!.id, text: next.text }
+        pendingRecallRef.current.push(next.text)
+        pendingDraftRef.current = next.text
+      }
       onDraft(next.text)
     } else if (recalling !== null) {
       event.preventDefault()
