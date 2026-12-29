@@ -147,6 +147,9 @@ pub struct QueueItem {
     pub reset_ms: Option<u64>,
     #[serde(default)]
     pub show: Vec<String>,
+    /// The tokens a `human` phase or an `ask_human` takes as its Text answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tokens: Vec<String>,
     #[serde(default)]
     pub answers: Vec<AnswerKind>,
 }

@@ -40,6 +40,7 @@ impl FileRuns {
             answers: vec![AnswerKind::Accept, AnswerKind::Dismiss],
             cache: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             ..review
         };
         self.config.queue.push_with_payload(item, &payload)?;

@@ -16,18 +16,19 @@
 //! - **One budget holds the run.** A phase gets what the phases before it left. When their cost is not known, or none
 //!   is left, the run goes to its review.
 
+use super::holds::{AGENT_REPORT, answer_tokens, gates_of};
 use super::quick_run::cannot_run;
 use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
-use crate::metrics_store::WaitKind;
 use crate::phases::{PhaseKey, Phases};
 use crate::run_summary::spend_of;
 use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::domain::AskHumanCause;
 use collide_core::engine::{Advance, PhaseEnded, advance};
+use collide_core::events::EventBody;
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
-use collide_core::state::{PauseCause, PhaseState, RunState};
+use collide_core::state::{PhaseState, RunState};
 use collide_core::workflow::{Phase, Prompt, Then};
 use serde_json::{Value, json};
 use std::fs;
@@ -46,10 +47,21 @@ const DEFAULT_REVIEW_BUDGET_ROUNDS: u32 = 5;
 /// Default extra rounds added when the owner clicks Proceed on an `ask_budget` item without typing a number.
 const DEFAULT_EXTRA_ROUNDS: u32 = 2;
 
+/// The `ask_human` tokens of the review loop, which have answers of their own.
+const REVIEW_ASKS: [&str; 5] = [
+    "ask_budget",
+    "ask_reversal",
+    "ask_acceptance",
+    "ask_missing_criteria",
+    "ask_incomplete_report",
+];
+
 /// Wall-clock timeout for a workflow `then:` decision script.
 const DECISION_SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
 
-enum NextStep {
+pub(super) enum NextStep {
+    /// The ended phase has gates, which run before anything follows it.
+    Gates,
     /// A new phase (or single section-retry resume) was staged with `phase_due = true`.
     StartNext,
     /// The run paused waiting for the owner at `QueueKind::AskHuman`.
@@ -69,26 +81,17 @@ impl FileRuns {
         if *state != (PhaseState::Ended {}) {
             return false;
         }
-        let run = live.ctx.run.clone();
+        let Some(own) = self.live_of(&live.ctx.run) else {
+            return false;
+        };
         match self.choose_next(phases, live) {
-            Ok(NextStep::StartNext) => {}
-            Ok(NextStep::AskedHuman) => {
-                self.sync(live);
-                return true;
-            }
             Ok(NextStep::EndRun) => return false,
             Err(message) => {
+                let run = &live.ctx.run;
                 self.log(&format!("run {run}: it goes to its review: {message}"));
                 return false;
             }
-        }
-        if std::mem::take(&mut live.ctx.pause_asked) {
-            self.hold_between_phases(phases, live);
-            return true;
-        }
-        self.sync(live);
-        if let Some(own) = self.live_of(&run) {
-            self.start_due_phase(phases, own);
+            next => self.go_on(phases, own, live, next),
         }
         true
     }
@@ -102,9 +105,12 @@ impl FileRuns {
             return Ok(NextStep::EndRun);
         };
         let last = live.ctx.phase.clone();
-        let last_round = live.ctx.rounds.get(&last).copied().unwrap_or(1);
         let last_phase_id = live.ctx.phase_id();
-        let last_phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&last_phase_id);
+        let last_phase_dir = self
+            .config
+            .runs_dir
+            .join(&live.ctx.run)
+            .join(&last_phase_id);
         let last_read_only = live.ctx.role().read_only;
 
         // 1. Read-only verification vs leftover commit.
@@ -155,7 +161,8 @@ impl FileRuns {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| last_phase_dir.clone());
             let report_path = report_dir.join(output_name);
-            let missing = missing_required_sections(&report_path, &live.ctx.phase_required_sections);
+            let missing =
+                missing_required_sections(&report_path, &live.ctx.phase_required_sections);
             if !missing.is_empty() {
                 if !live.ctx.review_section_retried {
                     let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
@@ -184,17 +191,41 @@ impl FileRuns {
                     phases,
                     live,
                     "ask_incomplete_report",
-                    &last_phase_id,
+                    AGENT_REPORT,
                     &format!(
                         "The reviewer report is still missing required section(s): {}",
                         missing.join(", ")
                     ),
                     vec![format!("{last_phase_id}/{output_name}")],
+                    Vec::new(),
                 );
                 return Ok(NextStep::AskedHuman);
             }
             live.ctx.report_dir_override = None;
         }
+
+        if !gates_of(Some(&table), &last).is_empty() {
+            live.ctx.gate_next = Some(0);
+            return Ok(NextStep::Gates);
+        }
+        self.route(phases, live)
+    }
+
+    /// What the ended phase's `then:` says, once its checks and gates have passed.
+    pub(super) fn route(&self, phases: &Phases, live: &mut Live) -> Result<NextStep, String> {
+        let Some(quick) = live.ctx.quick.clone() else {
+            return Ok(NextStep::EndRun);
+        };
+        let Some(table) = quick.table.clone() else {
+            return Ok(NextStep::EndRun);
+        };
+        let last = live.ctx.phase.clone();
+        let last_round = live.ctx.rounds.get(&last).copied().unwrap_or(1);
+        let last_phase_dir = self
+            .config
+            .runs_dir
+            .join(&live.ctx.run)
+            .join(live.ctx.phase_id());
 
         // 3. Evaluate `then:` decision script if declared.
         let last_phase_def = table.phases.get(&last);
@@ -205,7 +236,8 @@ impl FileRuns {
                     .split_once('/')
                     .map(|(p, _)| p)
                     .unwrap_or("collide");
-                let (_, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack_name)?;
+                let (_, pack_dir) =
+                    self.read_pack_files(&quick.board, &live.ctx.repo, pack_name)?;
                 let payload = build_decision_payload(
                     &last,
                     &last_phase_dir,
@@ -233,28 +265,66 @@ impl FileRuns {
         let next = advance(&table, &quick.workflow, &live.ctx.rounds, &ended)
             .map_err(|error| error.to_string())?;
 
+        let show = match last_phase_def.and_then(Phase::then) {
+            Some(Then::Decision(decision)) => decision.show.clone(),
+            _ => Vec::new(),
+        };
+        self.follow(phases, live, &quick, &table, next, show)
+    }
+
+    /// Does what the table says follows. `show` is what an `ask_human` it leads to lists.
+    pub(super) fn follow(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        quick: &super::quick_run::QuickRun,
+        table: &collide_core::workflow::Workflow,
+        next: Advance,
+        show: Vec<String>,
+    ) -> Result<NextStep, String> {
+        let last = live.ctx.phase.clone();
+        let last_phase_id = live.ctx.phase_id();
+        let last_phase_dir = self
+            .config
+            .runs_dir
+            .join(&live.ctx.run)
+            .join(&last_phase_id);
+        // The phase whose `on:` the person answers: a `human` phase that leads to `ask_human`, else the last one.
+        let source = live.ctx.human_phase.clone().unwrap_or_else(|| last.clone());
+
         match next {
             Advance::Ended { .. } => Ok(NextStep::EndRun),
             Advance::AskHuman { cause } => {
-                let (ask_token, title) = match cause {
+                let (ask_token, title, cause) = match cause {
                     AskHumanCause::Decision { token } => (
                         token.clone(),
                         ask_human_title(&token, live.ctx.review_budget_rounds),
+                        format!("decision:{token}"),
                     ),
-                    other => ("ask_human".to_string(), format!("Run needs input: {other:?}")),
+                    AskHumanCause::Budget => (
+                        "ask_human".to_string(),
+                        "The run used its budget".to_string(),
+                        "budget".to_string(),
+                    ),
+                    AskHumanCause::AgentReport => (
+                        "ask_human".to_string(),
+                        "The agent stopped and reported".to_string(),
+                        AGENT_REPORT.to_string(),
+                    ),
                 };
-                let show = last_phase_def
-                    .and_then(Phase::then)
-                    .and_then(|then| match then {
-                        Then::Decision(d) => Some(d.show.clone()),
-                        Then::Target(_) => None,
-                    })
-                    .unwrap_or_default();
-                self.push_ask_human(phases, live, &ask_token, &last_phase_id, &title, show);
+                let tokens = answer_tokens(table, &source);
+                self.push_ask_human(phases, live, &ask_token, &cause, &title, show, tokens);
                 Ok(NextStep::AskedHuman)
             }
             Advance::Failed | Advance::Stopped => Ok(NextStep::EndRun),
             Advance::Phase { name, round } => {
+                if round > MAX_ROUNDS {
+                    return Err(format!("`{name}` has run {MAX_ROUNDS} times"));
+                }
+                if let Some(Phase::Human(human)) = table.phases.get(&name) {
+                    self.hold_human(phases, live, table, &name, round, human);
+                    return Ok(NextStep::AskedHuman);
+                }
                 if let Some(reason) = table
                     .phases
                     .get(&name)
@@ -262,17 +332,14 @@ impl FileRuns {
                 {
                     return Err(reason);
                 }
-                if round > MAX_ROUNDS {
-                    return Err(format!("`{name}` has run {MAX_ROUNDS} times"));
-                }
                 let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
                 if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
                     return Err("its budget is spent".to_string());
                 }
                 self.stage_phase(
                     live,
-                    &quick,
-                    &table,
+                    quick,
+                    table,
                     &name,
                     round,
                     &last,
@@ -308,7 +375,11 @@ impl FileRuns {
         let pack_loaded = self.read_pack_files(&quick.board, &live.ctx.repo, pack_name);
         let phase_def = table.phases.get(name);
         let next_phase_id = phase_id(name, round);
-        let next_phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&next_phase_id);
+        let next_phase_dir = self
+            .config
+            .runs_dir
+            .join(&live.ctx.run)
+            .join(&next_phase_id);
         let round_budget = live
             .ctx
             .review_budget_rounds
@@ -329,7 +400,8 @@ impl FileRuns {
                         .and_then(|r| r.definition.as_deref())
                         .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
                         .map(|text| ensure_agent_frontmatter(&local_role, &text));
-                    let prompt_body = read_phase_prompt(manifest, pack_dir, &agent.prompt, last_phase_dir);
+                    let prompt_body =
+                        read_phase_prompt(manifest, pack_dir, &agent.prompt, last_phase_dir);
                     (
                         Some(format!("{pack_name}/{local_role}")),
                         role,
@@ -383,6 +455,8 @@ impl FileRuns {
         ctx.read_only_status = None;
         ctx.ask_token = None;
         ctx.ask_phase = None;
+        ctx.human_phase = None;
+        ctx.gate_next = None;
         ctx.session_id = session;
         ctx.fresh_session = true;
         ctx.attempt = 0;
@@ -392,55 +466,51 @@ impl FileRuns {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_ask_human(
         &self,
         phases: &Phases,
         live: &mut Live,
         ask_token: &str,
-        phase_id_str: &str,
+        cause: &str,
         title: &str,
         show: Vec<String>,
+        tokens: Vec<String>,
     ) {
-        let run = live.ctx.run.clone();
         live.ctx.ask_token = Some(ask_token.to_string());
-        live.ctx.ask_phase = Some(phase_id_str.to_string());
-        self.record_run_state(
-            phases,
-            live,
-            RunState::Paused {
-                cause: PauseCause::AskHuman,
-            },
-        );
-        self.config.metrics.wait_started(
-            &run,
-            phase_id_str,
-            WaitKind::Person,
-            Some(&format!("{run}-ask-{ask_token}")),
-        );
-        self.config.queue.push(QueueItem {
-            id: format!("{run}-ask-{ask_token}"),
-            kind: QueueKind::AskHuman,
-            run: Some(run),
-            phase: Some(phase_id_str.to_string()),
-            task: live.ctx.quick.as_ref().map(|q| q.task.clone()),
-            since_ms: self.now_ms(),
-            title: title.to_string(),
-            permission: None,
-            untrusted_input: false,
-            host: None,
-            cache: None,
-            reset_ms: None,
-            show,
-            answers: vec![
+        live.ctx.ask_phase = Some(live.ctx.phase_id());
+        let id = format!("{}-ask-{ask_token}", live.ctx.run);
+        let mut item = self.hold_item(live, id.clone(), QueueKind::AskHuman, title.to_string());
+        item.show = show;
+        item.detail = Some(ask_token.to_string());
+        // The review loop's own asks take their own answers (`resume_ask_human`); any other takes a token of its
+        // table, or only Stop when it has none.
+        if REVIEW_ASKS.contains(&ask_token) {
+            item.answers = vec![
                 AnswerKind::Proceed,
                 AnswerKind::Dismiss,
                 AnswerKind::Stop,
                 AnswerKind::Text,
-            ],
-            source: None,
-            detail: Some(ask_token.to_string()),
-            status: None,
-        });
+            ];
+        } else {
+            item.answers = if tokens.is_empty() {
+                vec![AnswerKind::Stop]
+            } else {
+                vec![AnswerKind::Text, AnswerKind::Stop]
+            };
+            item.tokens = tokens;
+        }
+        let run = live.ctx.run.clone();
+        self.append(
+            phases,
+            &run,
+            EventBody::AskHumanAsked {
+                run: run.clone(),
+                cause: cause.to_string(),
+                queue_item: id,
+            },
+        );
+        self.hold(phases, live, item);
     }
 
     /// Handles `Proceed` / `Text` on a review-loop `QueueKind::AskHuman` item.
@@ -472,11 +542,7 @@ impl FileRuns {
                 .or(item.detail.clone())
                 .unwrap_or_default();
             let last_name = live.ctx.phase.clone();
-            let last_phase_dir = self
-                .config
-                .runs_dir
-                .join(&run)
-                .join(live.ctx.phase_id());
+            let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
 
             let (next_phase, owner_note) = match ask_token.as_str() {
                 "ask_budget" => {
@@ -535,11 +601,7 @@ impl FileRuns {
             (next_phase.to_string(), owner_note)
         };
         let _ = (target_phase, note);
-        if let Some(phase) = item.phase.as_deref() {
-            self.config
-                .metrics
-                .wait_ended_for_item(&run, phase, &item.id);
-        }
+        self.answered(phases, &item, "proceed");
         self.start_due_phase(phases, own);
         Ok(())
     }
@@ -562,7 +624,10 @@ impl FileRuns {
                 .clone()
                 .or(item.detail.clone())
                 .unwrap_or_default();
-            if matches!(ask_token.as_str(), "ask_acceptance" | "ask_missing_criteria") {
+            if matches!(
+                ask_token.as_str(),
+                "ask_acceptance" | "ask_missing_criteria"
+            ) {
                 // Owner chose "done with unmet items as carries" -> finish run for Review/merge.
                 let to = self.finish_quick(
                     phases,
@@ -585,15 +650,17 @@ impl FileRuns {
                     .clone()
                     .ok_or("run has no stored workflow table")?;
                 let last_name = live.ctx.phase.clone();
-                let last_phase_dir = self
-                    .config
-                    .runs_dir
-                    .join(&run)
-                    .join(live.ctx.phase_id());
+                let last_phase_dir = self.config.runs_dir.join(&run).join(live.ctx.phase_id());
                 let (next_phase, note) = if ask_token == "ask_budget" {
-                    ("acceptance", "Owner dismissed budget pause to proceed to acceptance with blocking findings as carries.")
+                    (
+                        "acceptance",
+                        "Owner dismissed budget pause to proceed to acceptance with blocking findings as carries.",
+                    )
                 } else {
-                    ("review", "Owner rejected the reversal finding; re-run review without reversing the earlier decision.")
+                    (
+                        "review",
+                        "Owner rejected the reversal finding; re-run review without reversing the earlier decision.",
+                    )
                 };
                 let next_round = live
                     .ctx
@@ -619,11 +686,7 @@ impl FileRuns {
                 true
             }
         };
-        if let Some(phase) = item.phase.as_deref() {
-            self.config
-                .metrics
-                .wait_ended_for_item(&run, phase, &item.id);
-        }
+        self.answered(phases, &item, "dismiss");
         if start_next {
             self.start_due_phase(phases, own);
         } else {
@@ -838,7 +901,9 @@ pub(super) fn missing_required_sections(report_path: &Path, required: &[String])
         .iter()
         .filter(|req| {
             let needle = req.trim().to_ascii_lowercase();
-            !headings.iter().any(|h| h == &needle || h.starts_with(&format!("{needle} ")))
+            !headings
+                .iter()
+                .any(|h| h == &needle || h.starts_with(&format!("{needle} ")))
         })
         .cloned()
         .collect()
@@ -972,8 +1037,7 @@ pub(super) fn run_decision_script(
     timeout: Duration,
 ) -> Result<DecisionScriptOutput, String> {
     let script_path = resolve_script_path(pack_dir, script_rel)?;
-    fs::create_dir_all(phase_dir)
-        .map_err(|e| format!("creating {}: {e}", phase_dir.display()))?;
+    fs::create_dir_all(phase_dir).map_err(|e| format!("creating {}: {e}", phase_dir.display()))?;
     let result_path = phase_dir.join("decision-result.json");
     let _ = fs::remove_file(&result_path);
 
@@ -1176,7 +1240,8 @@ mod tests {
     #[test]
     fn run_decision_script_executes_real_next_ts_and_returns_token() {
         let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs/collide");
-        let phase_dir = std::env::temp_dir().join(format!("collide-dec-test-{}", std::process::id()));
+        let phase_dir =
+            std::env::temp_dir().join(format!("collide-dec-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&phase_dir);
         fs::create_dir_all(&phase_dir).unwrap();
         let state = json!({

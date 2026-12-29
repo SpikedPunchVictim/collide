@@ -5007,6 +5007,10 @@ export interface QueueItem {
   status?: string | null
   task?: string | null
   title: string
+  /**
+   * The tokens a `human` phase or an `ask_human` takes as its Text answer.
+   */
+  tokens?: string[]
   untrusted_input?: boolean
 }
 /**

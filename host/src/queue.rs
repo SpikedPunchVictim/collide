@@ -235,6 +235,7 @@ mod tests {
             cache: None,
             reset_ms: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             answers: Vec::new(),
             source: None,
             detail: None,

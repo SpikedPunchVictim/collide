@@ -10365,6 +10365,13 @@
         "title": {
           "type": "string"
         },
+        "tokens": {
+          "description": "The tokens a `human` phase or an `ask_human` takes as its Text answer.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "untrusted_input": {
           "default": false,
           "type": "boolean"

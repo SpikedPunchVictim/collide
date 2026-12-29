@@ -54,6 +54,7 @@ mod accept;
 mod accept_ask;
 pub mod collide_path;
 mod discard;
+mod holds;
 mod next_phase;
 mod pausing;
 pub mod quick_run;
@@ -100,6 +101,7 @@ use crate::run_hosts;
 use crate::run_token;
 use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::{ChildStdio, ShimSpec, files as shim_files};
+use crate::stop::StopReport;
 use crate::store::Store;
 use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
@@ -363,6 +365,12 @@ struct RunContext {
     /// Review loop round budget backstop (defaults to 5; raised by "Allow N more rounds").
     #[serde(default)]
     review_budget_rounds: Option<u32>,
+    /// The `human` phase the run is held at.
+    #[serde(default)]
+    human_phase: Option<String>,
+    /// The next gate of the ended phase to run, while its gates have not all passed.
+    #[serde(default)]
+    gate_next: Option<usize>,
     /// Whether the current review round already retried once for missing required sections.
     #[serde(default)]
     review_section_retried: bool,
@@ -528,6 +536,8 @@ impl RunContext {
             phase_outputs: Vec::new(),
             phase_required_sections: Vec::new(),
             review_budget_rounds: prior.review_budget_rounds,
+            human_phase: None,
+            gate_next: None,
             review_section_retried: false,
             last_adjudicate_phase_id: None,
             read_only_head: None,
@@ -624,6 +634,8 @@ pub struct FileRuns {
     /// cache, so a run that starts during the clone joins the entry and never starts a second clone. The thread takes
     /// the entry out when the cache is made.
     cache_waits: Mutex<HashMap<String, Vec<String>>>,
+    /// The runs that have a gate running now.
+    gates_running: Mutex<HashMap<String, PathBuf>>,
     /// The boards whose cache is being cleared ([`FileRuns::hold_cache`]).
     cache_clearing: Mutex<HashSet<String>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
@@ -826,6 +838,7 @@ impl FileRuns {
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
             cache_waits: Mutex::new(HashMap::new()),
+            gates_running: Mutex::new(HashMap::new()),
             cache_clearing: Mutex::new(HashSet::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
@@ -1066,6 +1079,8 @@ impl FileRuns {
                 phase_outputs: Vec::new(),
                 phase_required_sections: Vec::new(),
                 review_budget_rounds: None,
+                human_phase: None,
+                gate_next: None,
                 review_section_retried: false,
                 last_adjudicate_phase_id: None,
                 read_only_head: None,
@@ -2297,6 +2312,7 @@ impl FileRuns {
             cache: None,
             reset_ms: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             answers: vec![AnswerKind::Dismiss],
             source: None,
             detail: None,
@@ -2408,6 +2424,7 @@ impl FileRuns {
             cache: None,
             reset_ms: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             answers: item.answers,
             source: None,
             detail: None,
@@ -2473,6 +2490,10 @@ impl FileRuns {
             live.ctx.run_state,
             RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
         ) {
+            return;
+        }
+        // A held run is past its phase's end, so a restart that reports it again changes nothing.
+        if holds::is_held(&live) {
             return;
         }
         // A run stopped while paused wrote nothing since its pause.
@@ -2700,6 +2721,7 @@ impl FileRuns {
                     cache: None,
                     reset_ms,
                     show: Vec::new(),
+                    tokens: Vec::new(),
                     answers: vec![AnswerKind::Resume, AnswerKind::Stop],
                     source: None,
                     detail: None,
@@ -2750,6 +2772,7 @@ impl FileRuns {
                     cache: None,
                     reset_ms: None,
                     show: Vec::new(),
+                    tokens: Vec::new(),
                     answers: vec![AnswerKind::Stop],
                     source: None,
                     detail: None,
@@ -2837,6 +2860,7 @@ impl FileRuns {
         }
         self.recover_pauses(phases);
         self.recover_due_phases(phases);
+        self.recover_gates(phases);
         self.recover_cache_waits(phases);
         self.recover_accepts(phases);
         self.recover_discards(phases);
@@ -3083,15 +3107,18 @@ impl FileRuns {
         }
     }
 
-    /// Stops a run that is between two phases, paused for disk, or waits for its board's toolchain cache: there is
-    /// nothing to signal, so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
-    /// cache stops waiting; the clone goes on and is kept for the next run. `false` for any other run, which
+    /// Stops a run that is between two phases, paused for disk, or waits for its board's toolchain cache: no phase has
+    /// anything to signal (a running gate is stopped first, `stop_gate`), so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
+    /// cache stops waiting; the clone goes on and is kept for the next run. `None` for any other run, which
     /// [`Phases::stop_run`] stops. The worktree is left as it was (`provisioning` means none was made; `ready` can be
     /// removed).
-    pub fn stop_unstarted(&self, phases: &Phases, run: &str) -> bool {
-        let Some(live) = self.live_of(run) else {
-            return false;
-        };
+    pub fn stop_unstarted(
+        &self,
+        phases: &Phases,
+        run: &str,
+        grace: Option<Duration>,
+    ) -> Option<StopReport> {
+        let live = self.live_of(run)?;
         // A phase that is starting holds the run's lock for as long as its agent takes to answer. It can be signalled.
         if phases.run_phases(run).iter().any(|(_, state)| {
             matches!(
@@ -3099,13 +3126,14 @@ impl FileRuns {
                 PhaseState::Pending {} | PhaseState::Running {} | PhaseState::Paused { .. }
             )
         }) {
-            return false;
+            return None;
         }
         let mut live = locked(&live);
         let has_started =
             PhaseKey::new(run, &live.ctx.phase_id()).is_ok_and(|key| phases.state(&key).is_some());
-        if has_started {
-            return false;
+        let held = holds::is_held(&live);
+        if has_started && !held {
+            return None;
         }
         let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
         let between_phases = next_phase::is_due(&live);
@@ -3113,18 +3141,24 @@ impl FileRuns {
             && !unstarted(PauseCause::Cache)
             && !unstarted(PauseCause::Person)
             && !between_phases
+            && !held
         {
-            return false;
+            return None;
         }
         live.ctx.phase_due = false;
+        live.ctx.gate_next = None;
+        live.ctx.human_phase = None;
+        live.ctx.ask_phase = None;
         for runs in locked(&self.cache_waits).values_mut() {
             runs.retain(|waiting| waiting != run);
         }
         self.config.queue.clear_run(run, None);
+        // Before the leftovers are committed, so a gate cannot write to the worktree after that.
+        let report = self.stop_gate(phases, run, grace);
         let to = self.finish_quick(phases, &mut live, RunState::Stopped {});
         self.record_run_state(phases, &mut live, to);
         self.forget_context(&live);
-        true
+        Some(report)
     }
 
     /// Answers a Queue item, once: the item is taken out of the Queue before anything is done, so two answers never
@@ -3175,12 +3209,23 @@ impl FileRuns {
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
                     self.resume_ask_human(phases, taken, None)
                 }
+                Some(taken) if taken.kind == QueueKind::Unverified => {
+                    self.answer_unverified(phases, taken, true)
+                }
                 Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
             },
             QueueAnswer::Text { text } => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if !taken.tokens.is_empty() => self.answer_token(phases, taken, text),
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
                     self.resume_ask_human(phases, taken, Some(text.clone()))
+                }
+                Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
+            QueueAnswer::Retry {} => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if taken.kind == QueueKind::Unverified => {
+                    self.answer_unverified(phases, taken, false)
                 }
                 Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
             },
@@ -3191,7 +3236,10 @@ impl FileRuns {
             },
             QueueAnswer::Stop {} => {
                 let run = item.run.clone().unwrap_or_default();
-                if self.stop_unstarted(phases, &run) {
+                if let Some(report) = self.stop_unstarted(phases, &run, None) {
+                    for problem in &report.problems {
+                        self.log(&format!("stop of run {run}: {problem}"));
+                    }
                     Ok(())
                 } else {
                     phases

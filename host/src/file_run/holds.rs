@@ -1,0 +1,605 @@
+//! What holds a run for a person between two phases (0.7, `human` and `ask_human`; 0.5, `unverified`), and the gates
+//! of the phase that ended, which are what can answer `unverified` here.
+//!
+//! - A held run has no live phase. What it waits for is kept in its stored context (`ask_phase`, `human_phase`,
+//!   `gate_next`) and its Queue item in the store, so a daemon that restarts holds it still.
+//! - A `human` phase, and an `ask_human` whose tokens the engine knows, takes one token, and the workflow's table says
+//!   what follows it, as it does for a decision script's token.
+//! - A phase's `gates:` run in order when it ends. `unverified` holds the run before anything follows: Retry runs that
+//!   gate again, Proceed counts it as passed, Stop ends the run. Any other verdict than `ok` fails the run.
+
+use super::next_phase::NextStep;
+use super::{FileRuns, Live, locked, new_uuid};
+use crate::hooks::HookExecutor;
+use crate::metrics_store::WaitKind;
+use crate::phases::Phases;
+use crate::phases::read_identity;
+use crate::stop::{Root, StopReport, Survivor, SurvivorKind};
+use collide_core::adapter::PhaseOutcome;
+use collide_core::engine::{PhaseEnded, advance};
+use collide_core::events::EventBody;
+use collide_core::hook::WorkspaceKind;
+use collide_core::hook::{
+    HookInput, HookKind, HookPhase, HookResult, HookState, HookStatus, HookWorkspace,
+};
+use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::ports::HookRequest;
+use collide_core::state::{PauseCause, RunState};
+use collide_core::workflow::{ASK_HUMAN, HumanPhase, Phase, Target, Then, Workflow};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long a stop waits for a gate to end, and how long between two sweeps for it.
+const GATE_STOP_WAIT: Duration = Duration::from_secs(10);
+const GATE_SWEEP_EVERY: Duration = Duration::from_millis(500);
+
+/// The `ask_human` cause of a report the agent did not finish.
+pub(super) const AGENT_REPORT: &str = "agent_report";
+
+/// The tokens a person may answer with at `phase`: those of its `human` `on:` or of its decision. A token that only
+/// asks a person again is not an answer.
+pub(super) fn answer_tokens(table: &Workflow, phase: &str) -> Vec<String> {
+    let on = match table.phases.get(phase) {
+        Some(Phase::Human(human)) => &human.on,
+        Some(phase) => match phase.then() {
+            Some(Then::Decision(decision)) => &decision.on,
+            _ => return Vec::new(),
+        },
+        None => return Vec::new(),
+    };
+    on.iter()
+        .filter(|(_, target)| !matches!(target, Target::Name(name) if name == ASK_HUMAN))
+        .map(|(token, _)| token.clone())
+        .collect()
+}
+
+/// Whether the run waits between two phases: for a person, or for its gates.
+pub(super) fn is_held(live: &Live) -> bool {
+    let ctx = &live.ctx;
+    let waits = matches!(
+        ctx.run_state,
+        RunState::Running {}
+            | RunState::Paused {
+                cause: PauseCause::AskHuman
+            }
+    );
+    waits && (ctx.ask_phase.is_some() || ctx.human_phase.is_some() || ctx.gate_next.is_some())
+}
+
+impl FileRuns {
+    /// Holds the run with a Queue item of the run's own and counts the wait.
+    pub(super) fn hold(&self, phases: &Phases, live: &mut Live, item: QueueItem) {
+        let run = live.ctx.run.clone();
+        self.record_run_state(
+            phases,
+            live,
+            RunState::Paused {
+                cause: PauseCause::AskHuman,
+            },
+        );
+        self.config.metrics.wait_started(
+            &run,
+            item.phase.as_deref().unwrap_or_default(),
+            WaitKind::Person,
+            Some(&item.id),
+        );
+        self.config.queue.push(item);
+    }
+
+    /// A Queue item of the run's last phase, with nothing but what every hold has.
+    pub(super) fn hold_item(
+        &self,
+        live: &Live,
+        id: String,
+        kind: QueueKind,
+        title: String,
+    ) -> QueueItem {
+        QueueItem {
+            id,
+            kind,
+            run: Some(live.ctx.run.clone()),
+            phase: Some(live.ctx.phase_id()),
+            task: live.ctx.quick.as_ref().map(|q| q.task.clone()),
+            since_ms: self.now_ms(),
+            title,
+            permission: None,
+            untrusted_input: false,
+            host: None,
+            cache: None,
+            reset_ms: None,
+            show: Vec::new(),
+            tokens: Vec::new(),
+            answers: Vec::new(),
+            source: None,
+            detail: None,
+            status: None,
+        }
+    }
+
+    /// Holds the run at the `human` phase `name`.
+    pub(super) fn hold_human(
+        &self,
+        phases: &Phases,
+        live: &mut Live,
+        table: &Workflow,
+        name: &str,
+        round: u32,
+        human: &HumanPhase,
+    ) {
+        live.ctx.human_phase = Some(name.to_string());
+        live.ctx.ask_token = None;
+        live.ctx.ask_phase = None;
+        live.ctx.rounds.insert(name.to_string(), round);
+        let id = format!("{}-human-{name}-{round}", live.ctx.run);
+        let mut item = self.hold_item(live, id, QueueKind::HumanPhase, human.human.clone());
+        item.show = human.show.clone();
+        item.tokens = answer_tokens(table, name);
+        item.answers = vec![AnswerKind::Text, AnswerKind::Stop];
+        self.hold(phases, live, item);
+    }
+
+    /// Answers a `human` phase or an `ask_human` with one of its item's tokens: the table says what follows.
+    pub(super) fn answer_token(
+        self: &Arc<Self>,
+        phases: &Phases,
+        item: QueueItem,
+        token: &str,
+    ) -> Result<(), String> {
+        let restore = |message: String| {
+            self.config.queue.restore(item.clone());
+            message
+        };
+        if !item.tokens.iter().any(|known| known == token) {
+            return Err(restore(format!(
+                "item {:?} takes one of {:?}, not {token:?}",
+                item.id, item.tokens
+            )));
+        }
+        let run = item.run.clone().unwrap_or_default();
+        let own = self
+            .live_of(&run)
+            .ok_or_else(|| restore(format!("run {run} is not live")))?;
+        let mut live = locked(&own);
+        let Some((quick, table)) = live
+            .ctx
+            .quick
+            .clone()
+            .and_then(|quick| quick.table.clone().map(|table| (quick, table)))
+        else {
+            return Err(restore(format!("run {run} has no stored workflow table")));
+        };
+        let source = live
+            .ctx
+            .human_phase
+            .clone()
+            .unwrap_or_else(|| live.ctx.phase.clone());
+        let ended = PhaseEnded {
+            round: live.ctx.rounds.get(&source).copied().unwrap_or(1),
+            phase: source,
+            outcome: PhaseOutcome::Ended,
+            token: Some(token.to_string()),
+        };
+        let next = advance(&table, &quick.workflow, &live.ctx.rounds, &ended)
+            .map_err(|error| restore(error.to_string()))?;
+        // The item the answer leads to may have this one's id, so the answer is recorded and its wait ended first.
+        self.answered(phases, &item, token);
+        // The answer is final: when what follows cannot start, `go_on` sends the run to its review.
+        let next = self.follow(phases, &mut live, &quick, &table, next, Vec::new());
+        self.go_on(phases, own.clone(), &mut live, next);
+        Ok(())
+    }
+
+    /// Records a person's answer to a hold and ends its wait.
+    pub(super) fn answered(&self, phases: &Phases, item: &QueueItem, answer: &str) {
+        let run = item.run.clone().unwrap_or_default();
+        self.append(
+            phases,
+            &run,
+            EventBody::AskHumanAnswered {
+                run: run.clone(),
+                answer: answer.to_string(),
+                queue_item: item.id.clone(),
+            },
+        );
+        if let Some(phase) = item.phase.as_deref() {
+            self.config
+                .metrics
+                .wait_ended_for_item(&run, phase, &item.id);
+        }
+    }
+
+    /// Does what a choice of the next step leaves to do, for a run whose phase has ended or whose hold was answered.
+    pub(super) fn go_on(
+        self: &Arc<Self>,
+        phases: &Phases,
+        own: Arc<Mutex<Live>>,
+        live: &mut Live,
+        next: Result<NextStep, String>,
+    ) {
+        match next {
+            Ok(NextStep::AskedHuman) => self.sync(live),
+            Ok(NextStep::Gates) => {
+                self.record_running(phases, live);
+                self.sync(live);
+                self.start_gates(phases, own);
+            }
+            Ok(NextStep::StartNext) => {
+                if std::mem::take(&mut live.ctx.pause_asked) {
+                    self.hold_between_phases(phases, live);
+                } else {
+                    self.record_running(phases, live);
+                    self.sync(live);
+                    self.start_due_phase(phases, own);
+                }
+            }
+            Ok(NextStep::EndRun) => self.end_held(phases, live, true),
+            Err(message) => {
+                self.log(&format!(
+                    "run {}: it goes to its review: {message}",
+                    live.ctx.run
+                ));
+                self.end_held(phases, live, true);
+            }
+        }
+    }
+
+    /// Records that a held run runs again. A run that was not held is running already.
+    fn record_running(&self, phases: &Phases, live: &mut Live) {
+        if live.ctx.run_state != (RunState::Running {}) {
+            self.record_run_state(phases, live, RunState::Running {});
+        }
+    }
+
+    /// Sends a run with no live phase to its review.
+    fn end_held(&self, phases: &Phases, live: &mut Live, ended: bool) {
+        live.ctx.gate_next = None;
+        live.ctx.human_phase = None;
+        live.ctx.ask_phase = None;
+        let to = if ended {
+            RunState::Ended {
+                outcome: collide_core::non_empty::NonEmpty::new("done")
+                    .expect("the text is not empty"),
+            }
+        } else {
+            RunState::Failed {}
+        };
+        let to = self.finish_quick(phases, live, to);
+        self.record_run_state(phases, live, to);
+        self.sync(live);
+        self.forget_context(live);
+    }
+
+    /// Runs the gates the run waits for, on a thread and with the run's lock free, so a run can be read and stopped
+    /// meanwhile. `gate_next` says which is next; a stop or another answer makes the thread's result stale.
+    pub(super) fn start_gates(self: &Arc<Self>, phases: &Phases, own: Arc<Mutex<Live>>) {
+        let (runs, phases) = (self.clone(), phases.clone());
+        std::thread::spawn(move || {
+            let base = (runs.config.base_env)(runs.config.capture_wait);
+            loop {
+                let (executor, request, index, request_run) = {
+                    let mut live = locked(&own);
+                    if live.ctx.run_state != (RunState::Running {}) {
+                        return;
+                    }
+                    let Some(index) = live.ctx.gate_next else {
+                        return;
+                    };
+                    let Some(base) = &base else {
+                        let message = "the base environment was not captured in time";
+                        runs.hold_unverified(&phases, &mut live, "gates", message);
+                        runs.sync(&mut live);
+                        return;
+                    };
+                    match runs.gate_request(&live, index) {
+                        Ok(Some((executor, request))) => {
+                            let run = live.ctx.run.clone();
+                            let mut env = base.vars.clone();
+                            // What a stop finds the gate and its descendants by.
+                            env.insert(crate::stop::RUN_MARKER.to_string(), run.clone());
+                            // Under the run's lock, so a stop sees every gate that is about to start.
+                            let folder = executor.run_dir.clone();
+                            locked(&runs.gates_running).insert(run.clone(), folder);
+                            (executor.with_base_env(env), request, index, run)
+                        }
+                        Ok(None) => {
+                            live.ctx.gate_next = None;
+                            let next = runs.route(&phases, &mut live);
+                            runs.go_on(&phases, own.clone(), &mut live, next);
+                            return;
+                        }
+                        Err(message) => {
+                            runs.log(&format!("run {}: {message}", live.ctx.run));
+                            runs.end_held(&phases, &mut live, false);
+                            return;
+                        }
+                    }
+                };
+                let result = executor.run_with_report(&request);
+                // Before the lock: a stop holds it while it waits for this.
+                locked(&runs.gates_running).remove(&request_run);
+                let mut live = locked(&own);
+                if live.ctx.run_state != (RunState::Running {}) || live.ctx.gate_next != Some(index)
+                {
+                    return;
+                }
+                let gate = &request.input.hook;
+                let result = result.map(|(result, _)| result);
+                match result {
+                    Ok(HookResult {
+                        status: HookStatus::Ok,
+                        ..
+                    }) => {
+                        live.ctx.gate_next = Some(index + 1);
+                        runs.sync(&mut live);
+                    }
+                    Ok(HookResult {
+                        status: HookStatus::Unverified,
+                        message,
+                        ..
+                    }) => {
+                        runs.hold_unverified(&phases, &mut live, gate, &message);
+                        runs.sync(&mut live);
+                        return;
+                    }
+                    other => {
+                        let why = match other {
+                            Ok(result) => result.message,
+                            Err(error) => error.to_string(),
+                        };
+                        runs.log(&format!(
+                            "run {}: gate `{gate}` failed: {why}",
+                            live.ctx.run
+                        ));
+                        runs.end_held(&phases, &mut live, false);
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    /// What runs the gate at `index` of the phase that ended, or `None` when it has no more.
+    fn gate_request(
+        &self,
+        live: &Live,
+        index: usize,
+    ) -> Result<Option<(HookExecutor, HookRequest)>, String> {
+        let quick = live.ctx.quick.as_ref().ok_or("the run has no workflow")?;
+        let phase = &live.ctx.phase;
+        let Some(name) = gates_of(quick.table.as_ref(), phase).get(index) else {
+            return Ok(None);
+        };
+        let pack = quick
+            .workflow
+            .split_once('/')
+            .map_or("collide", |(pack, _)| pack);
+        let (manifest, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack)?;
+        let local = name.rsplit('/').next().unwrap_or(name);
+        let entry = manifest
+            .gates
+            .get(local)
+            .ok_or_else(|| format!("pack `{pack}` has no gate `{local}`"))?;
+        let location = live
+            .workspace
+            .location()
+            .ok_or("the run has no worktree for its gates")?;
+        let phase_id = live.ctx.phase_id();
+        let phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&phase_id);
+        let request = HookRequest {
+            kind: HookKind::Gate,
+            entry: entry.clone(),
+            input: HookInput {
+                protocol: 1,
+                hook: local.to_string(),
+                pack: pack.to_string(),
+                workflow: Some(quick.workflow.clone()),
+                board: quick.board.clone(),
+                line: quick.base_branch.clone(),
+                experiment: None,
+                run: Some(live.ctx.run.clone()),
+                launch: BTreeMap::new(),
+                config: BTreeMap::new(),
+                // chisle: no task records yet; ts-0368-qu fills them.
+                tasks: Vec::new(),
+                phase: Some(HookPhase {
+                    name: phase.clone(),
+                    kind: "agent".to_string(),
+                    round: live.ctx.rounds.get(phase).copied().unwrap_or(1),
+                    dir: phase_dir.to_string_lossy().into_owned(),
+                }),
+                workspace: Some(HookWorkspace {
+                    kind: WorkspaceKind::Task,
+                    path: location.path,
+                    git_dir: location.git_dir,
+                }),
+                history: Vec::new(),
+                state: HookState::default(),
+                change: None,
+                latest_run: None,
+            },
+        };
+        // A folder of its own for each try: a result file an earlier try wrote must not answer this one.
+        let id = new_uuid().map_err(|error| format!("naming the gate's folder: {error}"))?;
+        let executor = HookExecutor::new(phase_dir.join("gates").join(id)).with_pack_dir(pack_dir);
+        Ok(Some((executor, request)))
+    }
+
+    fn hold_unverified(&self, phases: &Phases, live: &mut Live, gate: &str, message: &str) {
+        let id = format!("{}-unverified", live.ctx.run);
+        let title = format!("`{gate}` could not check here: {message}");
+        let mut item = self.hold_item(live, id, QueueKind::Unverified, title);
+        item.detail = Some(gate.to_string());
+        item.answers = vec![AnswerKind::Retry, AnswerKind::Proceed, AnswerKind::Stop];
+        self.hold(phases, live, item);
+    }
+
+    /// Retry runs the gate again; Proceed counts it as passed and goes on to the next.
+    pub(super) fn answer_unverified(
+        self: &Arc<Self>,
+        phases: &Phases,
+        item: QueueItem,
+        proceed: bool,
+    ) -> Result<(), String> {
+        let run = item.run.clone().unwrap_or_default();
+        let Some(own) = self.live_of(&run) else {
+            let message = format!("run {run} is not live");
+            self.config.queue.restore(item);
+            return Err(message);
+        };
+        let mut live = locked(&own);
+        let Some(index) = live.ctx.gate_next else {
+            return Err(format!("run {run} waits for no gate"));
+        };
+        self.answered(phases, &item, if proceed { "proceed" } else { "retry" });
+        live.ctx.gate_next = Some(index + usize::from(proceed));
+        self.go_on(phases, own.clone(), &mut live, Ok(NextStep::Gates));
+        Ok(())
+    }
+
+    /// Stops the gate `run` is running, with its descendants, and waits for it to end. The caller holds the run's lock,
+    /// so no other gate starts. The sweep is repeated because a gate that was just asked for may not have spawned yet.
+    /// Nothing is signalled when no gate is running.
+    pub(super) fn stop_gate(
+        &self,
+        phases: &Phases,
+        run: &str,
+        grace: Option<Duration>,
+    ) -> StopReport {
+        let folder = || locked(&self.gates_running).get(run).cloned();
+        let in_flight = || folder().is_some();
+        let mut report = StopReport::default();
+        let until = Instant::now() + GATE_STOP_WAIT;
+        while in_flight() {
+            // The gate's own process is a root: macOS hides the marker in the environment of `/bin/sh` and its like.
+            let roots = folder().map(|dir| gate_roots(&dir)).unwrap_or_default();
+            match phases.stop_run_with(run, grace, roots) {
+                Ok(swept) => {
+                    report.signalled.extend(swept.signalled);
+                    report.killed.extend(swept.killed);
+                    report.survivors = swept.survivors;
+                    report.problems.extend(swept.problems);
+                }
+                Err(error) => {
+                    report.problems.push(error.to_string());
+                    break;
+                }
+            }
+            let next_sweep = Instant::now() + GATE_SWEEP_EVERY;
+            while in_flight() && Instant::now() < next_sweep {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if !report.survivors.is_empty() || Instant::now() >= until {
+                break;
+            }
+        }
+        if let Some(dir) = folder() {
+            report.problems.push("the gate did not end".to_string());
+            // The reply carries survivors and no problems: it must not read as a clean stop.
+            if report.survivors.is_empty() {
+                report.survivors = gate_roots(&dir)
+                    .into_iter()
+                    .map(|root| Survivor {
+                        pid: root.pid,
+                        command: "a gate that did not end".to_string(),
+                        kind: SurvivorKind::Found,
+                    })
+                    .collect();
+            }
+        }
+        report
+    }
+
+    /// Runs the gates of each run whose gates had not answered when the last daemon stopped.
+    pub(super) fn recover_gates(self: &Arc<Self>, phases: &Phases) {
+        let runs: Vec<Arc<Mutex<Live>>> = locked(&self.live).values().cloned().collect();
+        for own in runs {
+            let live = locked(&own);
+            if live.ctx.gate_next.is_some() && live.ctx.run_state == (RunState::Running {}) {
+                drop(live);
+                self.start_gates(phases, own);
+            }
+        }
+    }
+}
+
+/// The gates the phase `name` of `table` names.
+pub(super) fn gates_of<'a>(table: Option<&'a Workflow>, name: &str) -> &'a [String] {
+    match table.and_then(|table| table.phases.get(name)) {
+        Some(Phase::Agent(agent)) => &agent.gates,
+        _ => &[],
+    }
+}
+
+/// The processes of the gate in `folder`, as each of its shims recorded them. None before the gate has spawned.
+fn gate_roots(folder: &std::path::Path) -> Vec<Root> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| read_identity(&entry.path().join(crate::phases::CHILD_FILE)))
+        .map(|child| Root {
+            pid: child.pid,
+            started_us: child.started_unix_us,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gate_s_child_record_is_a_root_of_its_stop() {
+        let folder = std::env::temp_dir().join(format!("gate-roots-{}", std::process::id()));
+        assert!(gate_roots(&folder).is_empty());
+        std::fs::create_dir_all(folder.join("hook-0")).unwrap();
+        let child = r#"{"pid":7,"started_unix_us":9}"#;
+        std::fs::write(folder.join("hook-0/child.json"), child).unwrap();
+        let roots = gate_roots(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            roots,
+            [Root {
+                pid: 7,
+                started_us: 9
+            }]
+        );
+    }
+
+    fn pack(text: &str) -> collide_core::pack::PackManifest {
+        let text =
+            format!("apiVersion: collide/v0\nname: mine\nversion: 1.0.0\nworkflows:\n{text}");
+        collide_core::yaml::load_yaml(text.as_bytes(), "pack.yaml").unwrap()
+    }
+
+    const HOLDS: &str = "  approve:
+    phases:
+      make: { role: collide/builder, prompt: make, gates: [env], then: check }
+      check:
+        human: Is it right?
+        show: [make/notes.md]
+        on: { reject: { end: rejected }, accept: verify, again: ask_human }
+      verify:
+        role: collide/builder
+        prompt: verify
+        then: { script: next.js, tokens: [make, unsure], on: { make: make, unsure: ask_human } }
+gates:
+  env: { script: env.js }
+";
+
+    #[test]
+    fn a_person_answers_with_the_tokens_that_lead_somewhere() {
+        let manifest = pack(HOLDS);
+        let table = &manifest.workflows["approve"];
+
+        assert_eq!(answer_tokens(table, "check"), ["accept", "reject"]);
+        assert_eq!(answer_tokens(table, "verify"), ["make"]);
+        assert!(answer_tokens(table, "make").is_empty());
+        assert_eq!(gates_of(Some(table), "make"), ["env"]);
+        assert!(gates_of(Some(table), "verify").is_empty());
+        assert!(manifest.gates.contains_key("env"));
+        collide_core::workflow_check::validate(table).unwrap();
+    }
+}

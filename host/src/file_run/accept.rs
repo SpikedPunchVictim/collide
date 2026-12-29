@@ -583,6 +583,7 @@ impl FileRuns {
             cache: None,
             reset_ms: None,
             show: Vec::new(),
+            tokens: Vec::new(),
             answers: vec![AnswerKind::Dismiss],
             source: None,
             detail: None,
