@@ -51,6 +51,18 @@ fn pairs(pairs: &[(String, String)]) -> Value {
         .collect()
 }
 
+/// Optional in-session policy for ACP `session/request_permission` requests (used by Antigravity so never-list
+/// commands are always denied immediately and `--away` runs proceed without stalling on safe worktree calls).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AutoPermission {
+    #[default]
+    None,
+    Antigravity {
+        read_only: bool,
+        away: bool,
+    },
+}
+
 /// What a session needs to know: where the agent works, what its first turn says, and the servers it may use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcpOptions {
@@ -71,6 +83,8 @@ pub struct AcpOptions {
     /// The session needs HTTP MCP servers (the ask does, ts-0208-dx): `initialize` is the probe, and an agent that does
     /// not say `mcpCapabilities.http` is `true` gets no `session/new`.
     pub require_http_mcp: bool,
+    /// Optional automatic permission policy (Antigravity never-list + `--away` handling).
+    pub auto_permission: AutoPermission,
 }
 
 impl AcpOptions {
@@ -84,7 +98,14 @@ impl AcpOptions {
             usage_quality: UsageQuality::Unreported,
             output_includes_thoughts: false,
             require_http_mcp: false,
+            auto_permission: AutoPermission::None,
         }
+    }
+
+    /// The same options with an automatic permission policy.
+    pub fn with_auto_permission(mut self, policy: AutoPermission) -> Self {
+        self.auto_permission = policy;
+        self
     }
 
     /// The same options with these servers.

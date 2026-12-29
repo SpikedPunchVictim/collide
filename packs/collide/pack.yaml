@@ -1,7 +1,7 @@
 apiVersion: collide/v0
 name: collide
 requires:
-  agents: [claude]
+  agents: [claude, antigravity]
 
 launch:
   review_budget: { type: integer, minimum: 1, default: 5 }
@@ -35,6 +35,38 @@ roles:
     agent: claude
     definition: agents/acceptance.md
     model: fast
+    readOnly: true
+    config: lean
+  agy-builder:
+    agent: antigravity
+    definition: agents/builder.md
+    model: gemini-helium-high
+  agy-reviewer-neon:
+    agent: antigravity
+    definition: agents/reviewer.md
+    model: gemini-4-neon-high
+    readOnly: true
+    config: lean
+  agy-reviewer-helium:
+    agent: antigravity
+    definition: agents/reviewer.md
+    model: gemini-helium-high
+    readOnly: true
+    config: lean
+  agy-adjudicator:
+    agent: antigravity
+    definition: agents/adjudicator.md
+    model: gemini-helium-high
+    readOnly: true
+    config: lean
+  agy-fixer:
+    agent: antigravity
+    definition: agents/fixer.md
+    model: gemini-helium-high
+  agy-acceptance:
+    agent: antigravity
+    definition: agents/acceptance.md
+    model: gemini-helium-high
     readOnly: true
     config: lean
 
@@ -122,6 +154,95 @@ workflows:
           show: [adjudicate/round-record.md, closing_fix/closing-fix.json]
       acceptance:
         role: acceptance
+        prompt: acceptance
+        label: acceptance
+        on_cold: fresh
+        outputs: [acceptance.md, acceptance.json]
+        then:
+          script: src/workflow/next.ts
+          tokens: [close, ask_acceptance, ask_missing_criteria]
+          on:
+            close: { end: closed }
+            ask_acceptance: ask_human
+            ask_missing_criteria: ask_human
+          show: [acceptance/acceptance.md]
+
+  # `collide/review-agy`: same review-and-fix loop driven by Antigravity (`agy acp --stdio`).
+  # Uses Helium for implementation/fixes/adjudication/acceptance, Neon + Helium for R1 review, and Helium for R2+.
+  review-agy:
+    integrate: collide/merge-local
+    on_start: [{ op: setStatus, args: { category: active } }]
+    on_end: [{ op: setStatus, args: { category: review }, when: 'outcome == "closed"' }]
+    start: build
+    phases:
+      build:
+        role: agy-builder
+        prompt: build
+        label: build
+        then: review_a
+      review_a:
+        role: agy-reviewer-neon
+        prompt: review
+        label: r1-A
+        on_cold: fresh
+        outputs: [findings-A.md]
+        required_sections: [verdict, findings, acceptance, "checks run"]
+        then: review_b
+      review_b:
+        role: agy-reviewer-helium
+        prompt: review
+        label: r1-B
+        on_cold: fresh
+        outputs: [findings-B.md]
+        required_sections: [verdict, findings, acceptance, "checks run"]
+        then: adjudicate
+      review:
+        role: agy-reviewer-helium
+        prompt: review
+        label: "r{{ round }}"
+        on_cold: fresh
+        outputs: [findings.md]
+        required_sections: [verdict, findings, acceptance, "checks run"]
+        then: adjudicate
+      adjudicate:
+        role: agy-adjudicator
+        prompt: adjudicate
+        label: "adj{{ round }}"
+        outputs: [round-record.md, decision-state.json, fix-brief.md]
+        then:
+          script: src/workflow/next.ts
+          tokens: [fix, closing_fix, review, acceptance, ask_reversal, ask_budget]
+          on:
+            fix: fix
+            closing_fix: closing_fix
+            review: review
+            acceptance: acceptance
+            ask_reversal: ask_human
+            ask_budget: ask_human
+          show: [adjudicate/round-record.md]
+      fix:
+        role: agy-fixer
+        prompt: fix
+        label: "fix{{ round }}"
+        then: review
+      closing_fix:
+        role: agy-fixer
+        prompt: closing-fix
+        label: closing-fix
+        outputs: [closing-fix.json]
+        then:
+          script: src/workflow/next.ts
+          tokens: [fix, closing_fix, review, acceptance, ask_reversal, ask_budget]
+          on:
+            fix: fix
+            closing_fix: closing_fix
+            review: review
+            acceptance: acceptance
+            ask_reversal: ask_human
+            ask_budget: ask_human
+          show: [adjudicate/round-record.md, closing_fix/closing-fix.json]
+      acceptance:
+        role: agy-acceptance
         prompt: acceptance
         label: acceptance
         on_cold: fresh

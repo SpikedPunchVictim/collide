@@ -123,8 +123,9 @@
 //! agent's own. The rule that compares them with the readable folders is the ask profile's ([`super::ask`]), not the
 //! session's.
 
+use super::antigravity;
 use super::model::{self, ModelForm, ModelPlan};
-use super::options::{AcpOptions, McpServer};
+use super::options::{AcpOptions, AutoPermission, McpServer};
 use super::probe;
 use collide_core::adapter::{
     AgentSession, ExitInfo, Finished, PhaseFailure, PhaseOutcome, ReplayError, StampedEvent, Step,
@@ -225,6 +226,9 @@ pub struct AcpSession {
     last_turn: Option<EndedTurn>,
     /// The open turn has had a message with text, a tool call or a request.
     turn_had_output: bool,
+    /// Latest `usage_update` payload (`_meta.antigravity.turnUsage`, `used`, `size`) for agents that report usage
+    /// in stream notifications rather than `/result/usage`.
+    last_usage_update: Option<(Value, Option<u64>, Option<u64>)>,
     /// The writes a replay found that the journal does not hold ([`AgentSession::take_owed_writes`]).
     owed: Vec<Outgoing>,
 }
@@ -246,6 +250,7 @@ impl AcpSession {
             model: None,
             last_turn: None,
             turn_had_output: false,
+            last_usage_update: None,
             owed: Vec::new(),
         }
     }
@@ -367,6 +372,14 @@ impl AcpSession {
                     input: known_input(update.get("rawInput")),
                 })
             }
+            Some("usage_update") => {
+                if let Some(turn_usage) = update.pointer("/_meta/antigravity/turnUsage") {
+                    let used = update.get("used").and_then(Value::as_u64);
+                    let size = update.get("size").and_then(Value::as_u64);
+                    self.last_usage_update = Some((turn_usage.clone(), used, size));
+                }
+                None
+            }
             _ => None,
         };
         let event = event.unwrap_or_else(|| named(kind.unwrap_or("session/update")));
@@ -384,6 +397,50 @@ impl AcpSession {
                 events: vec![at(named("permission_request_after_cancel"))],
                 writes: vec![Outgoing::Reply(cancelled_reply(&message["id"]))],
             };
+        }
+        if let AutoPermission::Antigravity { read_only, away } = self.options.auto_permission {
+            let (raw_id, request) = self.build_request(message);
+            if let Some(reply) = antigravity::check_permission(&request, read_only, away) {
+                let (label, outcome) = match reply {
+                    PermissionReply::Allow {} => {
+                        let opt = request
+                            .options
+                            .iter()
+                            .find(|o| o.kind == PermissionOptionKind::AllowOnce);
+                        match opt {
+                            Some(o) => (
+                                "agy_auto_allow",
+                                json!({ "outcome": "selected", "optionId": o.id }),
+                            ),
+                            None => ("agy_auto_cancel", json!({ "outcome": "cancelled" })),
+                        }
+                    }
+                    PermissionReply::Deny { .. } => {
+                        let opt = request
+                            .options
+                            .iter()
+                            .find(|o| o.kind == PermissionOptionKind::RejectOnce);
+                        match opt {
+                            Some(o) => (
+                                "agy_auto_deny",
+                                json!({ "outcome": "selected", "optionId": o.id }),
+                            ),
+                            None => ("agy_auto_deny", json!({ "outcome": "cancelled" })),
+                        }
+                    }
+                    PermissionReply::Cancel {} => {
+                        ("agy_auto_cancel", json!({ "outcome": "cancelled" }))
+                    }
+                };
+                return Reading {
+                    events: vec![at(named(label))],
+                    writes: vec![Outgoing::Reply(json!({
+                        "jsonrpc": "2.0",
+                        "id": raw_id,
+                        "result": { "outcome": outcome }
+                    }))],
+                };
+            }
         }
         Reading::events(vec![at(self.hold_request(message))])
     }
@@ -403,6 +460,17 @@ impl AcpSession {
     }
 
     fn hold_request(&mut self, message: &Value) -> AgentEvent {
+        let (raw_id, request) = self.build_request(message);
+        let id = request.id.clone();
+        self.held.retain(|held| held.request.id != id);
+        self.held.push(HeldRequest {
+            raw_id,
+            request: request.clone(),
+        });
+        AgentEvent::PermissionRequest { request }
+    }
+
+    fn build_request(&self, message: &Value) -> (Value, PermissionRequest) {
         let raw_id = message["id"].clone();
         let id = id_text(&raw_id);
         let call = message
@@ -425,7 +493,7 @@ impl AcpSession {
             .collect();
         let tool_call_id = text_of(&call, "toolCallId");
         let request = PermissionRequest {
-            id: id.clone(),
+            id,
             kind: self.request_kind(&call, &tool_call_id),
             tool_call_id,
             tool: call
@@ -438,12 +506,7 @@ impl AcpSession {
             paths: location_paths(&call),
             options,
         };
-        self.held.retain(|held| held.request.id != id);
-        self.held.push(HeldRequest {
-            raw_id,
-            request: request.clone(),
-        });
-        AgentEvent::PermissionRequest { request }
+        (raw_id, request)
     }
 
     /// The kind of the tool a request is for: its own `kind`, else the kind of the `tool_call` the agent announced
@@ -604,6 +667,7 @@ impl AcpSession {
             .collect();
         let failed = message.get("error").is_some();
         let (usage, spent) = self.read_usage(message);
+        self.last_usage_update = None;
         events.push(at(AgentEvent::Usage { usage }));
         if !failed && !self.turn_report.is_empty() {
             events.push(at(AgentEvent::FinalReport {
@@ -648,12 +712,11 @@ impl AcpSession {
     /// tokens too, whatever the profile claims. The event holds only what the profile's claim and the agent's figures
     /// allow: `Unreported` with no figure, as the module says.
     fn read_usage(&self, message: &Value) -> (Usage, bool) {
-        let figure = |key: &str| {
-            message
-                .pointer("/result/usage")
-                .and_then(|usage| usage.get(key))
-                .and_then(Value::as_u64)
-        };
+        let fallback = self.last_usage_update.as_ref();
+        let source = message
+            .pointer("/result/usage")
+            .or_else(|| fallback.map(|(u, _, _)| u));
+        let figure = |key: &str| source.and_then(|usage| usage.get(key)).and_then(Value::as_u64);
         let thought = figure("thoughtTokens");
         let mut usage = Usage {
             scope: UsageScope::Turn,
@@ -664,8 +727,8 @@ impl AcpSession {
             cache_write_1h: None,
             cache_write_5m: None,
             thought: thought.filter(|_| self.options.output_includes_thoughts),
-            context_used: None,
-            context_size: None,
+            context_used: fallback.and_then(|(_, used, _)| *used),
+            context_size: fallback.and_then(|(_, _, size)| *size),
             cost: None,
             model_time_ms: None,
             first_answer_ms: None,

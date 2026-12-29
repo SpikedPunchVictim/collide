@@ -63,6 +63,11 @@ mod reprompt;
 mod rewinding;
 mod storage;
 
+use crate::adapters::acp::AcpAdapter;
+use crate::adapters::acp::antigravity::{
+    ANTIGRAVITY_PROGRAM, antigravity_profile, is_antigravity,
+};
+use crate::adapters::acp::options::AutoPermission;
 use crate::adapters::claude::instructions::write_skills_plugin;
 use crate::adapters::claude::launch::SETTINGS_FILE;
 use crate::adapters::claude::sandbox_settings::read_lists;
@@ -696,7 +701,7 @@ struct Prepared {
     launch: LaunchSpec,
     env: BTreeMap<String, String>,
     program: PathBuf,
-    version: ClaudeVersion,
+    version: Option<ClaudeVersion>,
     run_dir: PathBuf,
     /// The person's own Claude settings as the launch line loads them, `None` when they could not be read.
     user: Option<UserConfig>,
@@ -1101,6 +1106,9 @@ impl FileRuns {
                 "run {run}: its task file was not recorded: {error}"
             ));
         }
+        // Initialize start-phase role/model/outputs from the workflow table (e.g. `collide/review-agy`'s `agy-builder`).
+        let mut ctx = ctx;
+        self.init_start_phase(&mut ctx);
         let workspace = restored_workspace(&self.config, &ctx);
         let live = Arc::new(Mutex::new(Live { workspace, ctx }));
         // In the table before the phase starts, so a phase that ends at once finds its run.
@@ -1926,6 +1934,16 @@ impl FileRuns {
             ctx.read_only_head = None;
             ctx.read_only_status = None;
         }
+        let is_agy = is_antigravity(&ctx.role().agent);
+        let agy_policy = AutoPermission::Antigravity {
+            read_only: ctx.role().read_only,
+            away: ctx.presence == Presence::Absent,
+        };
+        let prompt_for_request = if is_agy && !active_definition.trim().is_empty() {
+            format!("{}\n\n---\n\n{}", active_definition.trim(), first_turn)
+        } else {
+            first_turn.to_string()
+        };
         let request = LaunchRequest {
             role_name: active_role_name.clone(),
             role: ctx.role(),
@@ -1945,21 +1963,34 @@ impl FileRuns {
                 then: None,
             },
             model: ctx.model.clone(),
-            session: ctx.session_start(),
+            session: if is_agy {
+                SessionStart::AgentAssigned {}
+            } else {
+                ctx.session_start()
+            },
             cwd: PathBuf::from(&location.path),
             snapshot_dir: snapshot_dir.clone(),
-            prompt: first_turn.to_string(),
+            prompt: prompt_for_request,
             budget_left_usd: budget_left,
             sandbox: plan,
         };
-        // The snapshot is written before the launch line, which names its skills plugin only when the folder is there.
-        write_snapshot(&request, &snapshot_dir, active_definition)?;
-        let launch = if ctx.mode == RunMode::Interactive {
-            crate::adapters::claude::launch::interactive_launch_spec(&request)
+        let mut launch = if is_agy {
+            AcpAdapter::new(antigravity_profile())
+                .with_auto_permission(agy_policy)
+                .launch(&request)
         } else {
-            ClaudeAdapter.launch(&request)
+            // The snapshot is written before the launch line, which names its skills plugin only when the folder is there.
+            write_snapshot(&request, &snapshot_dir, active_definition)?;
+            if ctx.mode == RunMode::Interactive {
+                crate::adapters::claude::launch::interactive_launch_spec(&request)
+            } else {
+                ClaudeAdapter.launch(&request)
+            }
         }
         .map_err(|error| problem(format!("the launch line: {error}")))?;
+        if is_agy && !launch.argv.is_empty() {
+            launch.argv.remove(0);
+        }
 
         // The base environment, minus the adapter's strip and every secret-shaped name the keep lists do not name, then
         // the role's env, the adapter's context variables and the run's markers, each layer over the one before. The
@@ -2016,18 +2047,23 @@ impl FileRuns {
         }
         self.put_collide_first(&run_dir, &mut env)?;
 
-        let program = find_on_path(PROGRAM, env.get("PATH").map(String::as_str)).ok_or_else(|| {
+        let binary_name = if is_agy { ANTIGRAVITY_PROGRAM } else { PROGRAM };
+        let program = find_on_path(binary_name, env.get("PATH").map(String::as_str)).ok_or_else(|| {
             problem(format!(
-                "`{PROGRAM}` is not on the PATH of the base environment, so the phase cannot start"
+                "`{binary_name}` is not on the PATH of the base environment, so the phase cannot start"
             ))
         })?;
-        // The version is read before each phase (cached by the binary's path and time); one outside the tested range
-        // gets a smoke check, here and not in the phase, so a failed one refuses the phase before it starts.
-        let version = match self.config.claude.gate(&program, &run_dir, &env) {
-            Gate::Ready { version, .. } => version,
-            Gate::Refused { message, .. } | Gate::Unreadable { message } => {
-                self.push_agent_setup(run, None, &message);
-                return Err(problem(message).into());
+        // The version is read before each Claude phase (cached by the binary's path and time); one outside the tested
+        // range gets a smoke check, here and not in the phase, so a failed one refuses the phase before it starts.
+        let version = if is_agy {
+            None
+        } else {
+            match self.config.claude.gate(&program, &run_dir, &env) {
+                Gate::Ready { version, .. } => Some(version),
+                Gate::Refused { message, .. } | Gate::Unreadable { message } => {
+                    self.push_agent_setup(run, None, &message);
+                    return Err(problem(message).into());
+                }
             }
         };
         Ok(Prepared {
@@ -2233,7 +2269,9 @@ impl FileRuns {
         self.write_run_token(&run_dir)?;
         let key = PhaseKey::new(run, &ctx.phase_id())
             .map_err(|error| problem(format!("the phase's name: {error}")))?;
-        self.record_agent_version(run, version);
+        if let Some(version) = version {
+            self.record_agent_version(run, version);
+        }
         self.record_fingerprint(run, user, &env);
         if ctx.mode == RunMode::Interactive {
             // New session (0.11; ts-0409-wr): interactive Claude in a PTY. Collide sends no turn and no keys, so
@@ -2250,9 +2288,19 @@ impl FileRuns {
                 .map_err(|error| problem(format!("starting the phase: {error}")))?;
             return Ok(());
         }
-        let adapter = ClaudeAdapter;
-        let feed = AgentFeed::new(adapter.session(&request), &run_dir.join(ctx.phase_id()))
-            .close_after_turn();
+        let is_agy = is_antigravity(&request.role.agent);
+        let phase_dir = run_dir.join(ctx.phase_id());
+        let feed = if is_agy {
+            AcpAdapter::new(antigravity_profile())
+                .with_auto_permission(AutoPermission::Antigravity {
+                    read_only: request.role.read_only,
+                    away: ctx.presence == Presence::Absent,
+                })
+                .feed(&request, &phase_dir)
+        } else {
+            let adapter = ClaudeAdapter;
+            AgentFeed::new(adapter.session(&request), &phase_dir).close_after_turn()
+        };
         let spec = PhaseSpec {
             program,
             args: launch.argv,
@@ -2260,12 +2308,16 @@ impl FileRuns {
             cwd: launch.cwd,
             stdio: ChildStdio::Pipes,
         };
-        let started = if resume {
+        let started = if resume && !is_agy {
             phases.resume_agent_phase(&key, &spec, feed)
         } else {
             phases.start_agent_phase(&key, &spec, feed)
         };
         started.map_err(|error| problem(format!("starting the phase: {error}")))?;
+        if is_agy {
+            // ACP writes `initialize` -> `session/new` -> `session/set_model` -> `session/prompt` via start_on_launch.
+            return Ok(());
+        }
         if let Err(error) = phases.send_turn(&key, first_turn) {
             // A person who stopped the run as it started closed the agent's input: that is a stop, not a failure, and
             // the phase's end records it ([`FileRuns::on_phase_end`]).
@@ -3349,10 +3401,34 @@ impl FileRuns {
     /// session starts as the run's attempt did, so a permission request asked before a restart is pending again.
     pub fn rebuild_feed(&self, key: &PhaseKey, dir: &Path) -> Option<AgentFeed> {
         let live = self.live_of(&key.run)?;
-        let (start, pausing) = {
+        let (start, pausing, role, presence, model, cwd) = {
             let live = locked(&live);
-            (live.ctx.session_start(), live.ctx.pause_asked)
+            (
+                live.ctx.session_start(),
+                live.ctx.pause_asked,
+                live.ctx.role(),
+                live.ctx.presence,
+                live.ctx.model.clone(),
+                PathBuf::from(&live.ctx.workspace_path),
+            )
         };
+        if is_antigravity(&role.agent) {
+            let adapter = AcpAdapter::new(antigravity_profile()).with_auto_permission(
+                AutoPermission::Antigravity {
+                    read_only: role.read_only,
+                    away: presence == Presence::Absent,
+                },
+            );
+            return match adapter.rebuild_feed_in(&cwd, model.as_ref(), dir) {
+                Ok(feed) => Some(feed.pausing(pausing)),
+                Err(error) => {
+                    self.log(&format!(
+                        "phase {key}: its ACP session could not be rebuilt from the journal: {error}"
+                    ));
+                    None
+                }
+            };
+        }
         match AgentFeed::rebuild(Box::new(ClaudeSession::new(start).expecting_canary()), dir) {
             Ok(feed) => Some(feed.close_after_turn().pausing(pausing)),
             Err(error) => {

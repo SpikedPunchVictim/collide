@@ -16,6 +16,7 @@
 //! Nothing here names an agent: [`AcpAdapter`] is built from a profile, and the profiles of this stage are a test's.
 //! The first real profile comes with Stage 6b.
 
+pub mod antigravity;
 pub mod ask;
 mod model;
 pub mod options;
@@ -29,7 +30,7 @@ use collide_core::adapter::{
 };
 use collide_core::agent::{Capabilities, SessionStart, UsageQuality};
 use collide_core::resolve::is_safe_token;
-use options::{AcpOptions, McpServer};
+use options::{AcpOptions, AutoPermission, McpServer};
 use probe::Probed;
 use profile::AcpProfile;
 use std::collections::BTreeMap;
@@ -44,6 +45,7 @@ pub struct AcpAdapter {
     probed: Option<Probed>,
     mcp_servers: Vec<McpServer>,
     required: Vec<String>,
+    auto_permission: AutoPermission,
 }
 
 impl AcpAdapter {
@@ -54,7 +56,14 @@ impl AcpAdapter {
             probed: None,
             mcp_servers: Vec::new(),
             required: Vec::new(),
+            auto_permission: AutoPermission::None,
         }
+    }
+
+    /// The same adapter with an automatic permission policy (e.g. Antigravity never-list + `--away`).
+    pub fn with_auto_permission(mut self, policy: AutoPermission) -> Self {
+        self.auto_permission = policy;
+        self
     }
 
     /// The same adapter with the answer of a probe: [`AgentAdapter::capabilities`] then has it merged in.
@@ -91,6 +100,30 @@ impl AcpAdapter {
     /// `dir`, and holds the writes the journal left owed ([`AgentFeed::take_owed`]). An error says why it could not be.
     pub fn rebuild_feed(&self, request: &LaunchRequest, dir: &Path) -> Result<AgentFeed, String> {
         AgentFeed::rebuild(self.session(request), dir)
+            .map(|feed| feed.start_on_launch().close_after_turn())
+    }
+
+    /// Rebuilds an ACP feed from the journal using only the session's folder and model (no dummy `LaunchRequest`).
+    pub fn rebuild_feed_in(
+        &self,
+        cwd: &Path,
+        model: Option<&collide_core::agent::ModelRef>,
+        dir: &Path,
+    ) -> Result<AgentFeed, String> {
+        let mut options = AcpOptions::new(cwd.to_path_buf(), String::new())
+            .with_mcp_servers(self.mcp_servers.clone())
+            .with_auto_permission(self.auto_permission)
+            .with_usage(
+                self.profile
+                    .usage_report
+                    .quality
+                    .unwrap_or(UsageQuality::Unreported),
+                self.profile.output_includes_thoughts,
+            );
+        if let Some(model) = model {
+            options = options.with_model(model.adapter_id());
+        }
+        AgentFeed::rebuild(Box::new(session::AcpSession::new(options)), dir)
             .map(|feed| feed.start_on_launch().close_after_turn())
     }
 }
@@ -144,6 +177,7 @@ impl AgentAdapter for AcpAdapter {
     fn session(&self, request: &LaunchRequest) -> Box<dyn AgentSession + Send> {
         let mut options = AcpOptions::new(request.cwd.clone(), request.prompt.clone())
             .with_mcp_servers(self.mcp_servers.clone())
+            .with_auto_permission(self.auto_permission)
             .with_usage(
                 self.profile
                     .usage_report

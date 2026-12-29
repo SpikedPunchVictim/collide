@@ -19,6 +19,7 @@
 use super::holds::{AGENT_REPORT, answer_tokens, gates_of};
 use super::quick_run::cannot_run;
 use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
+use crate::adapters::acp::antigravity::{is_antigravity, resolve_model_id};
 use crate::phases::{PhaseKey, Phases};
 use crate::run_summary::spend_of;
 use crate::workspace::Git;
@@ -71,6 +72,62 @@ pub(super) enum NextStep {
 }
 
 impl FileRuns {
+    /// Initializes the first phase's role, definition, model, outputs, and required sections from the workflow table
+    /// (for workflows such as `collide/review-agy` whose start phase uses a non-default agent or model).
+    pub(super) fn init_start_phase(&self, ctx: &mut super::RunContext) {
+        let Some(quick) = ctx.quick.clone() else {
+            return;
+        };
+        let Some(table) = quick.table.as_ref() else {
+            return;
+        };
+        let Some(start) = table.start_phase() else {
+            return;
+        };
+        let Some(Phase::Agent(agent)) = table.phases.get(start) else {
+            return;
+        };
+        let pack_name = quick
+            .workflow
+            .split_once('/')
+            .map(|(p, _)| p)
+            .unwrap_or("collide");
+        let Ok((manifest, pack_dir)) = self.read_pack_files(&quick.board, &ctx.repo, pack_name)
+        else {
+            return;
+        };
+        let local_role = agent
+            .role
+            .rsplit('/')
+            .next()
+            .unwrap_or(&agent.role)
+            .to_string();
+        let Some(role) = manifest.roles.get(&local_role).cloned() else {
+            return;
+        };
+        let definition = role
+            .definition
+            .as_deref()
+            .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
+            .map(|text| ensure_agent_frontmatter(&local_role, &text));
+        if is_antigravity(&role.agent)
+            && ctx.model.is_none()
+            && let Some(model) = role.model.as_deref()
+        {
+            ctx.model = Some(collide_core::agent::ModelRef {
+                name: resolve_model_id(model),
+                id: None,
+            });
+        }
+        ctx.phase = start.to_string();
+        ctx.rounds.entry(start.to_string()).or_insert(1);
+        ctx.phase_role_name = Some(format!("{pack_name}/{local_role}"));
+        ctx.phase_role = Some(role);
+        ctx.phase_definition = definition;
+        ctx.phase_outputs = agent.outputs.clone();
+        ctx.phase_required_sections = agent.required_sections.clone();
+    }
+
     /// Starts the phase that follows the one that ended in `state`. `false` when none does, and the run is to end.
     pub(super) fn go_to_next_phase(
         self: &Arc<Self>,
@@ -442,10 +499,17 @@ impl FileRuns {
         ctx.rounds.insert(name.to_string(), round);
         ctx.phase_due = true;
         ctx.phase_role_name = role_name;
+        let is_agy_role = role.as_ref().is_some_and(|r| is_antigravity(&r.agent));
+        let role_model = role.as_ref().and_then(|r| r.model.clone());
         ctx.phase_role = role;
-        // Its preference, else the launch's own model: a phase does not take the one before's.
+        // Its preference, else the launch's own model, else (for Antigravity) the role's declared model.
         if let Some(model) = ctx.phase_models.get(name).or(ctx.default_model.as_ref()) {
             ctx.model = Some(model.clone());
+        } else if is_agy_role && let Some(model) = role_model.as_deref() {
+            ctx.model = Some(collide_core::agent::ModelRef {
+                name: resolve_model_id(model),
+                id: None,
+            });
         }
         ctx.phase_definition = definition;
         ctx.phase_outputs = outputs;
@@ -827,6 +891,7 @@ pub(super) fn capture_phase_outputs_from_stdout(
         return;
     };
     let mut last_result: Option<String> = None;
+    let mut acp_turn = String::new();
     for line in raw.lines() {
         let Ok(val) = serde_json::from_str::<Value>(line) else {
             continue;
@@ -836,9 +901,22 @@ pub(super) fn capture_phase_outputs_from_stdout(
             && !text.trim().is_empty()
         {
             last_result = Some(text.to_string());
+        } else if val.get("method").and_then(Value::as_str) == Some("session/update") {
+            let update = val.pointer("/params/update").unwrap_or(&Value::Null);
+            match update.get("sessionUpdate").and_then(Value::as_str) {
+                Some("tool_call") => acp_turn.clear(),
+                Some("agent_message_chunk") => {
+                    if let Some(text) = update.pointer("/content/text").and_then(Value::as_str) {
+                        acp_turn.push_str(text);
+                    }
+                }
+                _ => {}
+            }
         }
     }
-    let Some(result_text) = last_result else {
+    let Some(result_text) =
+        last_result.or_else(|| (!acp_turn.trim().is_empty()).then_some(acp_turn))
+    else {
         return;
     };
     for name in outputs {
@@ -1165,10 +1243,20 @@ fn compose_phase_prompt(
     // Never leak budget/stakes into fresh read-only `review` briefs (Rule 4).
     if phase_name == "adjudicate" {
         out.push_str(&format!("- Round budget: `{round_budget}`\n"));
-        out.push_str(&format!(
-            "- Reviewer report: `{}`\n",
-            last_phase_dir.join("findings.md").display()
-        ));
+        let report_a = run_dir.join("review_a/findings-A.md");
+        let report_b = run_dir.join("review_b/findings-B.md");
+        if last_name == "review_b" && report_a.is_file() && report_b.is_file() {
+            out.push_str(&format!(
+                "- Reviewer A report (Neon): `{}`\n- Reviewer B report (Helium): `{}`\n",
+                report_a.display(),
+                report_b.display()
+            ));
+        } else {
+            out.push_str(&format!(
+                "- Reviewer report: `{}`\n",
+                last_phase_dir.join("findings.md").display()
+            ));
+        }
     }
     if (phase_name == "fix" || phase_name == "closing_fix")
         && let Some(adj_id) = last_adjudicate_phase_id
@@ -1213,6 +1301,28 @@ mod tests {
         )
         .unwrap();
         assert!(missing_required_sections(&path, &req).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_phase_outputs_reconstructs_acp_chunks_after_last_tool_call() {
+        let dir = std::env::temp_dir().join(format!("collide-acp-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let stdout = [
+            json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"working..."}}}}),
+            json!({"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"1"}}}),
+            json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"```markdown:findings.md\n### Verdict\nClean.\n"}}}}),
+            json!({"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"### Findings\nNone.\n```"}}}}),
+        ]
+        .iter()
+        .map(|v| serde_json::to_string(v).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+        fs::write(dir.join("stdout.log"), format!("{stdout}\n")).unwrap();
+        capture_phase_outputs_from_stdout(&dir, &dir, &["findings.md".into()]);
+        let saved = fs::read_to_string(dir.join("findings.md")).unwrap();
+        assert_eq!(saved, "### Verdict\nClean.\n### Findings\nNone.\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
