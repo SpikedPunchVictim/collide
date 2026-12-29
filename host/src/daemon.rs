@@ -8645,33 +8645,42 @@ fn run_stop(
             "the daemon is shutting down",
         ));
     }
-    // A run whose phase has not started has nothing to signal.
-    if shared.file_runs.stop_unstarted(&shared.phases, &params.run) {
-        let result = RunStopResult {
-            state: collide_core::state::RunState::Stopped {},
-            signalled: 0,
-            survivors: Vec::new(),
-        };
-        return Ok(serde_json::to_value(result).expect("a result is JSON"));
-    }
+    // A run whose phase has not started has nothing to signal but a gate, which this stops.
     let grace = params
         .grace_secs
         .map(|secs| Duration::from_secs(u64::from(secs)));
-    let report = shared
-        .phases
-        .stop_run(&params.run, grace)
-        .map_err(|error| match error {
-            StopRunError::Unknown(_) => RpcError::new(code::NOT_FOUND, error.to_string()),
-            StopRunError::Name(_) | StopRunError::Refused(_) => {
-                RpcError::new(code::INVALID_PARAMS, error.to_string())
-            }
-        })?;
-    let state = shared.phases.run_state(&params.run).ok_or_else(|| {
-        RpcError::new(
-            code::NOT_FOUND,
-            format!("the daemon has no run {:?}", params.run),
-        )
-    })?;
+    let unstarted = shared
+        .file_runs
+        .stop_unstarted(&shared.phases, &params.run, grace);
+    let (report, stopped) = match unstarted {
+        Some(report) => (report, true),
+        None => {
+            let report =
+                shared
+                    .phases
+                    .stop_run(&params.run, grace)
+                    .map_err(|error| match error {
+                        StopRunError::Unknown(_) => {
+                            RpcError::new(code::NOT_FOUND, error.to_string())
+                        }
+                        StopRunError::Name(_) | StopRunError::Refused(_) => {
+                            RpcError::new(code::INVALID_PARAMS, error.to_string())
+                        }
+                    })?;
+            (report, false)
+        }
+    };
+
+    let state = if stopped {
+        collide_core::state::RunState::Stopped {}
+    } else {
+        shared.phases.run_state(&params.run).ok_or_else(|| {
+            RpcError::new(
+                code::NOT_FOUND,
+                format!("the daemon has no run {:?}", params.run),
+            )
+        })?
+    };
     let result = RunStopResult {
         state,
         signalled: u32::try_from(report.signalled.len()).unwrap_or(u32::MAX),

@@ -101,6 +101,7 @@ use crate::run_hosts;
 use crate::run_token;
 use crate::sandbox_plan::{self, PlanInputs};
 use crate::shim::{ChildStdio, ShimSpec, files as shim_files};
+use crate::stop::StopReport;
 use crate::store::Store;
 use crate::toolchain_cache::{self, CacheError, CloneTree, PersonCaches};
 use crate::ui_tools::random_token;
@@ -633,6 +634,8 @@ pub struct FileRuns {
     /// cache, so a run that starts during the clone joins the entry and never starts a second clone. The thread takes
     /// the entry out when the cache is made.
     cache_waits: Mutex<HashMap<String, Vec<String>>>,
+    /// The runs that have a gate running now.
+    gates_running: Mutex<HashSet<String>>,
     /// The boards whose cache is being cleared ([`FileRuns::hold_cache`]).
     cache_clearing: Mutex<HashSet<String>>,
     /// Held while a prompt run claims its task, so two starts on one task cannot both find it ready.
@@ -835,6 +838,7 @@ impl FileRuns {
             presences: Mutex::new(presences),
             git_hosts: Mutex::new(git_hosts),
             cache_waits: Mutex::new(HashMap::new()),
+            gates_running: Mutex::new(HashSet::new()),
             cache_clearing: Mutex::new(HashSet::new()),
             claims: Mutex::new(()),
             merging: Mutex::new(()),
@@ -3103,15 +3107,18 @@ impl FileRuns {
         }
     }
 
-    /// Stops a run that is between two phases, paused for disk, or waits for its board's toolchain cache: there is
-    /// nothing to signal, so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
-    /// cache stops waiting; the clone goes on and is kept for the next run. `false` for any other run, which
+    /// Stops a run that is between two phases, paused for disk, or waits for its board's toolchain cache: no phase has
+    /// anything to signal (a running gate is stopped first, `stop_gate`), so the run is recorded `stopped` and its Queue items are dropped. A run that waited for the
+    /// cache stops waiting; the clone goes on and is kept for the next run. `None` for any other run, which
     /// [`Phases::stop_run`] stops. The worktree is left as it was (`provisioning` means none was made; `ready` can be
     /// removed).
-    pub fn stop_unstarted(&self, phases: &Phases, run: &str) -> bool {
-        let Some(live) = self.live_of(run) else {
-            return false;
-        };
+    pub fn stop_unstarted(
+        &self,
+        phases: &Phases,
+        run: &str,
+        grace: Option<Duration>,
+    ) -> Option<StopReport> {
+        let live = self.live_of(run)?;
         // A phase that is starting holds the run's lock for as long as its agent takes to answer. It can be signalled.
         if phases.run_phases(run).iter().any(|(_, state)| {
             matches!(
@@ -3119,14 +3126,14 @@ impl FileRuns {
                 PhaseState::Pending {} | PhaseState::Running {} | PhaseState::Paused { .. }
             )
         }) {
-            return false;
+            return None;
         }
         let mut live = locked(&live);
         let has_started =
             PhaseKey::new(run, &live.ctx.phase_id()).is_ok_and(|key| phases.state(&key).is_some());
         let held = holds::is_held(&live);
         if has_started && !held {
-            return false;
+            return None;
         }
         let unstarted = |cause| live.ctx.run_state == RunState::Paused { cause };
         let between_phases = next_phase::is_due(&live);
@@ -3136,7 +3143,7 @@ impl FileRuns {
             && !between_phases
             && !held
         {
-            return false;
+            return None;
         }
         live.ctx.phase_due = false;
         live.ctx.gate_next = None;
@@ -3146,10 +3153,12 @@ impl FileRuns {
             runs.retain(|waiting| waiting != run);
         }
         self.config.queue.clear_run(run, None);
+        // Before the leftovers are committed, so a gate cannot write to the worktree after that.
+        let report = self.stop_gate(phases, run, grace);
         let to = self.finish_quick(phases, &mut live, RunState::Stopped {});
         self.record_run_state(phases, &mut live, to);
         self.forget_context(&live);
-        true
+        Some(report)
     }
 
     /// Answers a Queue item, once: the item is taken out of the Queue before anything is done, so two answers never
@@ -3227,7 +3236,10 @@ impl FileRuns {
             },
             QueueAnswer::Stop {} => {
                 let run = item.run.clone().unwrap_or_default();
-                if self.stop_unstarted(phases, &run) {
+                if let Some(report) = self.stop_unstarted(phases, &run, None) {
+                    for problem in &report.problems {
+                        self.log(&format!("stop of run {run}: {problem}"));
+                    }
                     Ok(())
                 } else {
                     phases

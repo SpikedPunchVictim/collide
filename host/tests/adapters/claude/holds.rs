@@ -278,3 +278,52 @@ fn run_stop_ends_a_run_held_at_a_human_phase() {
     assert_eq!(stopped.state, RunState::Stopped {});
     assert_eq!(wait_end(&mut fx, &run), ["make"]);
 }
+
+#[test]
+fn run_stop_stops_a_running_gate_and_what_it_started() {
+    let root = TempRoot::new();
+    let pids = root.join("gate-pids");
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    let pids_text = serde_json::to_string(&pids).unwrap();
+    std::fs::write(
+        pack.join("env.js"),
+        format!(
+            "const child = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {{}}, 1000)'], \
+             {{ stdio: 'ignore' }});\nrequire('fs').writeFileSync({pids_text}, `${{process.pid}} ${{child.pid}}\\n`);\n\
+             setInterval(() => {{}}, 1000);\n"
+        ),
+    )
+    .unwrap();
+    own_pack(&fx, GATED);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/gated"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+    let written = || std::fs::read_to_string(&pids).unwrap_or_default();
+    wait_until("the gate to start", Duration::from_secs(30), || {
+        written().ends_with('\n')
+    });
+
+    let stopped: RunStopResult = call(&mut fx, "run.stop", &json!({ "run": run }));
+
+    assert_eq!(stopped.state, RunState::Stopped {});
+    assert!(stopped.signalled >= 2, "{}", stopped.signalled);
+    assert!(stopped.survivors.is_empty());
+    for pid in written().split_whitespace() {
+        wait_until(
+            "the gate's process to be gone",
+            Duration::from_secs(30),
+            || {
+                !std::process::Command::new("kill")
+                    .args(["-0", pid])
+                    .status()
+                    .unwrap()
+                    .success()
+            },
+        );
+    }
+    assert_eq!(wait_end(&mut fx, &run), ["make"]);
+}

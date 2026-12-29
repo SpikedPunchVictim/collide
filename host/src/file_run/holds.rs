@@ -13,6 +13,7 @@ use super::{FileRuns, Live, locked, new_uuid};
 use crate::hooks::HookExecutor;
 use crate::metrics_store::WaitKind;
 use crate::phases::Phases;
+use crate::stop::StopReport;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::engine::{PhaseEnded, advance};
 use collide_core::events::EventBody;
@@ -26,6 +27,11 @@ use collide_core::state::{PauseCause, RunState};
 use collide_core::workflow::{ASK_HUMAN, HumanPhase, Phase, Target, Then, Workflow};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long a stop waits for a gate to end, and how long between two sweeps for it.
+const GATE_STOP_WAIT: Duration = Duration::from_secs(10);
+const GATE_SWEEP_EVERY: Duration = Duration::from_millis(500);
 
 /// The `ask_human` cause of a report the agent did not finish.
 pub(super) const AGENT_REPORT: &str = "agent_report";
@@ -270,7 +276,7 @@ impl FileRuns {
         std::thread::spawn(move || {
             let base = (runs.config.base_env)(runs.config.capture_wait);
             loop {
-                let (executor, request, index) = {
+                let (executor, request, index, request_run) = {
                     let mut live = locked(&own);
                     if live.ctx.run_state != (RunState::Running {}) {
                         return;
@@ -286,7 +292,13 @@ impl FileRuns {
                     };
                     match runs.gate_request(&live, index) {
                         Ok(Some((executor, request))) => {
-                            (executor.with_base_env(base.vars.clone()), request, index)
+                            let run = live.ctx.run.clone();
+                            let mut env = base.vars.clone();
+                            // What a stop finds the gate and its descendants by.
+                            env.insert(crate::stop::RUN_MARKER.to_string(), run.clone());
+                            // Under the run's lock, so a stop sees every gate that is about to start.
+                            locked(&runs.gates_running).insert(run.clone());
+                            (executor.with_base_env(env), request, index, run)
                         }
                         Ok(None) => {
                             live.ctx.gate_next = None;
@@ -302,6 +314,8 @@ impl FileRuns {
                     }
                 };
                 let result = executor.run_with_report(&request);
+                // Before the lock: a stop holds it while it waits for this.
+                locked(&runs.gates_running).remove(&request_run);
                 let mut live = locked(&own);
                 if live.ctx.run_state != (RunState::Running {}) || live.ctx.gate_next != Some(index)
                 {
@@ -439,6 +453,45 @@ impl FileRuns {
         live.ctx.gate_next = Some(index + usize::from(proceed));
         self.go_on(phases, own.clone(), &mut live, Ok(NextStep::Gates));
         Ok(())
+    }
+
+    /// Stops the gate `run` is running, with its descendants, and waits for it to end. The caller holds the run's lock,
+    /// so no other gate starts. The sweep is repeated because a gate that was just asked for may not have spawned yet.
+    /// Nothing is signalled when no gate is running.
+    pub(super) fn stop_gate(
+        &self,
+        phases: &Phases,
+        run: &str,
+        grace: Option<Duration>,
+    ) -> StopReport {
+        let in_flight = || locked(&self.gates_running).contains(run);
+        let mut report = StopReport::default();
+        let until = Instant::now() + GATE_STOP_WAIT;
+        while in_flight() {
+            match phases.stop_run(run, grace) {
+                Ok(swept) => {
+                    report.signalled.extend(swept.signalled);
+                    report.killed.extend(swept.killed);
+                    report.survivors = swept.survivors;
+                    report.problems.extend(swept.problems);
+                }
+                Err(error) => {
+                    report.problems.push(error.to_string());
+                    break;
+                }
+            }
+            let next_sweep = Instant::now() + GATE_SWEEP_EVERY;
+            while in_flight() && Instant::now() < next_sweep {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if !report.survivors.is_empty() || Instant::now() >= until {
+                break;
+            }
+        }
+        if in_flight() {
+            report.problems.push("the gate did not end".to_string());
+        }
+        report
     }
 
     /// Runs the gates of each run whose gates had not answered when the last daemon stopped.
