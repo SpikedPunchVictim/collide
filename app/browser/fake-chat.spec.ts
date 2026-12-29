@@ -241,6 +241,7 @@ test('switching to empty turns invalidates recall so arrows move the cursor and 
     { id: 'a1', mine: 'line one\nline two', reply: 'ok' },
   ]
   await setTurns(page, convA)
+  await expect(page.getByText('first')).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('line one\nline two')
 
@@ -281,6 +282,7 @@ test('switching to different turns at the stale recall index lets arrows move th
 
   // Longer conversation with stale index below the end: ArrowUp must not jump to b1.
   await setTurns(page, convA)
+  await expect(page.getByText('a0', { exact: true })).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('a2\nsecond')
   await setTurns(page, [
@@ -302,6 +304,7 @@ test('switching to different turns at the stale recall index lets arrows move th
   // Same-length conversation where stale index is the last item: ArrowDown must not clear draft.
   await box(page).fill('')
   await setTurns(page, convA)
+  await expect(page.getByText('a0', { exact: true })).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('a2\nsecond')
   await setTurns(page, [
@@ -318,6 +321,7 @@ test('switching to different turns at the stale recall index lets arrows move th
   // Different turn id with identical text at the stale index also invalidates recall.
   await box(page).fill('')
   await setTurns(page, convA)
+  await expect(page.getByText('a0', { exact: true })).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('a2\nsecond')
   await setTurns(page, [
@@ -338,6 +342,7 @@ test('a reply arriving in the same conversation keeps active recall working', as
     { id: 'a1', mine: 'First', reply: 'ok' },
     { id: 'a2', mine: 'Second', reply: null },
   ])
+  await expect(page.getByText('Second', { exact: true })).toBeVisible()
   await box(page).press('ArrowUp')
   await expect(box(page)).toHaveValue('Second')
   await reply(page, 'Done')
