@@ -18,15 +18,15 @@
 
 use super::holds::{AGENT_REPORT, answer_tokens, gates_of};
 use super::quick_run::cannot_run;
-use super::{FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
+use super::{BudgetWait, FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
 use crate::adapters::acp::antigravity::{is_antigravity, resolve_model_id};
 use crate::phases::{PhaseKey, Phases};
-use crate::run_summary::spend_of;
+use crate::run_summary::run_spend;
 use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::domain::AskHumanCause;
 use collide_core::engine::{Advance, PhaseEnded, advance};
-use collide_core::events::EventBody;
+use collide_core::events::{BudgetScope, EventBody};
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
 use collide_core::prompt::{PromptBody, PromptValues, phase_instruction, resolve_launch};
@@ -226,10 +226,11 @@ impl FileRuns {
                 missing_required_sections(&report_path, &live.ctx.phase_required_sections);
             if !missing.is_empty() {
                 if !live.ctx.review_section_retried {
-                    let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
-                    if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
-                        return Err("its budget is spent".to_string());
-                    }
+                    let spent = self.run_cost(live)?;
+                    let over_budget = live
+                        .ctx
+                        .budget_usd
+                        .filter(|budget| spent >= *budget);
                     let ctx = &mut live.ctx;
                     ctx.review_section_retried = true;
                     ctx.report_dir_override = Some(report_dir.to_string_lossy().into_owned());
@@ -241,10 +242,23 @@ impl FileRuns {
                         report_path.display(),
                         missing.join(", ")
                     );
-                    ctx.phase_due = true;
                     ctx.cache_written_ms = None;
-                    ctx.replaced_spent_usd = spent;
+                    // Keep `replaced_spent_usd` unchanged: this resumes the same phase session, and `run_cost`
+                    // already counts every phase, instance, and resumed session once.
                     ctx.spent_usd = spent;
+                    if let Some(budget) = over_budget {
+                        ctx.phase_due = false;
+                        self.hold_budget_ask(
+                            phases,
+                            live,
+                            spent,
+                            Some(budget),
+                            BudgetScope::Run,
+                            BudgetWait::SectionRetry,
+                        );
+                        return Ok(NextStep::AskedHuman);
+                    }
+                    ctx.phase_due = true;
                     return Ok(NextStep::StartNext);
                 }
                 live.ctx.report_dir_override = None;
@@ -356,6 +370,21 @@ impl FileRuns {
 
         match next {
             Advance::Ended { .. } => Ok(NextStep::EndRun),
+            Advance::AskHuman {
+                cause: AskHumanCause::Budget,
+            } => {
+                let spent = self.run_cost(live).unwrap_or(live.ctx.spent_usd);
+                let budget = live.ctx.budget_usd;
+                self.hold_budget_ask(
+                    phases,
+                    live,
+                    spent,
+                    budget,
+                    BudgetScope::Run,
+                    BudgetWait::Resume,
+                );
+                Ok(NextStep::AskedHuman)
+            }
             Advance::AskHuman { cause } => {
                 let (ask_token, title, cause) = match cause {
                     AskHumanCause::Decision { token } => (
@@ -363,11 +392,7 @@ impl FileRuns {
                         ask_human_title(&token, live.ctx.review_budget_rounds),
                         format!("decision:{token}"),
                     ),
-                    AskHumanCause::Budget => (
-                        "ask_human".to_string(),
-                        "The run used its budget".to_string(),
-                        "budget".to_string(),
-                    ),
+                    AskHumanCause::Budget => unreachable!("handled above"),
                     AskHumanCause::AgentReport => (
                         "ask_human".to_string(),
                         "The agent stopped and reported".to_string(),
@@ -394,9 +419,19 @@ impl FileRuns {
                 {
                     return Err(reason);
                 }
-                let spent = live.ctx.replaced_spent_usd + self.phase_cost(live)?;
-                if live.ctx.budget_usd.is_some_and(|budget| spent >= budget) {
-                    return Err("its budget is spent".to_string());
+                let spent = self.run_cost(live)?;
+                if let Some(budget) = live.ctx.budget_usd
+                    && spent >= budget
+                {
+                    self.hold_budget_ask(
+                        phases,
+                        live,
+                        spent,
+                        Some(budget),
+                        BudgetScope::Run,
+                        BudgetWait::Phase { name, round },
+                    );
+                    return Ok(NextStep::AskedHuman);
                 }
                 self.stage_phase(
                     live,
@@ -417,7 +452,7 @@ impl FileRuns {
     /// Configures `live.ctx` to launch `name` (round `round`) with the pack's role, definition, prompt, and a fresh
     /// session UUID.
     #[allow(clippy::too_many_arguments)]
-    fn stage_phase(
+    pub(super) fn stage_phase(
         &self,
         live: &mut Live,
         quick: &super::quick_run::QuickRun,
@@ -573,6 +608,8 @@ impl FileRuns {
         ctx.ask_phase = None;
         ctx.human_phase = None;
         ctx.gate_next = None;
+        ctx.budget_wait = None;
+        ctx.session_budget_extra_usd = 0.0;
         ctx.session_id = session;
         ctx.fresh_session = true;
         ctx.attempt = 0;
@@ -700,7 +737,7 @@ impl FileRuns {
                 .copied()
                 .map(|r| r + 1)
                 .unwrap_or(1);
-            let spent = live.ctx.spent_usd;
+            let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
             self.stage_phase(
                 &mut live,
                 &quick,
@@ -785,7 +822,7 @@ impl FileRuns {
                     .copied()
                     .map(|r| r + 1)
                     .unwrap_or(1);
-                let spent = live.ctx.spent_usd;
+                let spent = self.run_cost(&live).unwrap_or(live.ctx.spent_usd);
                 self.stage_phase(
                     &mut live,
                     &quick,
@@ -812,17 +849,20 @@ impl FileRuns {
         Ok(())
     }
 
-    /// What the phase that ended cost. With no budget to keep, a cost nobody knows counts as nothing.
-    fn phase_cost(&self, live: &Live) -> Result<f64, String> {
+    /// Total USD cost across every phase, fan-out instance, and resumed session of the run, counted once per
+    /// recorded model call. Uses `live.ctx.spent_usd` as a floor so a resumed process's reported total is not lost if
+    /// it lacked a per-turn delta. With no budget to keep, a cost nobody knows counts as nothing.
+    pub(super) fn run_cost(&self, live: &Live) -> Result<f64, String> {
         let run = &live.ctx.run;
         let store = &self.config.store;
         let read = || -> Result<Option<f64>, crate::store::StoreError> {
             let spans = store.spans(run)?;
             let usage = store.usage_rows(run, None)?;
-            Ok(spend_of(&live.ctx.phase_id(), &spans, &usage))
+            Ok(run_spend(&spans, &usage))
         };
         match read() {
-            Ok(Some(cost)) => Ok(cost),
+            Ok(Some(cost)) => Ok(cost.max(live.ctx.spent_usd)),
+            Ok(None) if live.ctx.spent_usd > 0.0 => Ok(live.ctx.spent_usd),
             _ if live.ctx.budget_usd.is_none() => Ok(0.0),
             Ok(None) => Err("the cost of its last phase is not known, and it has a budget".into()),
             Err(error) => Err(format!("the cost of its last phase was not read: {error}")),

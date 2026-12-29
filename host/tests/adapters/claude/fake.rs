@@ -410,11 +410,14 @@ impl ClaudeBinary {
             ""
         };
         let words = if spec.pass_words { " \"$@\"" } else { "" };
+        let quote = |path: &std::path::Path| {
+            format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+        };
         let play = |recording: &std::path::Path, hooks: &str, words: &str| {
             format!(
                 "exec {PYTHON} {} {hooks}{}{words}",
-                fake_claude_script().display(),
-                recording.display()
+                quote(&fake_claude_script()),
+                quote(recording)
             )
         };
         let smoke = spec.smoke.map_or(String::new(), |smoke| {
@@ -431,7 +434,7 @@ impl ClaudeBinary {
         });
         let script = format!(
             "#!/bin/sh\necho \"$*\" >> {log}\nif [ \"$*\" = \"--version\" ]; then echo \"{version} (Claude Code)\"; exit 0; fi\n{smoke}{resumed}{phase}\n",
-            log = log.display(),
+            log = quote(&log),
             version = spec.version,
             phase = play(spec.recording, hooks, words),
         );

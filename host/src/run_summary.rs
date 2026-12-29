@@ -19,6 +19,19 @@ use collide_core::owner::{InstanceSummary, PhaseKindWire, PhaseSummary, RunSumma
 use collide_core::state::PhaseState;
 use std::collections::BTreeMap;
 
+/// The USD cost of `usage` rows, counted once per recorded model call (`Turn`, `Compaction`, `OtherCalls`).
+/// `RunningTotal` and `Step` rows are excluded by [`recorded_calls`] so resumed sessions are never double-counted.
+/// `None` with no USD figure.
+fn sum_usd_costs(spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
+    // The clock only times a call, and no time is read here.
+    recorded_calls(spans, usage, 0)
+        .into_iter()
+        .filter_map(|call| call.cost)
+        .filter(|cost| cost.currency == "USD")
+        .map(|cost| cost.amount)
+        .reduce(|a, b| a + b)
+}
+
 /// The USD cost of the phase's model calls, counted as `run.record` counts them. `None` with no figure.
 pub(crate) fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
     let own: Vec<UsageRow> = usage
@@ -26,13 +39,13 @@ pub(crate) fn spend_of(phase: &str, spans: &[Span], usage: &[UsageRow]) -> Optio
         .filter(|row| row.phase == phase)
         .cloned()
         .collect();
-    // The clock only times a call, and no time is read here.
-    recorded_calls(spans, &own, 0)
-        .into_iter()
-        .filter_map(|call| call.cost)
-        .filter(|cost| cost.currency == "USD")
-        .map(|cost| cost.amount)
-        .reduce(|a, b| a + b)
+    sum_usd_costs(spans, &own)
+}
+
+/// The total USD cost of the run across every phase, fan-out instance, and resumed session, counted once per recorded
+/// model call. `None` when no USD cost has been reported.
+pub(crate) fn run_spend(spans: &[Span], usage: &[UsageRow]) -> Option<f64> {
+    sum_usd_costs(spans, usage)
 }
 
 /// The last model that answered the phase's own session. `None` before its first response, and for a run recorded
@@ -308,5 +321,62 @@ mod tests {
     fn a_run_with_no_phases_has_none() {
         let (summary, rounds) = summarize(&row(), &[], &[], &[], &[], None);
         assert!(summary.phases.is_empty() && rounds.is_empty());
+    }
+
+    #[test]
+    fn run_spend_counts_every_phase_fanout_instance_and_resumed_session_once() {
+        let money = |amount: f64| {
+            Some(Money {
+                amount,
+                currency: "USD".to_string(),
+            })
+        };
+        let usage_row = |phase: &str, turn: Option<i64>, scope: UsageScope, cost: Option<f64>| {
+            UsageRow {
+                phase: phase.to_string(),
+                turn,
+                usage: Usage {
+                    scope,
+                    quality: UsageQuality::Exact,
+                    input: None,
+                    output: None,
+                    cache_read: None,
+                    cache_write: None,
+                    cache_write_1h: None,
+                    cache_write_5m: None,
+                    thought: None,
+                    context_used: None,
+                    context_size: None,
+                    cost: cost.and_then(money),
+                    model_time_ms: None,
+                    first_answer_ms: None,
+                    model: None,
+                },
+            }
+        };
+        // Phase 1 (`make`): turn 1 ($0.40) + cumulative RunningTotal ($0.40) + resumed turn 2 ($0.20)
+        // + cumulative RunningTotal ($0.60) + partial Step ($9.99 ignored).
+        // Fan-out phase (`review`): instance A ($0.35) + instance B ($0.30) + compaction ($0.05).
+        // Cumulative = 0.40 + 0.20 + 0.35 + 0.30 + 0.05 = 1.30 (crosses a $1.00 total inside fan-out).
+        let usage = [
+            usage_row("make", Some(1), UsageScope::Turn, Some(0.40)),
+            usage_row("make", Some(1), UsageScope::RunningTotal, Some(0.40)),
+            usage_row("make", Some(2), UsageScope::Turn, Some(0.20)),
+            usage_row("make", Some(2), UsageScope::RunningTotal, Some(0.60)),
+            usage_row("make", Some(3), UsageScope::Step, Some(9.99)),
+            usage_row("review/a", Some(4), UsageScope::Turn, Some(0.35)),
+            usage_row("review/a", Some(4), UsageScope::RunningTotal, Some(0.35)),
+            usage_row("review/b", Some(5), UsageScope::Turn, Some(0.30)),
+            usage_row("review/b", Some(5), UsageScope::RunningTotal, Some(0.30)),
+            usage_row("review/b", Some(6), UsageScope::Compaction, Some(0.05)),
+        ];
+        // Under $1.00 before fan-out instance B finishes; over $1.00 once all fan-out rows are counted.
+        let before_b = run_spend(&[], &usage[..7]).unwrap();
+        assert!((before_b - 0.95).abs() < 1e-9, "{before_b}");
+        let total = run_spend(&[], &usage).unwrap();
+        assert!((total - 1.30).abs() < 1e-9, "{total}");
+        // Individual instance spends stay isolated.
+        assert!((spend_of("review/a", &[], &usage).unwrap() - 0.35).abs() < 1e-9);
+        assert!((spend_of("review/b", &[], &usage).unwrap() - 0.35).abs() < 1e-9);
     }
 }

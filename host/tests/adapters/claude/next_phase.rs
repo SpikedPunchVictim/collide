@@ -6,8 +6,13 @@ use super::file_run::Fixture;
 use super::quick_run::{
     call, own_pack, quick, run_get, start, start_params, trust_the_line, wait_item, write_file,
 };
+use collide_core::agent::Money;
+use collide_core::events::{BudgetScope, EventBody};
 use collide_core::journal::read_journal_from;
-use collide_core::owner::{PhaseSummary, QueueKind, RunStartResult, RunStopResult};
+use collide_core::owner::{
+    AnswerKind, PhaseSummary, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem,
+    QueueKind, RunStartResult, RunStopResult,
+};
 use collide_core::state::{PauseCause, RunState};
 use collide_host::phases::PhaseKey;
 use collide_host::shim::files;
@@ -20,6 +25,12 @@ const TWO: &str = "  two:
     phases:
       make: { role: collide/builder, prompt: make }
       verify: { role: collide/builder, prompt: verify }
+";
+const THREE: &str = "  three:
+    phases:
+      make: { role: collide/builder, prompt: make }
+      verify: { role: collide/builder, prompt: verify }
+      close: { role: collide/builder, prompt: close }
 ";
 const AROUND: &str = "  around:
     phases:
@@ -112,13 +123,186 @@ fn the_second_phase_starts_from_what_the_first_one_committed() {
 }
 
 #[test]
-fn a_run_whose_budget_is_spent_goes_to_its_review_without_the_next_phase() {
+fn a_run_whose_budget_is_spent_asks_a_person_and_stopping_ends_it() {
     let root = TempRoot::new();
     let (mut fx, run) = run_of(&root, "two", TWO, Some(0.000_001), Vec::new());
 
-    wait_item(&mut fx, &run, QueueKind::Review);
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::BudgetExceeded { run: r, scope: BudgetScope::Run } if r == run
+    )));
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::AskHumanAsked { run: r, cause, queue_item }
+            if r == run && cause == "budget" && queue_item == item.id
+    )));
 
+    let result: QueueAnswerResult = call(
+        &mut fx,
+        "queue.answer",
+        &QueueAnswerParams {
+            item: item.id,
+            answer: QueueAnswer::Stop {},
+        },
+    );
+    assert_eq!(result, QueueAnswerResult::Done {});
+    wait_until("the run stops", Duration::from_secs(30), || {
+        run_get(&mut fx, &run).summary.state == RunState::Stopped {}
+    });
+    wait_item(&mut fx, &run, QueueKind::Review);
     assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+}
+
+fn answer(fx: &mut Fixture, item: &QueueItem, answer: QueueAnswer) -> QueueAnswerResult {
+    call(
+        fx,
+        "queue.answer",
+        &QueueAnswerParams {
+            item: item.id.clone(),
+            answer,
+        },
+    )
+}
+
+fn raise_usd(amount: f64) -> QueueAnswer {
+    QueueAnswer::RaiseCap {
+        amount: Money {
+            amount,
+            currency: "USD".to_string(),
+        },
+    }
+}
+
+#[test]
+fn crossing_the_total_in_the_second_phase_asks_with_cause_budget_and_raising_goes_on() {
+    let root = TempRoot::new();
+    // Each fake phase reports $0.0041; total $0.006 lets `make` finish ($0.0041 < $0.006),
+    // then `verify` crosses the total ($0.0082 >= $0.006) before `close`.
+    let (mut fx, run) = run_of(&root, "three", THREE, Some(0.006), Vec::new());
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "verify"]);
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::BudgetExceeded { run: r, scope: BudgetScope::Run } if r == run
+    )));
+
+    // Survives a daemon restart while held.
+    fx.stop_daemon();
+    fx.start_daemon();
+    assert_eq!(
+        run_get(&mut fx, &run).summary.state,
+        RunState::Paused {
+            cause: PauseCause::AskHuman
+        }
+    );
+    assert_eq!(wait_item(&mut fx, &run, QueueKind::AskHuman), item);
+
+    // A raise that still does not clear the amount already spent is refused.
+    let refused = answer(&mut fx, &item, raise_usd(0.001));
+    assert!(
+        matches!(refused, QueueAnswerResult::Refused { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        answer(&mut fx, &item, raise_usd(0.05)),
+        QueueAnswerResult::Done {}
+    );
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "verify", "close"]);
+    let stored = context(&fx, &run);
+    assert!(
+        (stored["budget_usd"].as_f64().unwrap() - 0.056).abs() < 1e-9,
+        "{stored}"
+    );
+    assert!(
+        (stored["replaced_spent_usd"].as_f64().unwrap() - 0.0082).abs() < 1e-9,
+        "{stored}"
+    );
+}
+
+#[test]
+fn a_packs_own_launch_budget_is_in_the_prompt_and_not_counted_by_collide() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("made.txt", "ok\n")]);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("make.md"),
+        "Review budget: {{ launch.review_budget }}.\n",
+    )
+    .unwrap();
+    own_pack(
+        &fx,
+        "  own_budget:
+    phases:
+      make: { role: collide/builder, prompt: make }
+      verify: { role: collide/builder, prompt: make }
+launch:
+  review_budget: { type: integer, minimum: 1, default: 2 }
+prompts:
+  make: make.md
+",
+    );
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/own_budget"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make", "verify"]);
+    let stored = context(&fx, &run);
+    assert!(
+        stored["task_text"]
+            .as_str()
+            .unwrap()
+            .contains("Review budget: 2."),
+        "{}",
+        stored["task_text"]
+    );
+    assert_eq!(stored["budget_usd"], Value::Null);
+}
+
+#[test]
+fn a_workflow_phase_that_hits_max_budget_usd_holds_at_ask_human_and_can_be_stopped() {
+    use super::fake::recording;
+    use super::file_run::Setup;
+    use super::quick_run::quick_in;
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording("error-result"), Setup::default()));
+    own_pack(&fx, TWO);
+    trust_the_line(&mut fx, &board);
+    let mut params = start_params(&board, &[&key], Some("mine/two"));
+    params.budget_usd = Some(0.003);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.detail.as_deref(), Some("budget"));
+    assert_eq!(item.answers, [AnswerKind::RaiseCap, AnswerKind::Stop]);
+    assert!(fx.events().into_iter().any(|body| matches!(
+        body,
+        EventBody::BudgetExceeded { run: r, scope: BudgetScope::Run } if r == run
+    )));
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Stop {}),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("the run stops", Duration::from_secs(30), || {
+        run_get(&mut fx, &run).summary.state == RunState::Stopped {}
+    });
+    wait_item(&mut fx, &run, QueueKind::Review);
+    assert_eq!(names(&phases(&mut fx, &run)), ["make"]);
+    drop(root);
 }
 
 #[test]

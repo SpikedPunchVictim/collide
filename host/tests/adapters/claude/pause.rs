@@ -190,12 +190,15 @@ impl Rig {
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();
         let argv_log = root.join("argv.log");
+        let quote = |path: &Path| {
+            format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+        };
         let wrapper = format!(
             "#!/bin/sh\nif [ \"$*\" = \"--version\" ]; then echo \"2.1.325 (Claude Code)\"; exit 0; fi\necho \"$*\" >> {log}\ncase \" $* \" in\n  *\" --resume \"*) rec={second} ;;\n  *) rec={first} ;;\nesac\nexec {PYTHON} {script} --emulate-hooks \"$rec\" \"$@\"\n",
-            log = argv_log.display(),
-            first = first.display(),
-            second = second.display(),
-            script = fake_claude_script().display(),
+            log = quote(&argv_log),
+            first = quote(first),
+            second = quote(second),
+            script = quote(&fake_claude_script()),
         );
         let wrapper_path = bin.join("claude");
         fs::write(&wrapper_path, wrapper).unwrap();
