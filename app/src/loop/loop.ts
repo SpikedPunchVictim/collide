@@ -370,8 +370,13 @@ class LoopController implements Loop {
     // are answering it. Otherwise the run followed stays, which keeps the person's choice.
     const waits = followed !== null && items.some((i) => i.run === followed.run && FOLLOWED_KINDS.has(i.kind))
     const held = followed !== null && followed.run === this.chosen && (waits || this.holding)
-    const takesCard = followed === null || (newest !== this.newestSeen && !held)
-    const runId = takesCard ? (newest ?? followed?.run ?? null) : followed.run
+    const pendingPick = this.holding && this.chosen !== null && followed?.run !== this.chosen
+    const takesCard = !pendingPick && (followed === null || (newest !== this.newestSeen && !held))
+    const runId = pendingPick
+      ? this.chosen!
+      : takesCard
+        ? (newest ?? followed?.run ?? null)
+        : (followed?.run ?? null)
     const target = runId === null ? null : await this.targetOf(runId, boards ?? this.state.boards, followed)
     const record = target === null ? null : await this.recordOf(target.run.id)
     const { diff, problem: diffProblem } =
@@ -854,7 +859,8 @@ class LoopController implements Loop {
     const run = this.state.items.find((i) => i.id === item)?.run
     if (run == null || this.state.opening !== null) return
     this.dispatch({ type: 'opening', item })
-    if (await this.follow(run, item)) this.dispatch({ type: 'opened' })
+    await this.follow(run, item)
+    if (this.state.opening === item) this.dispatch({ type: 'opened' })
   }
 
   /** Keeps the run the person chose on the page until `hold` is false: a run that starts does not take its place. */
@@ -879,12 +885,15 @@ class LoopController implements Loop {
   /** Follows a run and reads its cards: false when it could not, and then the words say why, at `item` if given. */
   private async follow(run: string, item?: string): Promise<boolean> {
     const boards = this.state.boards
+    const prevChosen = this.chosen
+    this.chosen = run
     try {
       const { summary } = await this.owner.rpc('run.get', { run })
       const found = await this.findTask(boards, summary.tasks[0]?.key ?? null, run)
-      this.chosen = run
-      this.dispatch({ type: 'run_started', followed: { ...found, run } })
+      if (this.chosen !== run) return false
+      this.dispatch({ type: 'run_started', followed: { ...found, run }, run: summary })
     } catch (failure) {
+      if (this.chosen === run) this.chosen = prevChosen
       this.dispatch({ type: 'refused', message: toOwnerError(failure).message, item })
       return false
     }

@@ -2136,3 +2136,25 @@ describe('the follow-ups of a run on the review card (ts-0240-fu)', () => {
     })
   })
 })
+
+describe('switching runs keeps the queue and open row steady', () => {
+  test('selectRun never clears items or flashes run to null', async () => {
+    const world = oneBoard()
+    world.seed('b-1', 'scratch:1', 'First', run('r-1', 'scratch:1', { started_ms: 1_000 }))
+    world.seed('b-1', 'scratch:2', 'Second', run('r-2', 'scratch:2', { started_ms: 2_000 }))
+    world.items = [permissionItem('q-1', 'r-1', 'scratch:1'), reviewItem('q-2', 'r-2', 'scratch:2')]
+    const loop = await pageOf(world)
+    loop.holdChosen(true)
+    const snapshots: { items: number; run: string | null }[] = []
+    const stop = loop.subscribe(() => {
+      const s = loop.getState()
+      snapshots.push({ items: s.items.length, run: s.run?.id ?? null })
+    })
+    await loop.selectRun('r-2')
+    stop()
+    expect(snapshots.length).toBeGreaterThan(0)
+    expect(snapshots.every((s) => s.items === 2)).toBe(true)
+    expect(snapshots.every((s) => s.run !== null)).toBe(true)
+    expect(loop.getState().run?.id).toBe('r-2')
+  })
+})

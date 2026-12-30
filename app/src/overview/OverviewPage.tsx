@@ -154,13 +154,13 @@ export function OverviewPage(props: OverviewPageProps) {
     else pickRun(run.id)
   })
 
-  // A row that opens or closes moves the ones under it, so the open one is brought into view.
+  // A row that opens or closes moves the ones under it, so the open one is brought into view if it is off-screen.
   const rows = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const row = rows.current?.querySelector('[data-row="open"]')
     if (row == null) return
-    const { top } = row.getBoundingClientRect()
-    if (top < 0 || top > window.innerHeight * 0.6) row.scrollIntoView({ block: 'start' })
+    const { top, bottom } = row.getBoundingClientRect()
+    if (bottom < 0 || top > window.innerHeight * 0.6) row.scrollIntoView({ block: 'start' })
   }, [openId, full])
 
   useEffect(() => {

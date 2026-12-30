@@ -171,7 +171,7 @@ export type LoopAction =
   | { type: 'sending'; item?: string }
   | { type: 'opening'; item: string }
   | { type: 'opened' }
-  | { type: 'run_started'; followed: Followed }
+  | { type: 'run_started'; followed: Followed; run?: RunSummary }
   | { type: 'refused'; message: string; item?: string }
   | { type: 'host_refused'; item: string | null; message: string }
   | { type: 'answered'; notice: string | null; sentBack: boolean }
@@ -231,7 +231,7 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
         askingAccept: false,
       }
     case 'run_started':
-      return { ...afterRunChange(state), followed: action.followed, sending: false }
+      return { ...afterRunChange(state), followed: action.followed, run: action.run ?? null, sending: false }
     case 'refused':
       return {
         ...state,
@@ -285,7 +285,6 @@ function afterRunChange(state: LoopState): LoopState {
     ...state,
     run: null,
     record: null,
-    items: [],
     diff: null,
     diffProblem: null,
     followUps: [],
