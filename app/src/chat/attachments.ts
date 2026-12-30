@@ -10,7 +10,7 @@ export interface ChatAttachment {
   readonly kind: ChatAttachmentKind
   readonly mimeType: string
   readonly size: number
-  /** Object URL for picture thumbnails. */
+  /** Data URL for picture thumbnails (CSP-safe `data:`). */
   readonly previewUrl?: string
   /** Underlying browser File when dropped or pasted, used to encode bytes on send. */
   readonly file?: File
@@ -29,11 +29,23 @@ export interface RawAttachmentEntry {
   readonly isDirectory?: boolean
 }
 
-/** Maximum size of one attached picture (5 MiB, matching host/src/attachments.rs). */
+/** Maximum size of one attached picture (5 MiB, matching host/src/attachments.rs and Claude's image limit). */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-/** Maximum size of one attached file (10 MiB, matching host/src/attachments.rs). */
-export const MAX_FILE_BYTES = 10 * 1024 * 1024
+/** Maximum size of one attached file (5 MiB, matching host/src/attachments.rs and fitting within MAX_RPC_BYTES). */
+export const MAX_FILE_BYTES = 5 * 1024 * 1024
+
+/** Maximum combined raw byte size of all attachments in one message (5 MiB, leaving headroom for base64 + JSON-RPC). */
+export const MAX_BATCH_BYTES = 5 * 1024 * 1024
+
+/** Longest JSON-RPC line the daemon accepts (8 MiB, matching core/src/owner.rs::MAX_MESSAGE_BYTES). */
+export const MAX_RPC_BYTES = 8 * 1024 * 1024
+
+/** Encoded byte length of `rawBytes` after standard base64 encoding. */
+export function base64EncodedBytes(rawBytes: number): number {
+  if (rawBytes <= 0) return 0
+  return Math.ceil(rawBytes / 3) * 4
+}
 
 const MAX_NAME_BYTES = 200
 
@@ -154,6 +166,7 @@ export function checkAttachment(input: {
   readonly type?: string
   readonly size: number
   readonly isDirectory?: boolean
+  readonly batchBytes?: number
 }): AttachmentCheck {
   const displayName = input.name.split(/[\\/]/).pop()?.trim() || input.name || 'file'
   if (input.isDirectory) {
@@ -219,6 +232,13 @@ export function checkAttachment(input: {
       reason: `"${safeName}" is ${formatBytes(input.size)}, which is over the ${formatBytes(limit)} limit for ${what}.`,
     }
   }
+  if (input.batchBytes !== undefined && input.batchBytes + input.size > MAX_BATCH_BYTES) {
+    return {
+      ok: false,
+      name: safeName,
+      reason: `Adding "${safeName}" brings the attached files to ${formatBytes(input.batchBytes + input.size)}, which is over the ${formatBytes(MAX_BATCH_BYTES)} limit for one message.`,
+    }
+  }
 
   return { ok: true, name: safeName, kind, mimeType: normalizedMime }
 }
@@ -260,12 +280,7 @@ export function attachmentsSummary(attachments: readonly ChatAttachment[]): stri
   return attachments.map((attachment) => attachment.name).join(', ')
 }
 
-/** Encodes a browser attachment's bytes as standard base64 for `run.intervene`. */
-export async function readAttachmentBase64(attachment: ChatAttachment): Promise<string> {
-  if (attachment.file === undefined) {
-    throw new Error(`No file data available for "${attachment.name}"`)
-  }
-  const bytes = new Uint8Array(await attachment.file.arrayBuffer())
+function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunk = 0x8000
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -274,9 +289,95 @@ export async function readAttachmentBase64(attachment: ChatAttachment): Promise<
   return btoa(binary)
 }
 
-/** Revokes an object URL if present. */
+/** Encodes a browser attachment's bytes as standard base64 for `run.intervene`. */
+export async function readAttachmentBase64(attachment: ChatAttachment): Promise<string> {
+  if (attachment.file === undefined) {
+    throw new Error(`No file data available for "${attachment.name}"`)
+  }
+  const bytes = new Uint8Array(await attachment.file.arrayBuffer())
+  return bytesToBase64(bytes)
+}
+
+/** Reads an image file as a CSP-safe `data:` URL for thumbnails (`img-src 'self' data:`). */
+export async function readImageDataUrl(file: File, mimeType: string): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  return `data:${mimeType};base64,${bytesToBase64(bytes)}`
+}
+
+/** Estimates the UTF-8 byte length of a `run.intervene` JSON-RPC request line (with id framing headroom). */
+export function estimateInterveneBytes(params: {
+  readonly run: string
+  readonly phase: string
+  readonly note: string
+  readonly attachments?: readonly {
+    readonly name: string
+    readonly mime_type: string
+    readonly data_base64: string
+  }[]
+}): number {
+  const envelope = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 999999999999,
+    method: 'run.intervene',
+    params,
+  })
+  return new TextEncoder().encode(envelope).length + 64
+}
+
+export interface ParsedAttachedItem {
+  readonly name: string
+  readonly kind: ChatAttachmentKind
+  readonly path: string
+}
+
+export interface ParsedAttachedNote {
+  readonly attachments: readonly ParsedAttachedItem[]
+  readonly body: string
+}
+
+const ATTACHED_HEADER = 'Attached files:\n'
+const ATTACHED_LINE = /^- (.+?) \((image|file)\): (.+)$/
+
+/** Parses a transcript note formatted by `host/src/attachments.rs::format_note_with_attachments`. */
+export function parseAttachedNote(text: string): ParsedAttachedNote | null {
+  if (!text.startsWith(ATTACHED_HEADER)) return null
+  const rest = text.slice(ATTACHED_HEADER.length)
+  const splitAt = rest.indexOf('\n\n')
+  const listText = splitAt >= 0 ? rest.slice(0, splitAt) : rest
+  const body = splitAt >= 0 ? rest.slice(splitAt + 2) : ''
+  const lines = listText.split('\n')
+  if (lines.length === 0) return null
+  const attachments: ParsedAttachedItem[] = []
+  for (const line of lines) {
+    const match = ATTACHED_LINE.exec(line)
+    if (match === null) return null
+    attachments.push({ name: match[1]!, kind: match[2] as ChatAttachmentKind, path: match[3]! })
+  }
+  return { attachments, body }
+}
+
+/** True when `mine` matches the daemon-formatted version of `body` and `attachments`. */
+export function matchesSentAttachmentNote(
+  mine: string,
+  body: string,
+  attachments: readonly ChatAttachment[],
+): boolean {
+  if (attachments.length === 0) return false
+  const parsed = parseAttachedNote(mine)
+  if (parsed === null || parsed.body !== body.trim()) return false
+  if (parsed.attachments.length !== attachments.length) return false
+  return parsed.attachments.every(
+    (item, index) => item.name === attachments[index]!.name && item.kind === attachments[index]!.kind,
+  )
+}
+
+/** Revokes a `blob:` object URL if present. `data:` URLs are ignored safely. */
 export function revokePreview(attachment: Pick<ChatAttachment, 'previewUrl'>): void {
-  if (attachment.previewUrl !== undefined && typeof URL.revokeObjectURL === 'function') {
+  if (
+    attachment.previewUrl !== undefined &&
+    attachment.previewUrl.startsWith('blob:') &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
     URL.revokeObjectURL(attachment.previewUrl)
   }
 }

@@ -1,9 +1,10 @@
 //! Chat file and picture attachments (`ts-0548-at`): validation, copy-not-move staging into the run's private
-//! `attachments/` folder, and the exact allowlist that [`crate::read_guard::ReadGuard`] enforces.
+//! `attachments/` folder (outside `run_dir` so `allowRead` on `run_dir` never exposes it), and the exact allowlist
+//! that [`crate::read_guard::ReadGuard`] and the sandbox enforce.
 //!
-//! Files outside the project are **copied** into `<run_dir>/attachments/<message_id>/<safe_name>`, never moved, so
-//! the original stays where the person left it and nothing beside it is copied or granted. Files already inside the
-//! project (and outside `.git`) are referenced in place without copying.
+//! Files outside the project are **copied** into `<data_dir>/attachments/<run_id>/<message_id>/<safe_name>`, never
+//! moved, so the original stays where the person left it and nothing beside it is copied or granted. Files already
+//! inside the project (and outside `.git`) are referenced in place without copying.
 
 use crate::atomic_write::write_atomically;
 use crate::os::fs::{DirBuilderExt, canonicalize};
@@ -16,17 +17,22 @@ use std::fs::{self, DirBuilder, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Folder under `<run_dir>` holding staged chat attachments.
+/// Folder under `<data_dir>` holding staged chat attachments per run (outside `run_dir`).
 pub const ATTACHMENTS_DIR: &str = "attachments";
 
-/// JSON file inside `<run_dir>/attachments/` listing the exact canonical paths the agent may read.
+/// JSON file inside the run's attachments folder listing the exact canonical paths the agent may read.
 pub const MANIFEST_FILE: &str = "allowed.json";
 
-/// Maximum size of one attached picture (5 MiB, matching Claude's image limit).
+/// Maximum size of one attached picture (5 MiB, matching Claude's image limit and fitting inside the daemon's
+/// 8 MiB `MAX_MESSAGE_BYTES` RPC line after base64 encoding).
 pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Maximum size of one attached file (10 MiB).
-pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+/// Maximum size of one attached file (5 MiB, so inline base64 fits inside the daemon's 8 MiB RPC line limit).
+pub const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Maximum combined raw byte size of all attachments in one chat message (5 MiB, leaving headroom for base64
+/// expansion and JSON-RPC framing within `MAX_MESSAGE_BYTES`).
+pub const MAX_BATCH_BYTES: u64 = 5 * 1024 * 1024;
 
 /// How many leading bytes of a text file are inspected for NUL bytes.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
@@ -67,9 +73,24 @@ struct AllowedManifest {
     allowed: Vec<String>,
 }
 
-/// The run's staged attachments folder (`<run_dir>/attachments`).
+/// The run's staged attachments folder (`<data_dir>/attachments/<run_id>` when `run_dir` is under `runs/`, or a
+/// sibling `<name>.attachments` folder otherwise), always outside `run_dir` so sandbox read-allows on `run_dir` do
+/// not expose `allowed.json`, directory listings, or non-allowlisted files.
 pub fn attachments_dir(run_dir: &Path) -> PathBuf {
-    run_dir.join(ATTACHMENTS_DIR)
+    if let (Some(run_id), Some(runs_dir)) = (run_dir.file_name(), run_dir.parent())
+        && runs_dir.file_name() == Some(std::ffi::OsStr::new("runs"))
+        && let Some(data_dir) = runs_dir.parent()
+    {
+        return data_dir.join(ATTACHMENTS_DIR).join(run_id);
+    }
+    match (run_dir.file_name(), run_dir.parent()) {
+        (Some(name), Some(parent)) => {
+            let mut sibling = name.to_os_string();
+            sibling.push(".attachments");
+            parent.join(sibling)
+        }
+        _ => run_dir.join(ATTACHMENTS_DIR),
+    }
 }
 
 /// Formats bytes concisely for human-facing refusal messages.
@@ -318,12 +339,18 @@ fn write_manifest(run_dir: &Path, manifest: &AllowedManifest) -> Result<(), Stri
         .map_err(|error| format!("writing attachment allowlist: {error}"))
 }
 
-/// Returns the exact canonical paths in `<run_dir>/attachments/` that the agent is allowed to read.
+/// Returns the exact canonical paths inside the run's attachments folder that the agent is allowed to read.
+/// Entries outside the attachments folder are ignored even if the manifest is modified.
 pub fn read_allowed(run_dir: &Path) -> Vec<PathBuf> {
+    let dir = attachments_dir(run_dir);
+    let Ok(real_dir) = crate::sandbox_plan::real_path(&dir) else {
+        return Vec::new();
+    };
     read_manifest(run_dir)
         .allowed
         .into_iter()
         .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.starts_with(&real_dir))
         .collect()
 }
 
@@ -495,6 +522,7 @@ pub fn stage_inputs(
 
     // Validate and read every attachment before touching the destination directory or manifest.
     let mut prepared = Vec::with_capacity(inputs.len());
+    let mut total_bytes: u64 = 0;
     for input in inputs {
         let item = match (&input.path, &input.data_base64) {
             (Some(path), None) => prepare_path(
@@ -519,6 +547,18 @@ pub fn stage_inputs(
                 ));
             }
         };
+        let item_bytes = match &item {
+            Prepared::InProject { bytes, .. } => *bytes,
+            Prepared::ToCopy { bytes, .. } => bytes.len() as u64,
+        };
+        total_bytes = total_bytes.saturating_add(item_bytes);
+        if total_bytes > MAX_BATCH_BYTES {
+            return Err(format!(
+                "the attached files total {}, which is over the {} limit for one message",
+                format_bytes(total_bytes),
+                format_bytes(MAX_BATCH_BYTES)
+            ));
+        }
         prepared.push(item);
     }
 

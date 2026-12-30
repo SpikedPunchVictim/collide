@@ -60,6 +60,10 @@ pub struct SeatbeltConfig {
     pub read_denies: Vec<ReadDenyPath>,
     /// Resolved read-allow exceptions carved back out of `read_denies` (e.g. worktree, run_dir, toolchain cache).
     pub read_allows: Vec<PathBuf>,
+    /// Staged chat attachments directory re-denied after `read_allows` (`ts-0548-at`).
+    pub attachment_dir_deny: Option<PathBuf>,
+    /// Exact staged files inside `attachment_dir_deny` re-allowed as literals after the deny.
+    pub attachment_allows: Vec<PathBuf>,
     /// Network rules (proxy port, daemon socket, optional loopback test-server bind).
     pub network: SeatbeltNetwork,
     /// Additional mach lookup service names beyond the minimal baseline (e.g. for Chromium/Playwright gates).
@@ -170,6 +174,22 @@ pub fn render_profile(config: &SeatbeltConfig) -> Result<String, SeatbeltError> 
             out.push_str(&format!("  (subpath \"{}\")\n", escape_sbpl(text)));
         }
         out.push_str(")\n");
+    }
+    // Re-deny staged chat attachments after read_allows, then allow only exact sent files.
+    if let Some(dir) = &config.attachment_dir_deny {
+        let text = check_path("attachments-dir", dir)?;
+        out.push_str(&format!(
+            "(deny file-read* (subpath \"{}\"))\n",
+            escape_sbpl(text)
+        ));
+        if !config.attachment_allows.is_empty() {
+            out.push_str("(allow file-read*\n");
+            for path in &config.attachment_allows {
+                let text = check_path("attachment-allow", path)?;
+                out.push_str(&format!("  (literal \"{}\")\n", escape_sbpl(text)));
+            }
+            out.push_str(")\n");
+        }
     }
     // Always re-deny the owner's CLI token file last so it cannot be reopened by a parent allow.
     let token_file = check_path("token-file", &config.plan.token_file)?;
@@ -382,6 +402,8 @@ mod tests {
                 plan.run_temp.clone(),
                 PathBuf::from("/private/tmp/data/toolchains/board-1"),
             ],
+            attachment_dir_deny: None,
+            attachment_allows: vec![],
             network: SeatbeltNetwork {
                 proxy_port: Some(43210),
                 allow_loopback_bind: false,
@@ -415,6 +437,8 @@ mod tests {
             plan,
             read_denies: vec![],
             read_allows: vec![],
+            attachment_dir_deny: None,
+            attachment_allows: vec![],
             network: SeatbeltNetwork {
                 proxy_port: Some(0),
                 allow_loopback_bind: false,
@@ -437,6 +461,8 @@ mod tests {
             plan,
             read_denies: vec![],
             read_allows: vec![],
+            attachment_dir_deny: None,
+            attachment_allows: vec![],
             network: SeatbeltNetwork::default(),
             extra_mach_services: vec![],
         };
@@ -451,6 +477,8 @@ mod tests {
             plan,
             read_denies: vec![],
             read_allows: vec![],
+            attachment_dir_deny: None,
+            attachment_allows: vec![],
             network: SeatbeltNetwork::default(),
             extra_mach_services: vec![],
         };

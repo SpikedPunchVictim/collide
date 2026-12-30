@@ -81,9 +81,13 @@ impl ReadGuard {
                     return true;
                 }
                 self.candidates(path).iter().any(|real| {
-                    self.denies(real)
-                        || self.denies_attachment(real, read_only, search)
-                        || (search && self.holds_a_row(real))
+                    if self.denies_attachment(real, read_only, search) {
+                        return true;
+                    }
+                    if self.allows_attachment(real, read_only, search) {
+                        return false;
+                    }
+                    self.denies(real) || (search && self.holds_a_row(real))
                 })
             })
     }
@@ -111,6 +115,19 @@ impl ReadGuard {
             || candidates
                 .iter()
                 .any(|real| !attachments.allowed.iter().any(|allowed| allowed == real))
+    }
+
+    /// True when `real` is an exact allowlisted attachment file for a plain `Read` (never a search or write),
+    /// overriding a parent folder deny such as `data_dir` or `attachments_dir`.
+    fn allows_attachment(&self, real: &Path, read_only: bool, search: bool) -> bool {
+        if !read_only || search {
+            return false;
+        }
+        let Some(attachments) = &self.attachments else {
+            return false;
+        };
+        real.starts_with(&attachments.dir)
+            && attachments.allowed.iter().any(|allowed| allowed == real)
     }
 
     /// Inside the attachments folder, only `Read` of an exact allowed file passes.

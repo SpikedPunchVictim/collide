@@ -6,7 +6,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { type ChatAttachment, readAttachmentBase64 } from '../chat/attachments.ts'
+import {
+  type ChatAttachment,
+  estimateInterveneBytes,
+  formatBytes,
+  MAX_RPC_BYTES,
+  readAttachmentBase64,
+} from '../chat/attachments.ts'
 import { Chat } from '../chat/Chat.tsx'
 import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
@@ -116,12 +122,20 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: Com
           data_base64: await readAttachmentBase64(attachment),
         })),
       )
-      await owner.rpc('run.intervene', {
+      const params = {
         run: activeRun.id,
         phase: activePhase,
         note: text,
         ...(encoded.length > 0 ? { attachments: encoded } : {}),
-      })
+      }
+      const wireBytes = estimateInterveneBytes(params)
+      if (wireBytes > MAX_RPC_BYTES) {
+        setSendError(
+          `This message (${formatBytes(wireBytes)} encoded) is over the ${formatBytes(MAX_RPC_BYTES)} limit. Remove an attachment or shorten the text before sending.`,
+        )
+        return false
+      }
+      await owner.rpc('run.intervene', params)
       setDraft('')
       return true
     } catch (failure: unknown) {

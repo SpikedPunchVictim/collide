@@ -21,6 +21,7 @@ import {
   filesFromDataTransfer,
   hasDraggedFiles,
   type RawAttachmentEntry,
+  readImageDataUrl,
   type RefusedAttachment,
   revokePreview,
 } from './attachments.ts'
@@ -87,6 +88,7 @@ export function MessageBox({
   const pastesRef = useRef<readonly FoldedPaste[]>([])
   const attachmentsRef = useRef<readonly ChatAttachment[]>([])
   const handedOffPreviewsRef = useRef<Set<string>>(new Set())
+  const mountedRef = useRef(true)
   const onPastesChangeRef = useRef(onPastesChange)
   onPastesChangeRef.current = onPastesChange
   const awaitingClearRef = useRef<{
@@ -130,38 +132,63 @@ export function MessageBox({
   const addFiles = useCallback(
     (entries: readonly RawAttachmentEntry[]) => {
       if (entries.length === 0) return
+      if (onSendParts === undefined) {
+        const rejected: RefusedAttachment[] = entries.map((entry) => {
+          const name = entry.file.name.split(/[\\/]/).pop()?.trim() || entry.file.name || 'file'
+          return {
+            id: `r${nextRefusedId.current++}`,
+            name,
+            reason: `Cannot attach "${name}": this box only accepts text.`,
+          }
+        })
+        setRefused((prev) => [...prev, ...rejected])
+        inputRef.current?.focus()
+        return
+      }
       const accepted: ChatAttachment[] = []
       const rejected: RefusedAttachment[] = []
+      let runningBytes = attachmentsRef.current.reduce((sum, item) => sum + item.size, 0)
       for (const entry of entries) {
         const check = checkAttachment({
           name: entry.file.name,
           type: entry.file.type,
           size: entry.file.size,
           isDirectory: entry.isDirectory,
+          batchBytes: runningBytes,
         })
         if (!check.ok) {
           rejected.push({ id: `r${nextRefusedId.current++}`, name: check.name, reason: check.reason })
           continue
         }
-        const previewUrl =
-          check.kind === 'image' && typeof URL.createObjectURL === 'function'
-            ? URL.createObjectURL(entry.file)
-            : undefined
+        const id = `a${nextAttachmentId.current++}`
         accepted.push({
-          id: `a${nextAttachmentId.current++}`,
+          id,
           name: check.name,
           kind: check.kind,
           mimeType: check.mimeType,
           size: entry.file.size,
-          previewUrl,
           file: entry.file,
         })
+        runningBytes += entry.file.size
+        if (check.kind === 'image') {
+          void readImageDataUrl(entry.file, check.mimeType).then(
+            (dataUrl) => {
+              if (!mountedRef.current) return
+              updateAttachments((prev) =>
+                prev.some((item) => item.id === id)
+                  ? prev.map((item) => (item.id === id ? { ...item, previewUrl: dataUrl } : item))
+                  : prev,
+              )
+            },
+            () => {},
+          )
+        }
       }
       if (accepted.length > 0) updateAttachments((prev) => [...prev, ...accepted])
       if (rejected.length > 0) setRefused((prev) => [...prev, ...rejected])
       inputRef.current?.focus()
     },
-    [updateAttachments],
+    [onSendParts, updateAttachments],
   )
 
   useEffect(() => {
@@ -172,16 +199,17 @@ export function MessageBox({
     }
   }, [dropFilesRef, addFiles])
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
       for (const attachment of attachmentsRef.current) {
         if (attachment.previewUrl === undefined || !handedOffPreviewsRef.current.has(attachment.previewUrl)) {
           revokePreview(attachment)
         }
       }
-    },
-    [],
-  )
+    }
+  }, [])
 
   const clearSent = useCallback(
     (sentPasteIds: ReadonlySet<string>, sentAttachmentIds: ReadonlySet<string>, keepPreviews: boolean) => {
@@ -288,7 +316,7 @@ export function MessageBox({
     if (dropFilesRef !== undefined) return
     if (!hasDraggedFiles(event.dataTransfer)) return
     event.preventDefault()
-    setDragOver(true)
+    if (onSendParts !== undefined) setDragOver(true)
   }
 
   const draggedLeft = (event: DragEvent<HTMLDivElement>) => {

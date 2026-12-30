@@ -23,7 +23,10 @@ import {
   type ChatAttachment,
   filesFromDataTransfer,
   hasDraggedFiles,
+  matchesSentAttachmentNote,
+  parseAttachedNote,
   type RawAttachmentEntry,
+  readImageDataUrl,
   revokePreview,
 } from './attachments.ts'
 import { AttachmentChip } from './AttachmentChip.tsx'
@@ -89,6 +92,9 @@ const matchingSentParts = (
   if (composed === '' && parts.attachments.length > 0 && mine === attachmentsSummary(parts.attachments)) {
     return parts
   }
+  if (parts.attachments.length > 0 && matchesSentAttachmentNote(mine, composed, parts.attachments)) {
+    return parts
+  }
   return undefined
 }
 
@@ -119,7 +125,8 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const hasPastesRef = useRef(false)
   const seenTurnsRef = useRef<Map<string, string | null> | null>(null)
   const pendingSentRef = useRef<Array<{ text: string; parts: SentMessageParts }>>([])
-  const ownedPreviewsRef = useRef<ChatAttachment[]>([])
+  const ownedPreviewsRef = useRef<Map<string, readonly ChatAttachment[]>>(new Map())
+  const mountedRef = useRef(true)
   const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentMessageParts>>(() => new Map())
   const [dragOver, setDragOver] = useState(false)
   const [hops, setHops] = useState(NO_HOPS)
@@ -130,13 +137,16 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     () => new Set(turns.flatMap((turn) => (turn.reply === null ? [turn.id] : [turn.id, `${turn.id} reply`]))),
   )
 
-  useEffect(
-    () => () => {
-      for (const attachment of ownedPreviewsRef.current) revokePreview(attachment)
-      ownedPreviewsRef.current = []
-    },
-    [],
-  )
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      for (const attachments of ownedPreviewsRef.current.values()) {
+        for (const attachment of attachments) revokePreview(attachment)
+      }
+      ownedPreviewsRef.current.clear()
+    }
+  }, [])
 
   const look = useCallback(() => {
     const log = logRef.current
@@ -217,7 +227,9 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
           entry.text === turn.mine ||
           (entry.text === '' &&
             entry.parts.attachments.length > 0 &&
-            turn.mine === attachmentsSummary(entry.parts.attachments)),
+            turn.mine === attachmentsSummary(entry.parts.attachments)) ||
+          (entry.parts.attachments.length > 0 &&
+            matchesSentAttachmentNote(turn.mine!, entry.text, entry.parts.attachments)),
       )
       if (index >= 0) {
         const [entry] = pendingSentRef.current.splice(index, 1)
@@ -234,12 +246,19 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
         if (matchingSentParts(parts, nextSeen.get(id) ?? null) === undefined) {
           next ??= new Map(prev)
           next.delete(id)
+          const owned = ownedPreviewsRef.current.get(id)
+          if (owned !== undefined) {
+            for (const attachment of owned) revokePreview(attachment)
+            ownedPreviewsRef.current.delete(id)
+          }
         }
       }
       for (const [id, parts] of added) {
         next ??= new Map(prev)
         next.set(id, parts)
-        for (const attachment of parts.attachments) ownedPreviewsRef.current.push(attachment)
+        if (parts.attachments.length > 0) {
+          ownedPreviewsRef.current.set(id, parts.attachments)
+        }
       }
       return next ?? prev
     })
@@ -291,7 +310,38 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const send = (text: string, parts: SentPasteParts, attachments: readonly ChatAttachment[]): SendResult => {
     const combined: SentMessageParts = { body: parts.body, pastes: parts.pastes, attachments }
     const entry = combined.pastes.length > 0 || combined.attachments.length > 0 ? { text, parts: combined } : null
-    if (entry !== null) pendingSentRef.current.push(entry)
+    if (entry !== null) {
+      pendingSentRef.current.push(entry)
+      for (const attachment of attachments) {
+        if (attachment.kind !== 'image' || attachment.previewUrl !== undefined || attachment.file === undefined) {
+          continue
+        }
+        const targetId = attachment.id
+        void readImageDataUrl(attachment.file, attachment.mimeType).then(
+          (dataUrl) => {
+            if (!mountedRef.current) return
+            const patch = (list: readonly ChatAttachment[]) =>
+              list.some((item) => item.id === targetId && item.previewUrl === undefined)
+                ? list.map((item) => (item.id === targetId ? { ...item, previewUrl: dataUrl } : item))
+                : list
+            entry.parts = { ...entry.parts, attachments: patch(entry.parts.attachments) }
+            setSentParts((prev) => {
+              let next: Map<string, SentMessageParts> | null = null
+              for (const [id, existing] of prev) {
+                const updated = patch(existing.attachments)
+                if (updated !== existing.attachments) {
+                  next ??= new Map(prev)
+                  next.set(id, { ...existing, attachments: updated })
+                  ownedPreviewsRef.current.set(id, updated)
+                }
+              }
+              return next ?? prev
+            })
+          },
+          () => {},
+        )
+      }
+    }
     const dropPending = () => {
       if (entry === null) return
       const index = pendingSentRef.current.indexOf(entry)
@@ -586,7 +636,23 @@ const Turn = memo(function Turn({
                 {parts.body !== '' && <div className="whitespace-pre-wrap">{parts.body}</div>}
               </div>
             ) : (
-              turn.mine
+              (() => {
+                const parsed = parseAttachedNote(turn.mine!)
+                if (parsed === null) return turn.mine
+                return (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {parsed.attachments.map((item, index) => (
+                        <AttachmentChip
+                          key={`${item.path}-${index}`}
+                          attachment={{ id: `${item.path}-${index}`, name: item.name, kind: item.kind, mimeType: '' }}
+                        />
+                      ))}
+                    </div>
+                    {parsed.body !== '' && <div className="whitespace-pre-wrap">{parsed.body}</div>}
+                  </div>
+                )
+              })()
             )}
           </div>
         </div>

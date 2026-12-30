@@ -6,7 +6,7 @@ import { type ChatAttachment, formatBytes } from './attachments.ts'
 import { Icon } from './Icon.tsx'
 
 export interface AttachmentChipProps {
-  readonly attachment: ChatAttachment
+  readonly attachment: Omit<ChatAttachment, 'size'> & { readonly size?: number }
   /** Removes the attachment from the message box. Omitted in sent messages. */
   readonly onRemove?: () => void
   readonly className?: string
@@ -42,7 +42,9 @@ export function AttachmentChip({ attachment, onRemove, className }: AttachmentCh
       <span className="truncate font-medium" title={attachment.name}>
         {attachment.name}
       </span>
-      <span className="shrink-0 text-muted-foreground tabular-nums">{formatBytes(attachment.size)}</span>
+      {attachment.size !== undefined && (
+        <span className="shrink-0 text-muted-foreground tabular-nums">{formatBytes(attachment.size)}</span>
+      )}
       {onRemove !== undefined && (
         <Button
           type="button"

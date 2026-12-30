@@ -2,10 +2,17 @@
 import { describe, expect, test } from 'vitest'
 import {
   attachmentsSummary,
+  base64EncodedBytes,
   checkAttachment,
+  estimateInterveneBytes,
   formatBytes,
+  matchesSentAttachmentNote,
+  MAX_BATCH_BYTES,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_RPC_BYTES,
+  parseAttachedNote,
+  revokePreview,
   sanitizeAttachmentName,
 } from '../src/chat/attachments.ts'
 
@@ -104,8 +111,70 @@ describe('checkAttachment', () => {
     expect(bigFile.ok).toBe(false)
     if (!bigFile.ok) {
       expect(bigFile.reason).toContain('huge.log')
-      expect(bigFile.reason).toContain('10.0 MB')
+      expect(bigFile.reason).toContain('5.0 MB')
     }
+
+    const batchOver = checkAttachment({
+      name: 'second.png',
+      type: 'image/png',
+      size: 3 * 1024 * 1024,
+      batchBytes: 3 * 1024 * 1024,
+    })
+    expect(batchOver.ok).toBe(false)
+    if (!batchOver.ok) {
+      expect(batchOver.reason).toContain('second.png')
+      expect(batchOver.reason).toContain('5.0 MB')
+    }
+  })
+
+  test('limits fit within the daemon RPC line limit after base64 encoding', () => {
+    expect(MAX_FILE_BYTES).toBe(5 * 1024 * 1024)
+    expect(MAX_BATCH_BYTES).toBe(5 * 1024 * 1024)
+    expect(base64EncodedBytes(MAX_BATCH_BYTES)).toBeLessThan(MAX_RPC_BYTES)
+    const wire = estimateInterveneBytes({
+      run: 'run-1',
+      phase: 'build',
+      note: 'check this',
+      attachments: [
+        { name: 'shot.png', mime_type: 'image/png', data_base64: 'A'.repeat(base64EncodedBytes(MAX_BATCH_BYTES)) },
+      ],
+    })
+    expect(wire).toBeLessThan(MAX_RPC_BYTES)
+  })
+
+  test('parses and matches daemon format_note_with_attachments output', () => {
+    const withNote =
+      'Attached files:\n- shot.png (image): /data/attachments/r1/m1/shot.png\n- my report (v2).pdf (file): /data/attachments/r1/m1/my report (v2).pdf\n\nPlease check these'
+    expect(parseAttachedNote(withNote)).toEqual({
+      attachments: [
+        { name: 'shot.png', kind: 'image', path: '/data/attachments/r1/m1/shot.png' },
+        { name: 'my report (v2).pdf', kind: 'file', path: '/data/attachments/r1/m1/my report (v2).pdf' },
+      ],
+      body: 'Please check these',
+    })
+
+    const attachments = [
+      { id: 'a0', name: 'shot.png', kind: 'image' as const, mimeType: 'image/png', size: 10 },
+      { id: 'a1', name: 'my report (v2).pdf', kind: 'file' as const, mimeType: 'application/pdf', size: 20 },
+    ]
+    expect(matchesSentAttachmentNote(withNote, 'Please check these', attachments)).toBe(true)
+    expect(matchesSentAttachmentNote(withNote, 'Different note', attachments)).toBe(false)
+
+    const emptyNote = 'Attached files:\n- shot.png (image): /data/attachments/r1/m1/shot.png'
+    expect(parseAttachedNote(emptyNote)).toEqual({
+      attachments: [{ name: 'shot.png', kind: 'image', path: '/data/attachments/r1/m1/shot.png' }],
+      body: '',
+    })
+    expect(matchesSentAttachmentNote(emptyNote, '', [attachments[0]!])).toBe(true)
+
+    const multiline = 'Attached files:\n- error.log (file): /data/attachments/r1/m1/error.log\n\nFirst\n\nSecond'
+    expect(parseAttachedNote(multiline)?.body).toBe('First\n\nSecond')
+
+    expect(parseAttachedNote('Normal message mentioning Attached files:')).toBeNull()
+    expect(parseAttachedNote('Attached files:\nnot a bullet')).toBeNull()
+
+    // Data URLs are safe no-ops for revokePreview.
+    expect(() => revokePreview({ previewUrl: 'data:image/png;base64,AAAA' })).not.toThrow()
   })
 
   test('formats byte sizes and attachment summaries', () => {

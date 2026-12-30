@@ -8,11 +8,15 @@ use base64::engine::general_purpose::STANDARD;
 use collide_core::agent::{PermissionRequest, ToolKind};
 use collide_core::owner::ChatAttachmentInput;
 use collide_host::attachments::{
-    MANIFEST_FILE, MAX_FILE_BYTES, MAX_IMAGE_BYTES, attachments_dir, check_attachment,
-    format_note_with_attachments, read_allowed, remove_staged, stage_inputs,
+    MANIFEST_FILE, MAX_BATCH_BYTES, MAX_FILE_BYTES, MAX_IMAGE_BYTES, attachments_dir,
+    check_attachment, format_note_with_attachments, read_allowed, remove_staged, stage_inputs,
 };
+use collide_host::adapters::claude::sandbox_settings::{read_allow, sandbox_settings};
 use collide_host::os::fs::{canonicalize, symlink};
 use collide_host::read_guard::{AttachmentGuard, ReadGuard};
+use collide_host::sandbox_plan::{PlanInputs, build as build_plan, build_seatbelt_config};
+use collide_core::guard_mode::GuardMode;
+use collide_core::seatbelt::render_profile;
 use common::TempRoot;
 use serde_json::{Value, json};
 use std::fs;
@@ -147,7 +151,7 @@ fn outside_file_is_copied_not_moved_and_only_that_file_is_readable() {
         "Read",
         json!({ "file_path": format!("{}/../msg-1/unsent.txt", text(&item.path)) })
     )));
-    // Searches over the attachments folder, its subdirectory, or the run dir are denied.
+    // Searches over the attachments folder, its subdirectory, or the data dir are denied.
     assert!(guard.holds(&request(
         "Grep",
         json!({ "pattern": "x", "path": text(&attachments_dir(&rig.run_dir)) })
@@ -155,7 +159,11 @@ fn outside_file_is_copied_not_moved_and_only_that_file_is_readable() {
     assert!(guard.holds(&request("Grep", json!({ "pattern": "x", "path": text(staged_dir) }))));
     assert!(guard.holds(&request(
         "Glob",
-        json!({ "pattern": format!("{}/*", text(&rig.run_dir)) })
+        json!({ "pattern": format!("{}/*", text(&rig.base.join("data"))) })
+    )));
+    assert!(guard.holds(&request(
+        "Glob",
+        json!({ "pattern": format!("{}/*", text(&attachments_dir(&rig.run_dir))) })
     )));
     // Agent may only read the sent file, never write or edit it.
     for tool in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
@@ -315,4 +323,185 @@ fn refused_files_fail_before_anything_is_staged() {
     assert!(err.contains("movie.mp4"));
     assert!(read_allowed(&rig.run_dir).is_empty());
     assert!(!attachments_dir(&rig.run_dir).join("msg-6").exists());
+}
+
+#[test]
+fn oversized_batch_is_refused_before_anything_is_staged() {
+    let rig = Rig::new();
+    let chunk_len = (MAX_BATCH_BYTES / 2 + 1) as usize;
+    let first = rig.outside.join("part1.txt");
+    let second = rig.outside.join("part2.txt");
+    fs::write(&first, vec![b'a'; chunk_len]).unwrap();
+    fs::write(&second, vec![b'b'; chunk_len]).unwrap();
+
+    let err = stage_inputs(
+        &rig.run_dir,
+        Some(&rig.worktree),
+        "msg-batch",
+        &[
+            ChatAttachmentInput {
+                name: "part1.txt".into(),
+                mime_type: Some("text/plain".into()),
+                path: Some(text(&first).into()),
+                data_base64: None,
+            },
+            ChatAttachmentInput {
+                name: "part2.txt".into(),
+                mime_type: Some("text/plain".into()),
+                path: Some(text(&second).into()),
+                data_base64: None,
+            },
+        ],
+    )
+    .unwrap_err();
+    assert!(err.contains("5.0 MB"), "got: {err}");
+    assert!(read_allowed(&rig.run_dir).is_empty());
+    assert!(!attachments_dir(&rig.run_dir).join("msg-batch").exists());
+}
+
+#[test]
+fn attachments_dir_is_outside_run_dir_and_manifest_ignores_outside_paths() {
+    let rig = Rig::new();
+    let att_dir = attachments_dir(&rig.run_dir);
+    assert!(!att_dir.starts_with(&rig.run_dir));
+    assert!(att_dir.starts_with(rig.base.join("data")));
+
+    let secret = rig.outside.join("secret.txt");
+    fs::write(&secret, "top secret").unwrap();
+    fs::create_dir_all(&att_dir).unwrap();
+    fs::write(
+        att_dir.join(MANIFEST_FILE),
+        json!({ "allowed": [text(&secret)] }).to_string(),
+    )
+    .unwrap();
+    assert!(read_allowed(&rig.run_dir).is_empty());
+}
+
+#[test]
+fn sandbox_and_seatbelt_deny_attachments_dir_and_reallow_only_sent_files() {
+    let rig = Rig::new();
+    let git_dir = rig.base.join("repo/.git");
+    let wt_git_dir = git_dir.join("worktrees/mine");
+    let run_temp = rig.run_dir.join("tmp");
+    let home = rig.base.join("home");
+    let token = rig.base.join("data/run/token");
+    let socket = rig.base.join("data/run/daemon.sock");
+    for dir in [&wt_git_dir, &run_temp, &home, token.parent().unwrap()] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(&token, "tok").unwrap();
+
+    let sent = rig.outside.join("allowed.txt");
+    fs::write(&sent, "allowed-content").unwrap();
+    let staged = stage_inputs(
+        &rig.run_dir,
+        Some(&rig.worktree),
+        "msg-sb",
+        &[ChatAttachmentInput {
+            name: "allowed.txt".into(),
+            mime_type: Some("text/plain".into()),
+            path: Some(text(&sent).into()),
+            data_base64: None,
+        }],
+    )
+    .unwrap();
+    let allowed_path = &staged[0].path;
+    let att_dir = attachments_dir(&rig.run_dir);
+    let sibling = allowed_path.parent().unwrap().join("unsent.txt");
+    fs::write(&sibling, "forbidden-sibling").unwrap();
+
+    let plan = build_plan(&PlanInputs {
+        mode: GuardMode::Contained,
+        worktree: &rig.worktree,
+        worktree_git_dir: &wt_git_dir,
+        run_temp: &run_temp,
+        toolchain_cache: None,
+        write_paths: &[],
+        hosts: &[],
+        guard_hook: Path::new("/usr/bin/true"),
+        daemon_socket: &socket,
+        home: &home,
+        data_dir: &rig.base.join("data"),
+        workspaces_dir: &rig.base.join("data/workspaces"),
+        run_dir: &rig.run_dir,
+        token_file: &token,
+    })
+    .unwrap();
+
+    // Claude sandbox settings: data_dir is denied, run_dir is allowed (and does NOT contain attachments_dir),
+    // exact staged file IS allowed, attachments_dir itself is NOT allowed, and no static Read() rule blocks
+    // dynamic mid-phase attachments.
+    let kept = read_allow(&plan).unwrap();
+    assert!(kept.contains(allowed_path));
+    assert!(!kept.contains(&att_dir));
+    assert!(!att_dir.starts_with(&plan.run_dir));
+    let settings = sandbox_settings(&plan).unwrap();
+    let deny_read = settings["sandbox"]["filesystem"]["denyRead"]
+        .as_array()
+        .unwrap();
+    assert!(deny_read.iter().any(|v| v.as_str() == Some(text(&plan.data_dir))));
+    let perm_deny = settings["permissions"]["deny"].as_array().unwrap();
+    assert!(
+        !perm_deny
+            .iter()
+            .any(|v| v.as_str().is_some_and(|s| s.contains("attachments"))),
+        "static permissions.deny must not freeze-block attachments: {perm_deny:?}"
+    );
+
+    // Seatbelt profile: attachments_dir deny appears AFTER read_allows, followed by exact literal allow only.
+    let sb = build_seatbelt_config(plan, Some(0), false).unwrap();
+    let profile = render_profile(&sb).unwrap();
+    let run_allow_rule = format!("(subpath \"{}\")", text(&rig.run_dir));
+    let att_deny_rule = format!("(deny file-read* (subpath \"{}\"))", text(&att_dir));
+    let file_allow_rule = format!("(literal \"{}\")", text(allowed_path));
+    let run_allow_pos = profile.find(&run_allow_rule).unwrap();
+    let att_deny_pos = profile.find(&att_deny_rule).unwrap();
+    let file_allow_pos = profile.find(&file_allow_rule).unwrap();
+    assert!(att_deny_pos > run_allow_pos);
+    assert!(file_allow_pos > att_deny_pos);
+    assert!(!profile.contains(text(&sibling)));
+
+    // Kernel-level Seatbelt verification on macOS (Bash/subprocess cannot bypass AttachmentGuard).
+    #[cfg(target_os = "macos")]
+    {
+        let probe = r#"
+import errno, os, sys
+att_dir, manifest, sibling, allowed = sys.argv[1:5]
+def expect_denied(label, fn):
+    try:
+        fn()
+    except OSError as e:
+        assert e.errno in (errno.EPERM, errno.EACCES), f"{label}: unexpected errno {e.errno}"
+        print(f"DENIED:{label}")
+        return
+    raise AssertionError(f"{label} unexpectedly succeeded!")
+expect_denied("manifest", lambda: open(manifest).read())
+expect_denied("list_dir", lambda: os.listdir(att_dir))
+expect_denied("sibling", lambda: open(sibling).read())
+assert open(allowed).read() == "allowed-content"
+print("ALLOWED:sent")
+"#;
+        let bound = collide_core::seatbelt::bind_proxy_port(&profile, 1);
+        let out = std::process::Command::new("/usr/bin/sandbox-exec")
+            .args([
+                "-p",
+                &bound,
+                "/usr/bin/python3",
+                "-c",
+                probe,
+                text(&att_dir),
+                text(&att_dir.join(MANIFEST_FILE)),
+                text(&sibling),
+                text(allowed_path),
+            ])
+            .output()
+            .expect("run sandbox-exec probe");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "stdout={stdout}\nstderr={stderr}");
+        assert!(stdout.contains("DENIED:manifest"));
+        assert!(stdout.contains("DENIED:list_dir"));
+        assert!(stdout.contains("DENIED:sibling"));
+        assert!(stdout.contains("ALLOWED:sent"));
+    }
 }

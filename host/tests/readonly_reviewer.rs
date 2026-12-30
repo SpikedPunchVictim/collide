@@ -229,6 +229,8 @@ fn seatbelt_profile_forbids_worktree_writes_and_routes_through_egress_proxy() {
         plan: sample_plan(&root),
         read_denies: Vec::new(),
         read_allows: vec![root.join("worktree")],
+        attachment_dir_deny: None,
+        attachment_allows: Vec::new(),
         network: SeatbeltNetwork {
             proxy_port: Some(18080),
             allow_loopback_bind: false,
@@ -883,6 +885,8 @@ fn seatbelt_profile_forbids_git_dir_writes() {
         plan: sample_plan(&root),
         read_denies: Vec::new(),
         read_allows: vec![root.join("worktree")],
+        attachment_dir_deny: None,
+        attachment_allows: Vec::new(),
         network: SeatbeltNetwork {
             proxy_port: Some(18080),
             allow_loopback_bind: false,
@@ -917,6 +921,8 @@ fn seatbelt_denies_a_real_git_dir_write_under_the_reviewer_profile() {
         plan: plan.clone(),
         read_denies: Vec::new(),
         read_allows: Vec::new(),
+        attachment_dir_deny: None,
+        attachment_allows: Vec::new(),
         network: SeatbeltNetwork {
             proxy_port: None,
             allow_loopback_bind: false,

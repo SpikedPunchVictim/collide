@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { attachmentsSummary, type ChatAttachment } from '../../src/chat/attachments.ts'
 import { Chat } from '../../src/chat/Chat.tsx'
+import { MessageBox } from '../../src/chat/MessageBox.tsx'
 import type { ChatTurn } from '../../src/chat/turns.ts'
 
 type SendMode = 'accept' | 'reject' | 'false' | 'sync-false' | 'hold'
@@ -24,6 +25,7 @@ declare global {
       setNextTurnId(id: string | null): void
       setSendMode(mode: SendMode): void
       settlePending(ok: boolean): void
+      setFormatNote(enabled: boolean): void
     }
   }
 }
@@ -40,10 +42,12 @@ const sample = (n: number): ChatTurn => ({
 })
 
 export function ChatPage({ count }: { count: number }) {
+  const textOnly = new URLSearchParams(window.location.hash.slice(1)).get('textonly') === '1'
   const [turns, setTurns] = useState(() => Array.from({ length: count }, (_, index) => sample(index + 1)))
   const [draft, setDraft] = useState('')
   const nextTurnIdRef = useRef<string | null>(null)
   const sendModeRef = useRef<SendMode>('accept')
+  const formatNoteRef = useRef(false)
   const pendingRef = useRef<{
     text: string
     attachments: readonly ChatAttachment[]
@@ -58,7 +62,14 @@ export function ChatPage({ count }: { count: number }) {
     )
     const override = nextTurnIdRef.current
     nextTurnIdRef.current = null
-    const mine = text === '' && attachments.length > 0 ? attachmentsSummary(attachments) : text
+    let mine = text === '' && attachments.length > 0 ? attachmentsSummary(attachments) : text
+    if (formatNoteRef.current && attachments.length > 0) {
+      const header = [
+        'Attached files:',
+        ...attachments.map((item) => `- ${item.name} (${item.kind}): /data/attachments/r1/m1/${item.name}`),
+      ].join('\n')
+      mine = text.trim() === '' ? header : `${header}\n\n${text.trim()}`
+    }
     setTurns((was) => [...was, { id: override ?? `s${was.length}`, mine, reply: null }])
     setDraft('')
   }
@@ -92,8 +103,27 @@ export function ChatPage({ count }: { count: number }) {
           pending.reject(new Error('send failed'))
         }
       },
+      setFormatNote: (enabled) => {
+        formatNoteRef.current = enabled
+      },
     }
   }, [])
+  if (textOnly) {
+    return (
+      <main className="flex h-dvh flex-col justify-end">
+        <MessageBox
+          label="Talk with the agent"
+          hint="Text only"
+          draft={draft}
+          onDraft={setDraft}
+          onSend={(text) => {
+            sent.push(text)
+            setDraft('')
+          }}
+        />
+      </main>
+    )
+  }
   return (
     <main className="flex h-dvh flex-col">
       <Chat

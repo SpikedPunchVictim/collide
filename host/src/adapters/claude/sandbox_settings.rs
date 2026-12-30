@@ -132,6 +132,15 @@ pub fn read_allow(plan: &SandboxPlan) -> Result<Vec<PathBuf>, LaunchError> {
             .iter()
             .map(|toolchain| toolchain.cache.clone()),
     );
+    // Exact staged chat attachments live outside `run_dir` under a denied folder; only sent files are re-allowed.
+    let att_dir = crate::attachments::attachments_dir(&plan.run_dir);
+    if let Ok(real_att) = real_path(&att_dir) {
+        kept.extend(
+            crate::attachments::read_allowed(&plan.run_dir)
+                .into_iter()
+                .filter(|path| path.starts_with(&real_att)),
+        );
+    }
     Ok(kept)
 }
 
@@ -213,13 +222,14 @@ pub fn sandbox_settings(plan: &SandboxPlan) -> Result<Map<String, Value>, Launch
 
     let allow_read = read_allow(plan)?;
     let rows = read_deny_rows(plan)?;
+    let att_dir = crate::attachments::attachments_dir(&plan.run_dir);
     let mut deny_read: Vec<String> = Vec::new();
     let mut read_rules: Vec<String> = Vec::new();
     for row in &rows {
         let path = text(&row.path)?;
         // A rule that denies the Read tool a folder cannot give a path back, so a row that holds a path the run keeps
-        // reading is left to the sandbox's own list.
-        if !allow_read.iter().any(|kept| kept.starts_with(&row.path)) {
+        // reading (or the dynamic attachments folder guarded by ReadGuard) is left to the sandbox's own list.
+        if row.path != att_dir && !allow_read.iter().any(|kept| kept.starts_with(&row.path)) {
             read_rules.push(match row.kind {
                 Kind::Folder => format!("Read(/{}/**)", rule_path(&path)),
                 Kind::File => format!("Read(/{})", rule_path(&path)),
