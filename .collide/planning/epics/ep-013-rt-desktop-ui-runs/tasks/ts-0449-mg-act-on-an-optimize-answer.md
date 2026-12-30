@@ -1,7 +1,7 @@
 ---
 id: ts-0449-mg
 kind: task
-status: active
+status: done
 title: "Schedule or discuss an Optimize answer"
 owners: []
 links:
@@ -44,3 +44,4 @@ them.
   planning item id. Text is sanitized for `collide/plan`'s section rules (no `#`/`##` headings, no unclosed fences, no
   forbidden control characters, within 8000 chars).
 - **Bake-off**: intentionally not shown before Stage 15.
+- Dogfooded via `collide/review-agy` (`run-1798643848452-980`, `ec183759`; `r1b` tripped accidental `pnpm test` Playwright run so we fixed all 4 Neon R1 findings directly after merging: `r1-A-1` switch Comms to Desk, `r1-A-2` sanitize `onSend` follow-ups, `r1-A-3` close code fences after truncation, `r1-A-4` unique `optimizeOptionKeys`, plus moved `settingsOpen` above `discuss`). Verified: `@collide/app` typecheck + `optimize`/`desk-discuss`/`comms-kept` 28/28, Playwright `fake-optimize`+`fake-discuss`+`fake-comms-notes-dock` 12/12.

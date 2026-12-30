@@ -75,6 +75,22 @@ export function optimizeOptionId(option: OptimizeOption, index: number): string 
   return id && id !== '' ? id : `opt-${index + 1}`
 }
 
+/** Unique, stable selection keys for every option even when raw ids duplicate or collide with `opt-N`. */
+export function optimizeOptionKeys(options: readonly OptimizeOption[]): string[] {
+  const used = new Set<string>()
+  return options.map((option, index) => {
+    const base = optimizeOptionId(option, index)
+    let key = base
+    let n = 2
+    while (used.has(key)) {
+      key = `${base}#${n}`
+      n += 1
+    }
+    used.add(key)
+    return key
+  })
+}
+
 export function optimizeCostWords(cost: OptimizeOutcome['cost']): string {
   if (cost.type === 'reported') return moneyLabel(cost.cost.amount, cost.cost.currency)
   return 'cost not reported'
@@ -178,11 +194,27 @@ export function sanitizeSectionText(raw: string): string {
   if (fence !== null) {
     safe.push((fence as { char: '`' | '~'; len: number }).char.repeat((fence as { char: '`' | '~'; len: number }).len))
   }
-  const joined = safe.join('\n').trim()
+  let joined = safe.join('\n').trim()
   if (joined.length <= SECTION_TEXT_MAX) return joined
   const suffix = '\n…'
-  const truncated = joined.slice(0, SECTION_TEXT_MAX - suffix.length).trimEnd()
-  return `${truncated}${suffix}`
+  // Reserve headroom for closing any code fence left open after truncation.
+  const closeReserve = 16
+  let truncated = joined.slice(0, Math.max(0, SECTION_TEXT_MAX - suffix.length - closeReserve)).trimEnd()
+  let openFence: { char: '`' | '~'; len: number } | null = null
+  for (const line of truncated.split('\n')) {
+    const m = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (m === null) continue
+    const marker = m[1]!
+    const ch = marker[0] as '`' | '~'
+    if (openFence === null) {
+      openFence = { char: ch, len: marker.length }
+    } else if (openFence.char === ch && marker.length >= openFence.len && line.trim() === marker) {
+      openFence = null
+    }
+  }
+  const closing =
+    openFence === null ? '' : `\n${openFence.char.repeat(Math.min(openFence.len, closeReserve - 1))}`
+  return `${truncated}${suffix}${closing}`.slice(0, SECTION_TEXT_MAX)
 }
 
 /** Deduplicated sources across an option and the top-level answer. */

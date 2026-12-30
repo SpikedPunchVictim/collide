@@ -13,6 +13,7 @@ import type { OutputEntry } from '../components/types.ts'
 import { useKeptStore } from '../defaults/mode.ts'
 import { DeskSession } from '../desk/DeskSession.tsx'
 import { DiscussButton } from '../desk/DiscussButton.tsx'
+import { sanitizeDiscussToken } from '../desk/discuss.ts'
 import { dayWords } from '../lib/format.ts'
 import type { RunSummary } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
@@ -441,8 +442,10 @@ export function CommsPage({
                 draft={draft}
                 onDraft={setDraft}
                 onSend={(text) => {
-                  if (onDiscuss === undefined || text.trim() === '') return false
-                  onDiscuss(text.trim())
+                  if (onDiscuss === undefined) return false
+                  const safe = sanitizeDiscussToken(text)
+                  if (safe === '') return false
+                  onDiscuss(safe)
                   setDraft('')
                   return true
                 }}

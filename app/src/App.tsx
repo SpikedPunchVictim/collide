@@ -286,16 +286,22 @@ function Window({
   const [deskSay, setDeskSay] = useState<{ board: string | null; line: string } | null>(null)
   const pendingDeskSay = deskSay !== null && deskSay.board === boardId ? deskSay.line : null
   const clearDeskSay = useCallback(() => setDeskSay(null), [])
+  // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const discuss = useCallback(
     (line: string, targetBoardId?: string | null) => {
       const target = resolveDiscussBoard(state.boards, boardId, targetBoardId)
       if (target === null) return
       if (target !== state.boardId) loop.chooseBoard(target)
       setDeskSay({ board: target, line })
-      setDockSession('desk')
-      setDockOpen(true)
+      if (tab === 'comms' && !settingsOpen) {
+        setCommsSession('desk')
+      } else {
+        setDockSession('desk')
+        setDockOpen(true)
+      }
     },
-    [boardId, state.boards, state.boardId, loop],
+    [boardId, state.boards, state.boardId, loop, tab, settingsOpen],
   )
   const openOptimizeComms = useCallback(
     (session: SavedCommsSession, note: OptimizeDiscussNote, targetBoardId?: string | null) => {
@@ -321,8 +327,6 @@ function Window({
   }
   const showTasks = () => setTab(tabOfAction('show-tasks') ?? 'tasks')
   const [launching, setLaunching] = useState<LaunchTaskTarget | null>(null)
-  // Whether the Settings page shows in place of the tab's. It is here, not in `Frame`, so opening a board closes it.
-  const [settingsOpen, setSettingsOpen] = useState(false)
   // The tab something asked Settings to open on (the Ask box's Agents… button). Each request has its own number, so
   // a second one after the person moved to another tab makes a new page. The gear and Back clear it.
   const [settingsRequest, setSettingsRequest] = useState<{

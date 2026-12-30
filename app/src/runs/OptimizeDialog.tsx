@@ -26,7 +26,7 @@ import {
   optimizeCapWords,
   optimizeCostWords,
   optimizeDurationWords,
-  optimizeOptionId,
+  optimizeOptionKeys,
   optimizeTimeWords,
   resolveScheduleEpic,
   safeSourceUrl,
@@ -223,12 +223,13 @@ export function OptimizeDialog({
     })
   }
 
-  const pickedOptions =
-    validDone === null
-      ? []
-      : validDone.answer.options
-          .map((option, index) => ({ option, id: optimizeOptionId(option, index) }))
-          .filter(({ id }) => pickedIds.has(id) && !scheduledIds.has(id))
+  const pickedOptions = (() => {
+    if (validDone === null) return []
+    const keys = optimizeOptionKeys(validDone.answer.options)
+    return validDone.answer.options
+      .map((option, index) => ({ option, id: keys[index]! }))
+      .filter(({ id }) => pickedIds.has(id) && !scheduledIds.has(id))
+  })()
 
   const schedule = async () => {
     if (validDone === null || pickedOptions.length === 0 || scheduling) return
@@ -595,6 +596,7 @@ function OptimizeResult({
     )
   }
   const { answer } = checked
+  const keys = optimizeOptionKeys(answer.options)
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">{meta}</p>
@@ -608,7 +610,7 @@ function OptimizeResult({
           </p>
           <ul aria-label="Optimize options" className="flex flex-col gap-2">
             {answer.options.map((option, index) => {
-              const id = optimizeOptionId(option, index)
+              const id = keys[index]!
               const scheduled = scheduledIds.has(id)
               const picked = pickedIds.has(id)
               return (
