@@ -3354,3 +3354,97 @@ workflows:
         "collide/reviewer (strong) must not get haiku: {seen_review:?}"
     );
 }
+
+#[test]
+fn preview_and_start_match_on_root_start_acceptance_and_refusals() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    let pack = fx.repo.join(".collide/packs/mine");
+    fs::create_dir_all(&pack).unwrap();
+    fs::write(
+        pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: mine
+version: 1.0.0
+requires: { agents: [claude] }
+roles:
+  writer: { agent: claude, start: root }
+  reader: { agent: claude, readOnly: true, start: root }
+  wt_writer: { agent: claude }
+  wt_reader: { agent: claude, readOnly: true }
+workflows:
+  root_ok:
+    phases:
+      make: { role: writer, prompt: make }
+  worktree_ok:
+    agentWorktrees: true
+    phases:
+      make: { role: wt_writer, prompt: make }
+  root_readonly:
+    phases:
+      make: { role: reader, prompt: make }
+  worktree_readonly:
+    agentWorktrees: true
+    phases:
+      make: { role: wt_reader, prompt: make }
+  root_sandbox:
+    phases:
+      make:
+        role: writer
+        prompt: make
+        sandbox: { models: [strong] }
+  worktree_sandbox:
+    agentWorktrees: true
+    phases:
+      make:
+        role: wt_writer
+        prompt: make
+        sandbox: { models: [strong] }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/mine\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "start location pack"]);
+    trust_the_line(&mut fx, &board);
+
+    // Non-draft scratch task with no provenance is accepted on `start: root` and `agentWorktrees: true`.
+    for wf in ["mine/root_ok", "mine/worktree_ok"] {
+        let preview: RunPreviewResult =
+            call(&mut fx, "run.preview", &start_params(&board, &[&key], Some(wf)));
+        assert!(
+            preview.tasks[0].accepted,
+            "{wf} should accept non-draft scratch task with no provenance: {preview:?}"
+        );
+        assert!(
+            preview.warnings.iter().any(|w| w.contains("line root")),
+            "{wf} should warn about root start: {:?}",
+            preview.warnings
+        );
+    }
+
+    // Both `run.preview` and `run.start` refuse `readOnly` roles and `sandbox` phases on `start: root`
+    // and `agentWorktrees: true`.
+    for (wf, expected) in [
+        ("mine/root_readonly", "readOnly"),
+        ("mine/worktree_readonly", "readOnly"),
+        ("mine/root_sandbox", "sandbox"),
+        ("mine/worktree_sandbox", "sandbox"),
+    ] {
+        let params = start_params(&board, &[&key], Some(wf));
+        let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+        assert!(!preview.tasks[0].accepted, "{wf} preview should refuse");
+        let lacks = preview.tasks[0].lacks.as_deref().unwrap_or("");
+        assert!(lacks.contains(expected), "{wf} preview lacks: {lacks}");
+
+        let refused = refusal(start(&mut fx, &params));
+        assert!(
+            refused.iter().any(|msg| msg.contains(expected)),
+            "{wf} run.start should refuse with `{expected}`: {refused:?}"
+        );
+    }
+}
