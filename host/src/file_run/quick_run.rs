@@ -868,8 +868,13 @@ impl FileRuns {
                 }
             }
         }
+        let user_endpoint_set = loaded_user_config
+            .as_ref()
+            .and_then(Option::as_ref)
+            .is_some_and(|u| u.endpoint.is_some());
         if has_claude_phase
             && model_endpoint_host.is_none()
+            && !user_endpoint_set
             && let Some(base) = (self.config.base_env)(self.config.capture_wait)
         {
             let env = base.for_child(&env_strip(), &BTreeMap::new());

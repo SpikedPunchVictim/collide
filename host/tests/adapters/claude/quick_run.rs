@@ -3614,6 +3614,39 @@ fn run_preview_reads_endpoint_from_environment_when_settings_unset() {
 }
 
 #[test]
+fn run_preview_does_not_fall_back_to_env_when_settings_sets_unparseable_endpoint() {
+    let root = TempRoot::new();
+    let recording_path = no_result_recording(&root);
+    let mut fx = Fixture::new(
+        &recording_path,
+        Setup {
+            profile: "export ANTHROPIC_BASE_URL=https://env-gw.example.com:9000/api?tok=secret"
+                .into(),
+            ..Setup::default()
+        },
+    );
+    let claude_dir = fx.root.path().join("home/.claude");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::write(
+        claude_dir.join("settings.json"),
+        json!({
+            "env": {
+                "ANTHROPIC_BASE_URL": "not-a-url"
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let repo = fx.repo.clone();
+    let board = open(&mut fx, &repo);
+    let key = create(&mut fx, &board, PROMPT);
+
+    let preview: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert_eq!(preview.model_endpoint_host, None);
+}
+
+#[test]
 fn run_preview_flags_dev_pack_for_gates_and_phase_bindings() {
     use collide_core::owner::PreviewBadge;
 
