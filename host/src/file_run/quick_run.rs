@@ -32,6 +32,8 @@
 
 use super::next_phase::read_template;
 use super::{Begin, FileRuns, Live, locked, problem};
+use crate::adapters::claude::env_strip;
+use crate::adapters::claude::user_config::{endpoint_in_environment, read_user_config};
 use crate::boards;
 use crate::guard_mode;
 use crate::run_diff::{self, DiffError};
@@ -47,27 +49,29 @@ use collide_core::engine::{
 };
 use collide_core::item::Category;
 use collide_core::owner::{
-    AnswerKind, LaunchProblem, PreviewPhase, PreviewProfile, PreviewSetting, PreviewTask,
-    ProfileReason, QueueItem, QueueKind, RunDiffResult, RunPreviewParams, RunPreviewResult,
-    RunStartParams, RunTaskRef, SettingLayer, ViewSource,
+    AnswerKind, LaunchProblem, PreviewBadge, PreviewHook, PreviewPhase, PreviewProfile,
+    PreviewSetting, PreviewTask, ProfileReason, QueueItem, QueueKind, RunDiffResult,
+    RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer, ViewSource,
 };
 use collide_core::pack::{PackManifest, SchemaObject, StartAt};
 use collide_core::ports::TaskProvider;
 use collide_core::profile::{
-    Profile, ProfileSource, check_profile, find_profile, pick_profile, user_profile_refusals,
+    Profile, ProfileSource, RoleConfig, apply_role_options, check_profile, find_profile,
+    pick_profile, user_profile_refusals,
 };
 use collide_core::prompt::{LinkedItem, linked_section, resolve_launch};
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, InitializeResult, Task};
 use collide_core::settings::ConfigFile;
 use collide_core::settings_layers::{LayerInputs, PackSettings, ProfileUse, settings_layers};
 use collide_core::state::RunState;
-use collide_core::workflow::{Phase, Prompt, Workflow, WorkflowOp};
+use collide_core::workflow::{ASK_HUMAN, Phase, Prompt, Target, Then, Workflow, WorkflowOp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The workflow a run has when none is named, and where a run moves its task.
 pub struct QuickSequence {
@@ -116,6 +120,8 @@ pub struct ProfileContext {
     pub pack_settings: Vec<(String, BTreeMap<String, SchemaObject>)>,
     /// Origin of every pack currently loaded for this board.
     pub pack_origins: BTreeMap<String, crate::board_load::PackOrigin>,
+    /// Names of loaded packs that come from a `dev:` folder.
+    pub dev_packs: BTreeSet<String>,
     /// Names of user packs installed in `~/.config/collide/packs.yaml` (whether or not enabled on this board).
     pub installed_user_packs: BTreeSet<String>,
 }
@@ -126,6 +132,8 @@ pub struct PinnedPack {
     pub name: String,
     pub manifest: collide_core::pack::PackManifest,
     pub dir: PathBuf,
+    #[serde(default)]
+    pub dev: bool,
 }
 
 /// The profile resolved for a run at preview/launch time, pinned into [`QuickRun`].
@@ -567,8 +575,14 @@ impl FileRuns {
             }
         };
         let mut implementations = BTreeMap::new();
-        implementations.insert("workspace".to_string(), "builtin".to_string());
-        implementations.insert("integrate".to_string(), "collide/merge-local".to_string());
+        implementations.insert(
+            "workspace".to_string(),
+            qualify_impl(table.workspace.as_deref(), workflow_pack)
+                .unwrap_or_else(|| "builtin".to_string()),
+        );
+        if let Some(integrate) = qualify_impl(table.integrate.as_deref(), workflow_pack) {
+            implementations.insert("integrate".to_string(), integrate);
+        }
 
         let mut tasks = Vec::with_capacity(params.tasks.len());
         for key in &params.tasks {
@@ -665,6 +679,44 @@ impl FileRuns {
             reason: resolved.reason,
         });
 
+        let (user_hooks, model_endpoint_host, has_claude_phase, used_packs) =
+            self.preview_hooks_and_endpoint(
+                &table,
+                &phases,
+                workflow_pack,
+                &packs_map,
+                resolved_profile.as_ref().map(|p| &p.profile),
+                &implementations,
+            );
+        let mut dev_packs = profile_ctx.dev_packs.clone();
+        for pinned in &extra_packs {
+            if pinned.dev {
+                dev_packs.insert(pinned.name.clone());
+            }
+        }
+        let mut badges = Vec::new();
+        if used_packs.iter().any(|pack| dev_packs.contains(pack)) {
+            badges.push(PreviewBadge::DevPack);
+        }
+        if phases.iter().any(|preview_phase| {
+            matches!(
+                table.phases.get(&preview_phase.name),
+                Some(Phase::Script(script)) if script.agent_work
+            )
+        }) {
+            badges.push(PreviewBadge::AgentWork);
+        }
+        let claude_versions = has_claude_phase
+            .then(|| {
+                self.config
+                    .claude
+                    .status()
+                    .agents
+                    .into_iter()
+                    .find(|agent| agent.agent == "claude")
+            })
+            .flatten();
+
         Ok(RunPreviewResult {
             line,
             workflow: workflow.to_string(),
@@ -675,13 +727,109 @@ impl FileRuns {
             tasks,
             profile,
             settings,
-            user_hooks: Vec::new(),
-            model_endpoint_host: None,
-            badges: Vec::new(),
+            user_hooks,
+            model_endpoint_host,
+            badges,
             expected_duration_secs: None,
             external: table.external,
             warnings,
+            claude_versions,
         })
+    }
+
+    /// Collects flagged user hooks per runnable Claude phase, the redirected model endpoint host (if any),
+    /// whether any runnable phase uses `claude`, and the pack names referenced by the workflow.
+    fn preview_hooks_and_endpoint(
+        &self,
+        workflow: &Workflow,
+        phases: &[PreviewPhase],
+        workflow_pack: Option<&str>,
+        packs: &BTreeMap<String, PackManifest>,
+        profile: Option<&Profile>,
+        implementations: &BTreeMap<String, String>,
+    ) -> (Vec<PreviewHook>, Option<String>, bool, BTreeSet<String>) {
+        let mut user_hooks = Vec::new();
+        let mut seen_hooks = BTreeSet::new();
+        let mut model_endpoint_host: Option<String> = None;
+        let mut has_claude_phase = false;
+        let mut used_packs = BTreeSet::new();
+        if let Some(pack) = workflow_pack {
+            used_packs.insert(pack.to_string());
+        }
+        for spec in implementations.values() {
+            if let Some((pack, _)) = spec.split_once('/') {
+                used_packs.insert(pack.to_string());
+            }
+        }
+        let mut loaded_user_config: Option<
+            Option<crate::adapters::claude::user_config::UserConfig>,
+        > = None;
+        for preview_phase in phases {
+            let Some(Phase::Agent(agent_phase)) = workflow.phases.get(&preview_phase.name) else {
+                continue;
+            };
+            let Some((qualified_role, base_role)) =
+                lookup_role(&agent_phase.role, workflow_pack, packs)
+            else {
+                if let Some((pack, _)) = agent_phase.role.split_once('/') {
+                    used_packs.insert(pack.to_string());
+                }
+                continue;
+            };
+            if let Some((pack, _)) = qualified_role.split_once('/') {
+                used_packs.insert(pack.to_string());
+            }
+            let mut role = base_role.clone();
+            if let Some(options) = profile.and_then(|p| p.roles.get(&qualified_role)) {
+                apply_role_options(&mut role, options);
+            }
+            if role.agent != "claude" {
+                continue;
+            }
+            has_claude_phase = true;
+            if matches!(role.config, Some(RoleConfig::None | RoleConfig::Lean)) {
+                continue;
+            }
+            let loaded = loaded_user_config.get_or_insert_with(|| {
+                match read_user_config(self.config.home.as_deref(), role.config) {
+                    Ok(config) => Some(config),
+                    Err(error) => {
+                        self.log(&format!(
+                            "run.preview: the user config was not read: {error}"
+                        ));
+                        None
+                    }
+                }
+            });
+            let Some(user) = loaded.as_ref() else {
+                continue;
+            };
+            if model_endpoint_host.is_none()
+                && let Some(host) = user.endpoint.as_ref().and_then(|e| e.host.clone())
+            {
+                model_endpoint_host = Some(host);
+            }
+            for hook in &user.hooks {
+                let Some(flag) = hook.flag else {
+                    continue;
+                };
+                if seen_hooks.insert((preview_phase.name.clone(), hook.name.clone())) {
+                    user_hooks.push(PreviewHook {
+                        phase: preview_phase.name.clone(),
+                        name: hook.name.clone(),
+                        flags: vec![flag.can_change().to_string()],
+                    });
+                }
+            }
+        }
+        if has_claude_phase
+            && model_endpoint_host.is_none()
+            && let Some(base) = (self.config.base_env)(Duration::ZERO)
+        {
+            let env = base.for_child(&env_strip(), &BTreeMap::new());
+            model_endpoint_host = endpoint_in_environment(&env).and_then(|e| e.host);
+        }
+        (user_hooks, model_endpoint_host, has_claude_phase, used_packs)
     }
 
     fn resolve_run_profile(
@@ -1741,13 +1889,92 @@ fn append_layer_settings(
 
 type PhaseStartInfo<'a> = (String, String, &'a collide_core::pack::Role, StartAt, bool);
 
-/// The phases of `workflow`, as the preview lists them, along with any root-start warnings and
+/// Qualifies an implementation name against `workflow_pack` when it omits a pack prefix.
+fn qualify_impl(spec: Option<&str>, workflow_pack: Option<&str>) -> Option<String> {
+    let spec = spec?;
+    if spec.contains('/') {
+        Some(spec.to_string())
+    } else if let Some(pack) = workflow_pack {
+        Some(format!("{pack}/{spec}"))
+    } else {
+        Some(spec.to_string())
+    }
+}
+
+/// Returns the set of phase names reachable from `workflow.start_phase()` that the engine/daemon
+/// will actually run (excluding unreachable phases, unrunnable phases, and phases only reachable
+/// past an unrunnable phase). Mirrors `collide_core::engine::advance` and `next_phase.rs`.
+fn reachable_runnable_phases(workflow: &Workflow) -> BTreeSet<String> {
+    let mut runnable = BTreeSet::new();
+    let Some(start) = workflow.start_phase() else {
+        return runnable;
+    };
+    let mut queue = VecDeque::new();
+    let mut visited = BTreeSet::new();
+    queue.push_back((start, true));
+    while let Some((name, is_start)) = queue.pop_front() {
+        if !visited.insert(name) {
+            continue;
+        }
+        let Some(phase) = workflow.phases.get(name) else {
+            continue;
+        };
+        let allowed = if is_start {
+            cannot_run(name, phase).is_none()
+        } else {
+            matches!(phase, Phase::Human(_)) || cannot_run(name, phase).is_none()
+        };
+        if !allowed {
+            continue;
+        }
+        runnable.insert(name.to_string());
+        match phase {
+            Phase::Human(human) => {
+                for target in human.on.values() {
+                    if let Target::Name(next) = target
+                        && next != ASK_HUMAN
+                    {
+                        queue.push_back((next.as_str(), false));
+                    }
+                }
+            }
+            _ => match phase.then() {
+                Some(Then::Target(Target::Name(next))) if next != ASK_HUMAN => {
+                    queue.push_back((next.as_str(), false));
+                }
+                Some(Then::Target(_)) => {}
+                Some(Then::Decision(decision)) => {
+                    for target in decision.on.values() {
+                        if let Target::Name(next) = target
+                            && next != ASK_HUMAN
+                        {
+                            queue.push_back((next.as_str(), false));
+                        }
+                    }
+                }
+                None => {
+                    if let Some(next) = workflow.phases.next_after(name) {
+                        queue.push_back((next, false));
+                    }
+                }
+            },
+        }
+    }
+    runnable
+}
+
+/// The phases of `workflow` that the engine will run, along with any root-start warnings and
 /// resolved start info for checking per-task refusals (0.4; revision 22).
+///
+/// `warnings` and `starts` cover every declared phase so `run.preview` and `run.start` enforce
+/// identical start-location rules (including custom roles in repo packs). `phases` only contains
+/// phases in [`reachable_runnable_phases`], so the preview never lists a phase the engine will not run.
 fn preview_phases_with_starts<'a>(
     workflow: &Workflow,
     workflow_pack: Option<&str>,
     packs: &'a BTreeMap<String, PackManifest>,
 ) -> (Vec<PreviewPhase>, Vec<String>, Vec<PhaseStartInfo<'a>>) {
+    let runnable = reachable_runnable_phases(workflow);
     let mut phases = Vec::new();
     let mut warnings = Vec::new();
     let mut starts = Vec::new();
@@ -1781,11 +2008,13 @@ fn preview_phases_with_starts<'a>(
                 start_label = Some(default_start.as_str().to_string());
             }
         }
-        phases.push(PreviewPhase {
-            name: name.to_string(),
-            kind: phase.kind().into(),
-            start: start_label,
-        });
+        if runnable.contains(name) {
+            phases.push(PreviewPhase {
+                name: name.to_string(),
+                kind: phase.kind().into(),
+                start: start_label,
+            });
+        }
     }
     (phases, warnings, starts)
 }

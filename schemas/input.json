@@ -12566,6 +12566,17 @@
             "null"
           ]
         },
+        "claude_versions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentVersions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `claude` version in use and the latest published version (0.3, Two version chips),\npresent when at least one runnable phase uses `claude`."
+        },
         "expected_duration_secs": {
           "format": "uint64",
           "minimum": 0,

@@ -5676,6 +5676,11 @@ export interface RunPauseParams {
 export interface RunPreviewResult {
   badges?: PreviewBadge[]
   budget_usd?: number | null
+  /**
+   * The `claude` version in use and the latest published version (0.3, Two version chips),
+   * present when at least one runnable phase uses `claude`.
+   */
+  claude_versions?: AgentVersions | null
   expected_duration_secs?: number | null
   /**
    * What the workflow asks to do outside the machine (ts-0504-sg).

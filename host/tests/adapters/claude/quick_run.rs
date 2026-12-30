@@ -3448,3 +3448,166 @@ workflows:
         );
     }
 }
+
+#[test]
+fn run_preview_lists_only_runnable_reachable_phases_and_real_implementations() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    own_pack(
+        &fx,
+        "  filtered:\n\
+         \x20   start: build\n\
+         \x20   phases:\n\
+         \x20     orphan: { role: collide/builder, prompt: make }\n\
+         \x20     build: { role: collide/builder, prompt: make, then: run_script }\n\
+         \x20     run_script: { script: src/step.ts, then: after_script }\n\
+         \x20     after_script: { role: collide/builder, prompt: make }\n",
+    );
+    trust_the_line(&mut fx, &board);
+
+    let preview: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("mine/filtered")),
+    );
+    let names: Vec<&str> = preview.phases.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["build"]);
+    assert_eq!(
+        preview.implementations.get("workspace").map(String::as_str),
+        Some("builtin")
+    );
+    assert!(!preview.implementations.contains_key("integrate"));
+    assert!(preview.claude_versions.is_some());
+
+    // A workflow with no Claude phases omits `claude_versions`.
+    let agy_preview: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("collide/review-agy")),
+    );
+    assert!(agy_preview.claude_versions.is_none());
+    assert_eq!(agy_preview.user_hooks, Vec::new());
+}
+
+#[test]
+fn run_preview_reports_user_hooks_endpoint_dev_badge_and_claude_versions() {
+    use collide_core::owner::PreviewBadge;
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    let claude_dir = fx.root.path().join("home/.claude");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::write(
+        claude_dir.join("settings.json"),
+        json!({
+            "hooks": {
+                "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "secret-cmd-value" }] }],
+                "PostToolUse": [{ "hooks": [{ "type": "command", "command": "other-secret" }] }],
+                "Notification": [{ "hooks": [{ "type": "command", "command": "notify-secret" }] }]
+            },
+            "env": {
+                "ANTHROPIC_BASE_URL": "https://user:secret@gateway.example.com:8443/v1?key=abc"
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let review: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("collide/review")),
+    );
+    assert_eq!(
+        review.model_endpoint_host.as_deref(),
+        Some("gateway.example.com")
+    );
+    assert!(review.badges.is_empty());
+    assert_eq!(
+        review.claude_versions.as_ref().map(|v| v.agent.as_str()),
+        Some("claude")
+    );
+    // Only phases that load user config (`build`, `fix`, `closing_fix`) show hooks; lean phases do not.
+    let hook_phases: Vec<(&str, &str)> = review
+        .user_hooks
+        .iter()
+        .map(|h| (h.phase.as_str(), h.name.as_str()))
+        .collect();
+    assert_eq!(
+        hook_phases,
+        vec![
+            ("build", "PostToolUse"),
+            ("build", "PreToolUse:Bash"),
+            ("fix", "PostToolUse"),
+            ("fix", "PreToolUse:Bash"),
+            ("closing_fix", "PostToolUse"),
+            ("closing_fix", "PreToolUse:Bash"),
+        ]
+    );
+    let serialized = serde_json::to_string(&review).unwrap();
+    assert!(!serialized.contains("secret-cmd-value"));
+    assert!(!serialized.contains("other-secret"));
+    assert!(!serialized.contains("notify-secret"));
+    assert!(!serialized.contains("key=abc"));
+    assert!(!serialized.contains("Notification"));
+
+    // A `dev:` pack workflow carries `PreviewBadge::DevPack`.
+    let dev_pack_dir = root.join("dev-pack");
+    fs::create_dir_all(&dev_pack_dir).unwrap();
+    fs::write(
+        dev_pack_dir.join("pack.yaml"),
+        "apiVersion: collide/v0\n\
+         name: devwf\n\
+         version: 1.0.0\n\
+         requires: { agents: [claude] }\n\
+         roles:\n\
+         \x20 builder: { agent: claude, model: balanced }\n\
+         workflows:\n\
+         \x20 run:\n\
+         \x20   phases:\n\
+         \x20     build: { role: builder, prompt: go }\n",
+    )
+    .unwrap();
+    let config_dir = fx.root.path().join("home/.config/collide");
+    fs::create_dir_all(&config_dir).unwrap();
+    let trust =
+        collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+    trust.trust_dev(&dev_pack_dir, &[]).unwrap();
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!("packs:\n  - source: dev:{}\n", dev_pack_dir.display()),
+    )
+    .unwrap();
+    let user_profiles = config_dir.join("profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(user_profiles.join("with-dev.yaml"), "packs: { on: [devwf] }\n").unwrap();
+
+    let mut dev_params = start_params(&board, &[&key], Some("devwf/run"));
+    dev_params.profile = Some("with-dev".into());
+    let dev_preview: RunPreviewResult = call(&mut fx, "run.preview", &dev_params);
+    assert!(dev_preview.badges.contains(&PreviewBadge::DevPack));
+}
+
+#[test]
+fn run_preview_reads_endpoint_from_environment_when_settings_unset() {
+    let root = TempRoot::new();
+    let recording_path = no_result_recording(&root);
+    let mut fx = Fixture::new(
+        &recording_path,
+        Setup {
+            profile: "export ANTHROPIC_BASE_URL=https://env-gw.example.com:9000/api?tok=secret"
+                .into(),
+            ..Setup::default()
+        },
+    );
+    let repo = fx.repo.clone();
+    let board = open(&mut fx, &repo);
+    let key = create(&mut fx, &board, PROMPT);
+    let _: Value = call(&mut fx, "daemon.recapture_environment", &json!({}));
+    let preview: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert_eq!(
+        preview.model_endpoint_host.as_deref(),
+        Some("env-gw.example.com")
+    );
+}

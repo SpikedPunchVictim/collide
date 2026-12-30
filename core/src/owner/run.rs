@@ -298,6 +298,10 @@ pub struct RunPreviewResult {
     /// Warnings about the launch (e.g. a phase starting at the person's checkout; 0.4, revision 22).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The `claude` version in use and the latest published version (0.3, Two version chips),
+    /// present when at least one runnable phase uses `claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_versions: Option<crate::owner::AgentVersions>,
 }
 
 /// One task of a run, with its status when the run started.
