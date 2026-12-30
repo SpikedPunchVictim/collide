@@ -1,7 +1,7 @@
 ---
 id: ts-0375-zw
 kind: task
-status: active
+status: review
 title: "Build prompts from templates, artifacts and linked items"
 owners: []
 links:
