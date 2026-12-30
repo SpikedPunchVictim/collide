@@ -3071,3 +3071,286 @@ workflows:
         "expected both phases to launch with userwf/builder (model: fast -> userwf-fast-model), got: {models_seen:?}"
     );
 }
+
+#[test]
+fn untrusted_checkout_keeps_enabled_user_pack_in_profile_context() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Install, trust, and enable a user dev pack with settings and a pack profile.
+    let user_pack_dir = root.path().join("enabled-user-pack");
+    fs::create_dir_all(&user_pack_dir).unwrap();
+    fs::write(
+        user_pack_dir.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: userenabled
+version: 1.0.0
+config:
+  greeting:
+    type: string
+    default: hello
+profiles:
+  packprof:
+    description: user pack profile
+    config:
+      userenabled:
+        greeting: from-packprof
+"#,
+    )
+    .unwrap();
+    let config_dir = fx.root.path().join("home/.config/collide");
+    let board_config_dir = config_dir.join(format!("boards/{board}"));
+    fs::create_dir_all(&board_config_dir).unwrap();
+    let trust =
+        collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+    trust.trust_dev(&user_pack_dir, &[]).unwrap();
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!("packs:\n  - source: dev:{}\n", user_pack_dir.display()),
+    )
+    .unwrap();
+    fs::write(board_config_dir.join("packs.yaml"), "on: [userenabled]\n").unwrap();
+
+    // Also write a user profile listing the already-enabled user pack in `packs.on`.
+    let user_profiles = config_dir.join("profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("with-userenabled.yaml"),
+        "packs: { on: [userenabled] }\n",
+    )
+    .unwrap();
+
+    // Commit a repo pack with its own setting and profile WITHOUT trusting the line.
+    let repo_pack = fx.repo.join(".collide/packs/repopack");
+    fs::create_dir_all(&repo_pack).unwrap();
+    fs::write(
+        repo_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: repopack
+version: 1.0.0
+config:
+  secret:
+    type: string
+    default: hidden
+profiles:
+  repoprof:
+    description: repo pack profile
+    config:
+      repopack:
+        secret: from-repoprof
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/repopack\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(
+        &fx.repo,
+        &["commit", "-q", "-m", "untrusted repo pack change"],
+    );
+
+    let setting_of = |preview: &RunPreviewResult, key: &str| {
+        preview
+            .settings
+            .iter()
+            .find(|s| s.key == key)
+            .cloned()
+            .unwrap_or_else(|| panic!("missing setting `{key}` in {:?}", preview.settings))
+    };
+
+    // 1. User profile referencing already-enabled user pack succeeds in preview without duplicate-pack error,
+    //    and exposes the user pack's setting (not the untrusted repo pack's setting).
+    let mut params = start_params(&board, &[&key], None);
+    params.profile = Some("with-userenabled".into());
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    assert_eq!(
+        preview.profile.as_ref().map(|p| p.name.as_str()),
+        Some("with-userenabled")
+    );
+    let greeting = setting_of(&preview, "userenabled.greeting");
+    assert_eq!(greeting.value, json!("hello"));
+    assert_eq!(greeting.layer, collide_core::owner::SettingLayer::Default);
+    assert!(
+        !preview.settings.iter().any(|s| s.key == "repopack.secret"),
+        "untrusted repo pack setting must stay hidden: {:?}",
+        preview.settings
+    );
+
+    // 2. The enabled user pack's own profile remains visible on the untrusted checkout.
+    let mut pack_prof_params = start_params(&board, &[&key], None);
+    pack_prof_params.profile = Some("userenabled/packprof".into());
+    let pack_prof_preview: RunPreviewResult = call(&mut fx, "run.preview", &pack_prof_params);
+    assert_eq!(
+        pack_prof_preview.profile.as_ref().map(|p| p.name.as_str()),
+        Some("userenabled/packprof")
+    );
+    assert_eq!(
+        setting_of(&pack_prof_preview, "userenabled.greeting").value,
+        json!("from-packprof")
+    );
+
+    // 3. The untrusted repo pack's profile stays hidden.
+    let mut repo_prof_params = start_params(&board, &[&key], None);
+    repo_prof_params.profile = Some("repopack/repoprof".into());
+    let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &repo_prof_params);
+    assert_eq!(err_code, code::CONFLICT);
+    assert!(
+        err_msg.contains("repopack/repoprof"),
+        "expected unknown profile error mentioning `repopack/repoprof`, got: {err_msg}"
+    );
+
+    // 4. Starting a run with the user profile succeeds without a duplicate-pack-name error.
+    let start_res = start(&mut fx, &params);
+    let RunStartResult::Started { run } = start_res else {
+        panic!("expected run.start to succeed on untrusted checkout, got: {start_res:?}");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+}
+
+#[test]
+fn profile_fast_override_works_without_fast_in_models_yaml_and_does_not_leak() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    let models_path = fx.root.path().join("home/.config/collide/models.yaml");
+    let _ = fs::remove_file(&models_path);
+
+    let model_log = root.path().join("models-no-fast.log");
+    let orig = fs::read_to_string(&fx.claude.path).unwrap();
+    let wrapped = orig.replacen(
+        "#!/bin/sh\n",
+        &format!(
+            "#!/bin/sh\nprev=''\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '--model' ]; then echo \"$arg\" >> '{}'; fi\n  prev=\"$arg\"\ndone\n",
+            model_log.display()
+        ),
+        1,
+    );
+    let tmp = fx.claude.path.with_extension("new");
+    fs::write(&tmp, wrapped).unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&tmp).unwrap();
+    fs::rename(&tmp, &fx.claude.path).unwrap();
+
+    let wf_pack = fx.repo.join(".collide/packs/mine");
+    fs::create_dir_all(wf_pack.join("prompts")).unwrap();
+    fs::write(wf_pack.join("prompts/make.md"), "Do the work.\n").unwrap();
+    fs::write(
+        wf_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: mine
+version: 1.0.0
+prompts:
+  make: prompts/make.md
+workflows:
+  two_phase:
+    start: make
+    phases:
+      make:
+        role: collide/builder
+        prompt: make
+        then: polish
+      polish:
+        role: collide/builder
+        prompt: make
+"#,
+    )
+    .unwrap();
+
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::write(
+        profiles_dir.join("fast-only.yaml"),
+        "models: { fast: haiku }\n",
+    )
+    .unwrap();
+    let user_profiles = fx.root.path().join("home/.config/collide/profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("bad-fast.yaml"),
+        "models: { fast: '../evil' }\n",
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/mine\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "fast override without models.yaml"]);
+    trust_the_line(&mut fx, &board);
+
+    // 1. Unsafe override on `fast` is still refused even with models.yaml absent.
+    let mut bad_params = start_params(&board, &[&key], Some("mine/two_phase"));
+    bad_params.profile = Some("bad-fast".into());
+    let RunStartResult::Refused { problems } = start(&mut fx, &bad_params) else {
+        panic!("expected bad-fast profile to be refused");
+    };
+    let joined = problems
+        .iter()
+        .map(|p| p.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    assert!(
+        joined.contains("../evil"),
+        "expected refusal mentioning `../evil`, got: {joined}"
+    );
+    fs::remove_file(user_profiles.join("bad-fast.yaml")).unwrap();
+
+    // 2. With models.yaml absent, `fast: haiku` succeeds and is honored for `fast` phases.
+    let mut fast_params = start_params(&board, &[&key], Some("mine/two_phase"));
+    fast_params.profile = Some("fast-only".into());
+    let fast_res = start(&mut fx, &fast_params);
+    let RunStartResult::Started { run } = fast_res else {
+        panic!("expected mine/two_phase to start with models.yaml absent and profile models.fast, got: {fast_res:?}");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+
+    let seen_fast: Vec<String> = fs::read_to_string(&model_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        seen_fast,
+        vec!["haiku", "haiku"],
+        "expected fast phases to receive profile override `haiku` without models.yaml: {seen_fast:?}"
+    );
+
+    // 3. With models.yaml omitting `fast` (defining only `balanced` and `strong`), `run.start` on
+    //    `collide/review` succeeds and does NOT leak `haiku` into `balanced`/`strong` phases.
+    fs::write(
+        &models_path,
+        "tools:\n  claude:\n    balanced: { name: sonnet }\n    strong: { name: opus }\n",
+    )
+    .unwrap();
+    let _ = fs::remove_file(&model_log);
+    let second_key = create(&mut fx, &board, "second task for non-leaking check");
+    let mut review_params = start_params(&board, &[&second_key], Some("collide/review"));
+    review_params.profile = Some("fast-only".into());
+    let RunStartResult::Started { run: review_run } = start(&mut fx, &review_params) else {
+        panic!("expected collide/review to start with models.yaml omitting fast");
+    };
+    let _ask = wait_item(&mut fx, &review_run, QueueKind::AskHuman);
+    let seen_review: Vec<String> = fs::read_to_string(&model_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert!(
+        seen_review.len() >= 2,
+        "expected build and review launches to record --model, got: {seen_review:?}"
+    );
+    assert_eq!(
+        seen_review[0], "sonnet",
+        "collide/builder (balanced) must not get haiku: {seen_review:?}"
+    );
+    assert_eq!(
+        seen_review[1], "opus",
+        "collide/reviewer (strong) must not get haiku: {seen_review:?}"
+    );
+}

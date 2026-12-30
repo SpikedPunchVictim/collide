@@ -1485,17 +1485,25 @@ impl FileRuns {
                     problems.push(problem(error.to_string()));
                     None
                 }
-                Ok(models) => match collide_core::resolve::resolve_model_alias(
-                    chosen,
-                    &models.mapping_for("claude"),
-                    None,
-                ) {
-                    Ok(model) => Some(model),
-                    Err(error) => {
-                        problems.push(problem(error.to_string()));
+                Ok(models) => {
+                    let mapping = models.mapping_for("claude");
+                    if profile.is_some_and(|p| p.models.contains_key(chosen)) {
+                        if let Err(error) = collide_core::profile::resolve_profile_model(
+                            chosen, profile, &mapping, None,
+                        ) {
+                            problems.push(problem(error.to_string()));
+                        }
                         None
+                    } else {
+                        match collide_core::resolve::resolve_model_alias(chosen, &mapping, None) {
+                            Ok(model) => Some(model),
+                            Err(error) => {
+                                problems.push(problem(error.to_string()));
+                                None
+                            }
+                        }
                     }
-                },
+                }
             },
         };
         if let Some(message) = budget_problem(budget_usd) {

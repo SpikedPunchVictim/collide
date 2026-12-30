@@ -3971,25 +3971,31 @@ impl BoardTaskOps for DaemonTaskOps {
             ctx.board_workflow = current.line.board.workflow.clone();
             ctx.repo_config = current.line.config.clone();
         }
+        let trusted_or_local_pack = |pack: &crate::board_load::LoadedPack| {
+            matches!(
+                pack.origin,
+                crate::board_load::PackOrigin::Builtin | crate::board_load::PackOrigin::User
+            ) || line_trusted
+        };
         ctx.pack_profiles = current
             .line
             .packs
             .iter()
-            .filter(|pack| pack.origin == crate::board_load::PackOrigin::Builtin || line_trusted)
+            .filter(|pack| trusted_or_local_pack(pack))
             .map(|pack| (pack.name.clone(), pack.manifest.profiles.clone()))
             .collect();
         ctx.pack_settings = current
             .line
             .packs
             .iter()
-            .filter(|pack| pack.origin == crate::board_load::PackOrigin::Builtin || line_trusted)
+            .filter(|pack| trusted_or_local_pack(pack))
             .map(|pack| (pack.name.clone(), pack.manifest.config.clone()))
             .collect();
         ctx.pack_origins = current
             .line
             .packs
             .iter()
-            .filter(|pack| pack.origin == crate::board_load::PackOrigin::Builtin || line_trusted)
+            .filter(|pack| trusted_or_local_pack(pack))
             .map(|pack| (pack.name.clone(), pack.origin))
             .collect();
         if let Some(scope) = current.context.user.as_ref() {
