@@ -154,6 +154,10 @@ export interface OverviewPageProps {
   readonly waitMsByRun?: ReadonlyMap<string, number | null>
   /** The delay before the loading bars show; a test passes 0 to draw them at once. */
   readonly loadingDelayMs?: number
+  /** Starts with Full view enabled; used by SSR tests. */
+  readonly defaultFull?: boolean
+  /** Runs initially pinned open outside a lens; used by SSR tests. */
+  readonly defaultOpenedRuns?: ReadonlySet<string>
 }
 
 const itemsOf = (sections: readonly OverviewSection[]) => sections.flatMap((section) => section.items)
@@ -182,6 +186,8 @@ export function OverviewPage(props: OverviewPageProps) {
     ui,
     waitMsByRun,
     loadingDelayMs,
+    defaultFull = false,
+    defaultOpenedRuns,
   } = props
   const uiState = useSyncExternalStore(
     ui === undefined ? NOOP_SUBSCRIBE : ui.subscribe,
@@ -197,7 +203,7 @@ export function OverviewPage(props: OverviewPageProps) {
   const { run } = state
   const kept = useKeptStore(null)
   const [linesState, dispatchLines] = useReducer(linesReducer, kept, loadLinesState)
-  const [openedRuns, setOpenedRuns] = useState<ReadonlySet<string>>(new Set())
+  const [openedRuns, setOpenedRuns] = useState<ReadonlySet<string>>(() => defaultOpenedRuns ?? new Set())
   useEffect(() => {
     if (state.loading || state.readAt === null) return
     dispatchLines({ type: 'sync_boards', boards: state.boards })
@@ -281,7 +287,7 @@ export function OverviewPage(props: OverviewPageProps) {
   /** The open row was closed, and no other was opened. */
   const [shut, setShut] = useState(false)
   /** The open run has the page to itself. */
-  const [full, setFull] = useState(false)
+  const [full, setFull] = useState(defaultFull)
   const [taskOpen, setTaskOpen] = useState(false)
   /** What the last answer did, kept while the page goes on to the next thing that waits. */
   const [said, setSaid] = useState<{ run: string; words: string } | null>(null)
@@ -548,10 +554,23 @@ export function OverviewPage(props: OverviewPageProps) {
               revealedSet.has(each.id),
           ),
         )
+  const visibleBands =
+    bands === null
+      ? null
+      : full && open !== null
+        ? bands
+            .map((band) => ({ ...band, rows: band.rows.filter((row) => row.run.id === open.id) }))
+            .filter((band) => band.rows.length > 0)
+        : bands
   const openedOutsideLens =
     bands === null
       ? []
-      : runs.filter((each) => !bandedRunIds.has(each.id) && isRunPinnedOpen(each.id, openedRuns, uiState))
+      : runs.filter(
+          (each) =>
+            !bandedRunIds.has(each.id) &&
+            isRunPinnedOpen(each.id, openedRuns, uiState) &&
+            (!full || open === null || each.id === open.id),
+        )
   /** The open row is drawn: no filter, lens, or folded project hides it. */
   const openShows =
     bands !== null
@@ -787,8 +806,9 @@ export function OverviewPage(props: OverviewPageProps) {
                 })}
               </section>
             )}
+            {visibleBands === null || (full && open !== null && visibleBands.length === 0) ? null : (
             <div role="region" aria-label={`Tracks lens: ${tracksLens?.title ?? ''}`} className="flex flex-col gap-4">
-              {bands.map((band) => (
+              {visibleBands.map((band) => (
                 <section key={band.notGrouped ? '__not-grouped__' : band.name} aria-label={band.name} className="flex flex-col gap-2">
                   <div className="flex flex-wrap items-baseline gap-2">
                     <h2 className="text-sm font-semibold">{band.name}</h2>
@@ -851,6 +871,7 @@ export function OverviewPage(props: OverviewPageProps) {
                 </section>
               ))}
             </div>
+            )}
             {openedOutsideLens.length === 0 ? null : (
               <section aria-label="Opened outside lens" className="flex flex-col gap-2">
                 <h2 className="text-sm font-semibold">Opened outside lens</h2>

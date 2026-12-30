@@ -193,7 +193,13 @@ function renderOverview(
   store: UiStore,
   runs: readonly RunSummary[] = ALL_RUNS,
   items: readonly QueueItem[] = QUEUE_ITEMS,
+  options?: {
+    readonly run?: RunSummary | null
+    readonly defaultFull?: boolean
+    readonly defaultOpenedRuns?: ReadonlySet<string>
+  },
 ): string {
+  const openRun = options?.run ?? null
   const state = {
     ...initialLoopState(),
     loading: false,
@@ -202,6 +208,16 @@ function renderOverview(
     boards: [{ id: 'b-larder', root: '/repo', lines: [{ ref_name: 'main', head: 'abc', default: true }], trusted: true }],
     runs: [...runs],
     items: [...items],
+    run: openRun,
+    followed:
+      openRun === null
+        ? null
+        : {
+            board: openRun.board,
+            task: openRun.tasks[0]?.key ?? null,
+            prompt: null,
+            run: openRun.id,
+          },
   }
   const noop = () => {}
   return renderToString(
@@ -244,6 +260,8 @@ function renderOverview(
       drawer={null}
       ui={store}
       waitMsByRun={WAIT_MS_BY_RUN}
+      defaultFull={options?.defaultFull}
+      defaultOpenedRuns={options?.defaultOpenedRuns}
     />,
   )
 }
@@ -797,6 +815,90 @@ describe('TracksChip controls and actions', () => {
     expect(clearQueueBtn).not.toBeNull()
     clearQueueBtn!()
     expect(store.get().screen.highlight.queue).toBeNull()
+  })
+})
+
+describe('Full view with an active Tracks lens', () => {
+  test('when the open run is inside a band, shows only that run and its band while hiding other bands, runs, and openedOutsideLens', () => {
+    const store = makeStore()
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Build speed',
+      groups: [
+        { name: 'Slow', ids: ['R-102', 'R-108'], reason: 'over 20 min' },
+        { name: 'Fast', ids: ['R-105', 'R-109'], reason: 'under 6 min' },
+      ],
+      rest: 'hide',
+    })
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    const r108 = ALL_RUNS.find((run) => run.id === 'R-108')!
+
+    const normalHtml = renderOverview(store, ALL_RUNS, QUEUE_ITEMS, { run: r108, defaultFull: false })
+    expect(normalHtml).toContain('Full view')
+    expect(normalHtml).toContain('aria-label="Slow"')
+    expect(normalHtml).toContain('aria-label="Fast"')
+    expect(normalHtml).toContain('aria-label="Opened outside lens"')
+    expect(normalHtml).toContain(larder(2))
+    expect(normalHtml).toContain(larder(5))
+    expect(normalHtml).toContain(larder(10))
+
+    const fullHtml = renderOverview(store, ALL_RUNS, QUEUE_ITEMS, { run: r108, defaultFull: true })
+    expect(fullHtml).toContain('Back to all runs')
+    expect(fullHtml).toContain('aria-label="Tracks lens: Build speed"')
+    expect(fullHtml).toContain('aria-label="Slow"')
+    expect(fullHtml).toContain('1 run')
+    expect(fullHtml).toContain(larder(8))
+    expect(fullHtml).not.toContain(larder(2))
+    expect(fullHtml).not.toContain('aria-label="Fast"')
+    expect(fullHtml).not.toContain(larder(5))
+    expect(fullHtml).not.toContain(larder(9))
+    expect(fullHtml).not.toContain('aria-label="Opened outside lens"')
+    expect(fullHtml).not.toContain(larder(10))
+    expect(fullHtml).not.toContain('aria-label="Waiting items"')
+  })
+
+  test('when the open run is in openedOutsideLens, shows only that run under Opened outside lens while hiding lens bands and other outside runs', () => {
+    const store = makeStore()
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Build speed',
+      groups: [
+        { name: 'Slow', ids: ['R-102', 'R-108'], reason: 'over 20 min' },
+        { name: 'Fast', ids: ['R-105', 'R-109'], reason: 'under 6 min' },
+      ],
+      rest: 'hide',
+    })
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    const r110 = ALL_RUNS.find((run) => run.id === 'R-110')!
+    const pinnedOutside = new Set(['R-107'])
+
+    const normalHtml = renderOverview(store, ALL_RUNS, QUEUE_ITEMS, {
+      run: r110,
+      defaultFull: false,
+      defaultOpenedRuns: pinnedOutside,
+    })
+    expect(normalHtml).toContain('aria-label="Tracks lens: Build speed"')
+    expect(normalHtml).toContain('aria-label="Opened outside lens"')
+    expect(normalHtml).toContain(larder(7))
+    expect(normalHtml).toContain(larder(10))
+
+    const fullHtml = renderOverview(store, ALL_RUNS, QUEUE_ITEMS, {
+      run: r110,
+      defaultFull: true,
+      defaultOpenedRuns: pinnedOutside,
+    })
+    expect(fullHtml).toContain('Back to all runs')
+    expect(fullHtml).toContain('aria-label="Opened outside lens"')
+    expect(fullHtml).toContain(larder(10))
+    expect(fullHtml).not.toContain(larder(7))
+    expect(fullHtml).not.toContain('aria-label="Tracks lens: Build speed"')
+    expect(fullHtml).not.toContain('aria-label="Slow"')
+    expect(fullHtml).not.toContain('aria-label="Fast"')
+    expect(fullHtml).not.toContain(larder(2))
+    expect(fullHtml).not.toContain(larder(8))
+    expect(fullHtml).not.toContain(larder(5))
+    expect(fullHtml).not.toContain(larder(9))
+    expect(fullHtml).not.toContain('aria-label="Waiting items"')
   })
 })
 
