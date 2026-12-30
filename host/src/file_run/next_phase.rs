@@ -106,13 +106,16 @@ impl FileRuns {
             .split_once('/')
             .map(|(p, _)| p)
             .unwrap_or("collide");
-        let pack_loaded = self.read_pack_files(&quick.board, &ctx.repo, pack_name).ok();
+        let pack_loaded = self
+            .read_pack_files_with_extra(&quick.board, &ctx.repo, pack_name, &quick.extra_packs)
+            .ok();
         let profile = quick.profile_def();
         let (role_key, role, definition) = self.resolve_phase_role(
             &quick.board,
             &ctx.repo,
             pack_name,
             pack_loaded.as_ref(),
+            &quick.extra_packs,
             &agent.role,
             profile,
         );
@@ -169,6 +172,7 @@ impl FileRuns {
         repo: &str,
         pack_name: &str,
         workflow_pack: Option<&(PackManifest, PathBuf)>,
+        extra_packs: &[super::quick_run::PinnedPack],
         agent_role: &str,
         profile: Option<&collide_core::profile::Profile>,
     ) -> (String, Option<collide_core::pack::Role>, Option<String>) {
@@ -186,7 +190,7 @@ impl FileRuns {
         } else if role_key == BUILDER_ROLE_NAME {
             (Some(builder_role()), None)
         } else {
-            match self.read_pack_files(board, repo, role_pack) {
+            match self.read_pack_files_with_extra(board, repo, role_pack, extra_packs) {
                 Ok((manifest, dir)) => (manifest.roles.get(local_role).cloned(), Some(dir)),
                 Err(_) => (None, None),
             }
@@ -472,8 +476,12 @@ impl FileRuns {
                     .split_once('/')
                     .map(|(p, _)| p)
                     .unwrap_or("collide");
-                let (_, pack_dir) =
-                    self.read_pack_files(&quick.board, &live.ctx.repo, pack_name)?;
+                let (_, pack_dir) = self.read_pack_files_with_extra(
+                    &quick.board,
+                    &live.ctx.repo,
+                    pack_name,
+                    &quick.extra_packs,
+                )?;
                 let payload = build_decision_payload(
                     pack_name,
                     &last,
@@ -635,7 +643,12 @@ impl FileRuns {
             .split_once('/')
             .map(|(p, _)| p)
             .unwrap_or("collide");
-        let pack_loaded = self.read_pack_files(&quick.board, &live.ctx.repo, pack_name);
+        let pack_loaded = self.read_pack_files_with_extra(
+            &quick.board,
+            &live.ctx.repo,
+            pack_name,
+            &quick.extra_packs,
+        );
         let phase_def = table.phases.get(name);
         let next_phase_id = phase_id(name, round);
         let next_phase_dir = self
@@ -701,6 +714,7 @@ impl FileRuns {
                     &live.ctx.repo,
                     pack_name,
                     pack_loaded.as_ref().ok(),
+                    &quick.extra_packs,
                     &agent.role,
                     profile,
                 );

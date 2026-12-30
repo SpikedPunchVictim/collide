@@ -518,16 +518,16 @@ impl FileRuns {
         } else {
             None
         };
-        let (resolved_profile, profile_ctx, _extra_packs) =
+        let (resolved_profile, profile_ctx, extra_packs) =
             self.resolve_run_profile(params, board_root, first_task.as_ref())?;
         let (workflow, workflow_layer) = pick_workflow(
             params.workflow.as_deref(),
             resolved_profile.as_ref(),
             &profile_ctx,
         );
-        let table = self.read_workflow(&params.board, board_root, workflow)?;
+        let table = self.read_workflow(&params.board, board_root, workflow, &extra_packs)?;
         let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
-        let packs_map = self.loaded_packs_map(&params.board, board_root);
+        let packs_map = self.loaded_packs_map(&params.board, board_root, &extra_packs);
         if params.tasks.len() > 1
             && let Some(tag) = workflow_task_ref(&table, workflow_pack, &packs_map)
         {
@@ -543,7 +543,14 @@ impl FileRuns {
             .unwrap_or_default();
         launch_given.extend(params.launch.clone());
         let (launch, _) = self
-            .pack_prompts(&params.board, board_root, workflow, &table, &launch_given)
+            .pack_prompts(
+                &params.board,
+                board_root,
+                workflow,
+                &table,
+                &launch_given,
+                &extra_packs,
+            )
             .map_err(|problems| problems.join("; "))?;
         let mut checkout_problems = Vec::new();
         let line = match self.checkout_base(board_root, &mut checkout_problems) {
@@ -776,7 +783,23 @@ impl FileRuns {
         ))
     }
 
-    fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String> {
+    fn read_workflow(
+        &self,
+        board: &str,
+        root: &str,
+        name: &str,
+        extra_packs: &[PinnedPack],
+    ) -> Result<Workflow, String> {
+        if let Some((pack_name, workflow_name)) = name.rsplit_once('/')
+            && let Some(pinned) = extra_packs.iter().find(|p| p.name == pack_name)
+        {
+            return pinned
+                .manifest
+                .workflows
+                .get(workflow_name)
+                .cloned()
+                .ok_or_else(|| format!("pack `{pack_name}` has no workflow `{workflow_name}`"));
+        }
         self.task_ops
             .get()
             .ok_or_else(|| "the daemon has no board to read workflows from yet".to_string())?
@@ -793,10 +816,11 @@ impl FileRuns {
         workflow: &str,
         table: &Workflow,
         given: &BTreeMap<String, serde_json::Value>,
+        extra_packs: &[PinnedPack],
     ) -> Result<(BTreeMap<String, serde_json::Value>, Option<String>), Vec<String>> {
         let pack_name = workflow.split_once('/').map_or("collide", |(pack, _)| pack);
         let (manifest, pack_dir) = self
-            .read_pack_files(board, root, pack_name)
+            .read_pack_files_with_extra(board, root, pack_name, extra_packs)
             .map_err(|message| vec![message])?;
         let launch = resolve_launch(&manifest.launch, given)
             .map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>())?;
@@ -854,6 +878,19 @@ impl FileRuns {
             .pack_files(board, root, pack_name)
     }
 
+    pub(super) fn read_pack_files_with_extra(
+        &self,
+        board: &str,
+        root: &str,
+        pack_name: &str,
+        extra_packs: &[PinnedPack],
+    ) -> Result<(collide_core::pack::PackManifest, std::path::PathBuf), String> {
+        if let Some(pinned) = extra_packs.iter().find(|p| p.name == pack_name) {
+            return Ok((pinned.manifest.clone(), pinned.dir.clone()));
+        }
+        self.read_pack_files(board, root, pack_name)
+    }
+
     fn check_quick(
         &self,
         params: &RunStartParams,
@@ -890,7 +927,7 @@ impl FileRuns {
             resolved_profile.as_ref(),
             &profile_ctx,
         );
-        let table = match self.read_workflow(&params.board, board_root, workflow) {
+        let table = match self.read_workflow(&params.board, board_root, workflow, &extra_packs) {
             Ok(table) => {
                 problems.extend(not_startable(workflow, &table).map(problem));
                 Some(table)
@@ -906,7 +943,7 @@ impl FileRuns {
             many => {
                 if let Some(t) = &table {
                     let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
-                    let packs_map = self.loaded_packs_map(&params.board, board_root);
+                    let packs_map = self.loaded_packs_map(&params.board, board_root, &extra_packs);
                     if let Some(tag) = workflow_task_ref(t, workflow_pack, &packs_map) {
                         problems.push(problem(format!(
                             "workflow `{workflow}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
@@ -972,9 +1009,16 @@ impl FileRuns {
             .unwrap_or_default();
         launch_given.extend(params.launch.clone());
         let prompts = table.as_ref().and_then(|table| {
-            self.pack_prompts(&params.board, board_root, workflow, table, &launch_given)
-                .map_err(|found| problems.extend(found.into_iter().map(problem)))
-                .ok()
+            self.pack_prompts(
+                &params.board,
+                board_root,
+                workflow,
+                table,
+                &launch_given,
+                &extra_packs,
+            )
+            .map_err(|found| problems.extend(found.into_iter().map(problem)))
+            .ok()
         });
         let (task, (root, base_branch, base_commit)) = (task?, base?);
         let task_key = single_key?;
@@ -1129,12 +1173,19 @@ impl FileRuns {
         &self,
         board: &str,
         root: &str,
+        extra_packs: &[PinnedPack],
     ) -> BTreeMap<String, collide_core::pack::PackManifest> {
-        self.task_ops
+        let mut map: BTreeMap<String, collide_core::pack::PackManifest> = self
+            .task_ops
             .get()
             .and_then(|ops| ops.loaded_packs(board, root).ok())
             .map(|packs| packs.into_iter().map(|(name, m, _)| (name, m)).collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for pinned in extra_packs {
+            map.entry(pinned.name.clone())
+                .or_insert_with(|| pinned.manifest.clone());
+        }
+        map
     }
 
     /// Once the run is recorded: links it to its board and task, claims it atomically under [`FileRuns::claims`], and

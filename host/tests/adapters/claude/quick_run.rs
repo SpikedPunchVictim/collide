@@ -2909,3 +2909,165 @@ workflows:
     assert_eq!(seen[0], "haiku", "init_start_phase must apply profile models.fast override: {seen:?}");
     assert_eq!(seen[1], "haiku", "stage_phase must apply profile models.fast override: {seen:?}");
 }
+
+#[test]
+fn user_profile_packs_on_resolves_workflow_prompt_role_and_decision() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Override models.yaml so we can observe `userwf`'s `builder` role (`model: fast`) vs `collide/builder` (`balanced`).
+    let models_path = fx.root.path().join("home/.config/collide/models.yaml");
+    fs::write(
+        &models_path,
+        "tools:\n  claude:\n    fast: { name: userwf-fast-model }\n    balanced: { name: sonnet }\n    strong: { name: opus }\n",
+    )
+    .unwrap();
+
+    // Wrap the fake claude executable to log `--model <value>` for each phase launch.
+    let model_log = root.path().join("extra-packs-models.log");
+    let orig = fs::read_to_string(&fx.claude.path).unwrap();
+    let wrapped = orig.replacen(
+        "#!/bin/sh\n",
+        &format!(
+            "#!/bin/sh\nprev=''\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '--model' ]; then echo \"$arg\" >> '{}'; fi\n  prev=\"$arg\"\ndone\n",
+            model_log.display()
+        ),
+        1,
+    );
+    let tmp = fx.claude.path.with_extension("new");
+    fs::write(&tmp, wrapped).unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&tmp).unwrap();
+    fs::rename(&tmp, &fx.claude.path).unwrap();
+
+    // User dev pack providing a workflow (`userwf/two_step`), launch schema, role, prompts, and decision script.
+    let decision_marker = root.path().join("userwf-decision-ran.log");
+    let wf_pack_dir = root.path().join("userwf-pack");
+    fs::create_dir_all(wf_pack_dir.join("prompts")).unwrap();
+    fs::create_dir_all(wf_pack_dir.join("agents")).unwrap();
+    fs::write(
+        wf_pack_dir.join("agents/builder.md"),
+        "You are userwf's builder role.\n",
+    )
+    .unwrap();
+    fs::write(
+        wf_pack_dir.join("prompts/first.md"),
+        "First step with greeting {{ launch.greeting }}.\n",
+    )
+    .unwrap();
+    fs::write(
+        wf_pack_dir.join("prompts/second.md"),
+        "Second step with greeting {{ launch.greeting }}.\n",
+    )
+    .unwrap();
+    fs::write(
+        wf_pack_dir.join("decide.js"),
+        format!(
+            "const fs = require('node:fs');\nfs.writeFileSync({}, 'decided\\n');\nfs.writeFileSync(process.env.COLLIDE_RESULT, JSON.stringify({{ status: 'ok', outputs: {{ token: 'second' }} }}));\n",
+            serde_json::to_string(&decision_marker.to_string_lossy().into_owned()).unwrap()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        wf_pack_dir.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: userwf
+version: 1.0.0
+launch:
+  greeting: { type: string, default: "hello" }
+roles:
+  builder:
+    agent: claude
+    definition: agents/builder.md
+    model: fast
+prompts:
+  first: prompts/first.md
+  second: prompts/second.md
+workflows:
+  two_step:
+    start: first
+    phases:
+      first:
+        role: builder
+        prompt: first
+        then:
+          script: decide.js
+          tokens: [second]
+          on:
+            second: second
+      second:
+        role: builder
+        prompt: second
+"#,
+    )
+    .unwrap();
+
+    // Install and trust the user dev pack WITHOUT enabling it in boards/<board>/packs.yaml.
+    let config_dir = fx.root.path().join("home/.config/collide");
+    fs::create_dir_all(&config_dir).unwrap();
+    let trust =
+        collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+    trust.trust_dev(&wf_pack_dir, &[]).unwrap();
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!("packs:\n  - source: dev:{}\n", wf_pack_dir.display()),
+    )
+    .unwrap();
+
+    // User profile switches `userwf` on (user profiles may only set description, packs, and config).
+    let user_profiles = config_dir.join("profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("with-userwf.yaml"),
+        "packs: { on: [userwf] }\n",
+    )
+    .unwrap();
+
+    // Preview with default launch value from `userwf`'s launch schema.
+    let mut default_params = start_params(&board, &[&key], Some("userwf/two_step"));
+    default_params.profile = Some("with-userwf".into());
+    let default_preview: RunPreviewResult = call(&mut fx, "run.preview", &default_params);
+    assert_eq!(default_preview.workflow, "userwf/two_step");
+    assert_eq!(default_preview.launch.get("greeting"), Some(&json!("hello")));
+
+    // Preview and start with explicit launch override.
+    let mut params = start_params(&board, &[&key], Some("userwf/two_step"));
+    params.profile = Some("with-userwf".into());
+    params
+        .launch
+        .insert("greeting".into(), json!("from-launch"));
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    assert_eq!(preview.workflow, "userwf/two_step");
+    assert_eq!(preview.launch.get("greeting"), Some(&json!("from-launch")));
+    let phase_names: Vec<&str> = preview.phases.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(phase_names, vec!["first", "second"]);
+
+    // Multi-task preview also succeeds using loaded_packs_map (with extra_packs merged).
+    let second_key = create(&mut fx, &board, "second task for multi preview");
+    let mut multi_params = start_params(&board, &[&key, &second_key], Some("userwf/two_step"));
+    multi_params.profile = Some("with-userwf".into());
+    let multi_preview: RunPreviewResult = call(&mut fx, "run.preview", &multi_params);
+    assert_eq!(multi_preview.workflow, "userwf/two_step");
+
+    // Start the run and verify both phases launch with `userwf`'s role and the decision script runs.
+    let start_res = start(&mut fx, &params);
+    let RunStartResult::Started { run } = start_res else {
+        panic!("expected run to start under user profile `with-userwf`, got: {start_res:?}");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    assert!(
+        decision_marker.exists(),
+        "decision script from extra_packs workflow pack must run"
+    );
+    let models_seen: Vec<String> = fs::read_to_string(&model_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        models_seen,
+        vec!["userwf-fast-model", "userwf-fast-model"],
+        "expected both phases to launch with userwf/builder (model: fast -> userwf-fast-model), got: {models_seen:?}"
+    );
+}
