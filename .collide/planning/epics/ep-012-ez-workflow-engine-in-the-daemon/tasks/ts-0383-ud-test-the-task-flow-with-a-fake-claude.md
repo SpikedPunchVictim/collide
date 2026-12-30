@@ -1,7 +1,7 @@
 ---
 id: ts-0383-ud
 kind: task
-status: ready
+status: active
 title: "Test the task flow with a fake Claude"
 owners: []
 links:
