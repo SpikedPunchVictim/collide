@@ -59,6 +59,9 @@ export interface OverviewPageProps {
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
   readonly waitingSignal?: number
+  /** Request to open a specific run from outside the page (e.g., command palette, ts-0431-nc). */
+  readonly openRunRequest?: { readonly id: string; readonly n: number } | null
+  readonly onOpenRunRequestTaken?: () => void
   /** The delay before the loading bars show; a test passes 0 to draw them at once. */
   readonly loadingDelayMs?: number
 }
@@ -77,6 +80,8 @@ export function OverviewPage(props: OverviewPageProps) {
     onShowTasks,
     drawer,
     waitingSignal = 0,
+    openRunRequest = null,
+    onOpenRunRequestTaken,
     loadingDelayMs,
   } = props
   const { run } = state
@@ -144,8 +149,22 @@ export function OverviewPage(props: OverviewPageProps) {
   const shownId = run?.id ?? null
   const openId = shut ? null : (item?.id ?? shownId)
 
-  // The page opens on the run the person chose while it goes or waits, else on what has waited longest.
+  // An explicit run request (e.g. from the command palette) clears obscuring state and wins over the arrival effect.
   const arrived = useRef(false)
+  const takenRunReq = useRef<number | null>(null)
+  useEffect(() => {
+    if (openRunRequest == null || takenRunReq.current === openRunRequest.n) return
+    takenRunReq.current = openRunRequest.n
+    arrived.current = true
+    onOpenRunRequestTaken?.()
+    if (!listed.has(openRunRequest.id)) onFilter('all')
+    const holds = sections.find((each) => each.runs.some((one) => one.run.id === openRunRequest.id))
+    if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    setFull(false)
+    pickRun(openRunRequest.id)
+  })
+
+  // The page opens on the run the person chose while it goes or waits, else on what has waited longest.
   useEffect(() => {
     if (arrived.current || state.loading || run === null) return
     arrived.current = true

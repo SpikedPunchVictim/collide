@@ -1,5 +1,5 @@
 import { ListState } from './components/list-state.tsx'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceDecl } from './tasks/types.ts'
 import { Button } from '@/components/ui/button'
 import { AskButton } from './ask/AskButton.tsx'
@@ -313,30 +313,42 @@ function Window({
     drawerCanBack: false,
     drawerHasEdge: false,
     hasCards: false,
+    boardLayout: false,
   })
   const [openTaskRequest, setOpenTaskRequest] = useState<{ key: string; n: number } | null>(null)
+  const nextRunReq = useRef(0)
+  const [openRunRequest, setOpenRunRequest] = useState<{ id: string; n: number } | null>(null)
+  const nextFiltersReq = useRef(0)
+  const [openFiltersRequest, setOpenFiltersRequest] = useState<number | null>(null)
+  const DRAWER_CLOSE_SELECTOR =
+    'button[aria-label="Close the task drawer"], button[aria-label="Close the epic drawer"]'
+  const isUsableButton = (btn: HTMLButtonElement | null): btn is HTMLButtonElement =>
+    btn !== null && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true'
   const openPalette = useCallback(() => {
+    if (paletteOpen) return
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const drawerHeading = document.querySelector<HTMLElement>('[data-drawer-heading]')
-    const closeBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Close the task drawer"]')
+    const closeBtn = document.querySelector<HTMLButtonElement>(DRAWER_CLOSE_SELECTOR)
     const backBtn = document.querySelector<HTMLButtonElement>(
       'nav[aria-label="Back through the drawer"] button[aria-label^="Back to "]',
     )
     const edge = document.querySelector<HTMLElement>('[role="separator"][aria-label="Task drawer width"]')
-    const hasCards = document.querySelector('[data-card]') !== null
+    const boardLayout = document.querySelector('[data-board-columns]') !== null
+    const hasCards = document.querySelector('[data-board-columns] [data-card]') !== null
     setPaletteLastFocus(active)
     setPaletteCtx({
       tab,
       settingsOpen,
       hasBoard: board !== undefined,
       boardMissing: missing,
-      drawerOpen: drawerHeading !== null || (closeBtn !== null && !closeBtn.disabled),
-      drawerCanBack: backBtn !== null && !backBtn.disabled,
+      drawerOpen: isUsableButton(closeBtn) || drawerHeading !== null,
+      drawerCanBack: isUsableButton(backBtn),
       drawerHasEdge: edge !== null && edge.getAttribute('aria-disabled') !== 'true',
       hasCards,
+      boardLayout,
     })
     setPaletteOpen(true)
-  }, [tab, settingsOpen, board, missing])
+  }, [paletteOpen, tab, settingsOpen, board, missing])
   const paletteTasks = useMemo<readonly PaletteTask[]>(() => {
     const data = tasksPage.data
     if (data === null) return []
@@ -375,20 +387,12 @@ function Window({
       if (board === undefined || missing) return false
       setSettingsOpen(false)
       setTab('tasks')
-      // Defer until the Tasks page is drawn and the palette dialog has closed.
-      setTimeout(() => {
-        const search = document.querySelector<HTMLInputElement>('section[aria-label="Filters"] input[type="search"]')
-        if (search !== null && !search.disabled) {
-          search.focus()
-        } else {
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: keyOf('filter-search'), bubbles: true }))
-        }
-      }, 0)
+      setOpenFiltersRequest(++nextFiltersReq.current)
       return true
     }
     if (name === 'drawer-close') {
-      const closeBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Close the task drawer"]')
-      if (closeBtn === null || closeBtn.disabled || closeBtn.getAttribute('aria-disabled') === 'true') return false
+      const closeBtn = document.querySelector<HTMLButtonElement>(DRAWER_CLOSE_SELECTOR)
+      if (!isUsableButton(closeBtn)) return false
       setTimeout(() => closeBtn.click(), 0)
       return true
     }
@@ -396,7 +400,7 @@ function Window({
       const backBtn = document.querySelector<HTMLButtonElement>(
         'nav[aria-label="Back through the drawer"] button[aria-label^="Back to "]',
       )
-      if (backBtn === null || backBtn.disabled || backBtn.getAttribute('aria-disabled') === 'true') return false
+      if (!isUsableButton(backBtn)) return false
       setTimeout(() => backBtn.click(), 0)
       return true
     }
@@ -409,11 +413,11 @@ function Window({
       }, 0)
       return true
     }
-    // Card navigation actions on the Tasks board.
+    // Card navigation actions on the Tasks Board columns layout.
     if (settingsOpen || tab !== 'tasks') return false
     const targetCard =
-      paletteLastFocus?.closest<HTMLElement>('[data-card]') ??
-      document.querySelector<HTMLElement>('[data-card]')
+      paletteLastFocus?.closest<HTMLElement>('[data-board-columns] [data-card]') ??
+      document.querySelector<HTMLElement>('[data-board-columns] [data-card]')
     if (targetCard === null) return false
     setTimeout(() => {
       targetCard.focus()
@@ -434,8 +438,8 @@ function Window({
   const onPaletteOpenRun = (runId: string) => {
     setSettingsOpen(false)
     setRunFilter('all')
+    setOpenRunRequest({ id: runId, n: ++nextRunReq.current })
     showOverview()
-    void loop.selectRun(runId)
   }
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -645,6 +649,8 @@ function Window({
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
               waitingSignal={waitingSignal}
+              openRunRequest={openRunRequest}
+              onOpenRunRequestTaken={() => setOpenRunRequest(null)}
               drawer={drawerOfRun}
             />
           }
@@ -770,6 +776,8 @@ function Window({
                 onToggleContext={setShareDeskContext}
                 openTaskRequest={openTaskRequest}
                 onOpenTaskRequestTaken={() => setOpenTaskRequest(null)}
+                openFiltersRequest={openFiltersRequest}
+                onOpenFiltersRequestTaken={() => setOpenFiltersRequest(null)}
                 describe={
                   <DescribeBox
                     state={ask.state}

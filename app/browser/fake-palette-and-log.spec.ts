@@ -52,12 +52,98 @@ test('command palette finds tasks and runs by id and title, and opens them', asy
   await expect(dialog).toBeHidden()
   await expect(page.locator('[data-drawer-heading]')).toHaveCount(0)
 
-  // Find a run by id and jump to it on the Overview.
+  // Find a run by id off Overview and assert that exact run (r-2) is actually opened.
   await page.keyboard.press(`${MOD}+k`)
   await search.fill('r-2')
   await dialog.getByRole('option').filter({ hasText: 'Run' }).filter({ hasText: 'r-2' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible()
+  const overview = page.getByRole('region', { name: 'Overview' })
+  await expect(overview).toBeVisible()
+  await expect(overview.locator('[data-row="open"]')).toContainText('Fix the typo on the start page')
+
+  // Opening a finished run (r-1) while already on Overview with a restrictive filter clears the filter and opens r-1.
+  await overview.getByRole('group', { name: 'Runs shown' }).getByRole('button', { name: /^Running/ }).click()
+  await page.keyboard.press(`${MOD}+k`)
+  await search.fill('r-1')
+  await dialog.getByRole('option').filter({ hasText: 'Run' }).filter({ hasText: 'r-1' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(overview.locator('[data-row="open"]')).toContainText('Fetch the crate')
+})
+
+test('command palette closes an epic drawer and disables card navigation outside the Board layout', async ({
+  openFake,
+}) => {
+  const page = await openFake('tasks-epics-strip')
+  // Open the Epics pill and pick the first epic to open its drawer.
+  await page.getByRole('button', { name: /^Epics/ }).click()
+  const strip = page.getByRole('region', { name: 'Epics', exact: true })
+  await strip.locator('[data-epic]').first().getByRole('button', { pressed: undefined }).first().click()
+  const epicDrawer = page.getByRole('complementary', { name: 'Epic drawer' })
+  await expect(epicDrawer).toBeVisible()
+
+  // drawer-close must be enabled and close the epic drawer.
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  const closeDrawer = dialog.getByRole('option').filter({ hasText: 'Close the task drawer' })
+  await expect(closeDrawer).toHaveAttribute('aria-disabled', 'false')
+  await closeDrawer.click()
+  await expect(dialog).toBeHidden()
+  await expect(epicDrawer).toHaveCount(0)
+
+  // Switch to Run order layout: card-* actions must be disabled instead of silently doing nothing.
+  await page.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Run order', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Run order' }).locator('[data-card]').first()).toBeVisible()
+  await page.keyboard.press(`${MOD}+k`)
+  await expect(dialog).toBeVisible()
+  const cardOpen = dialog.getByRole('option').filter({ hasText: 'Select the card' })
+  await expect(cardOpen).toHaveAttribute('aria-disabled', 'true')
+  await cardOpen.click({ force: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('Switch to the Board layout')
+  await page.keyboard.press('Escape')
+})
+
+test('command palette filter-search opens closed Filters pill and focuses its search input', async ({
+  openFake,
+}) => {
+  const page = await openFake('overview')
+  const filtersBtn = page.getByRole('button', { name: /^Filters/ })
+  await expect(filtersBtn).toHaveAttribute('aria-expanded', 'false')
+
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await dialog.getByRole('combobox').fill('Search the board')
+  await dialog.getByRole('option').filter({ hasText: 'Search the board' }).click()
+  await expect(dialog).toBeHidden()
+
+  const filtersPanel = page.getByRole('dialog', { name: 'Filters panel' })
+  await expect(filtersPanel).toBeVisible()
+  await expect(filtersPanel.locator('input[type="search"]')).toBeFocused()
+})
+
+test('double Mod+K preserves the previously focused non-first card for card actions', async ({ openFake }) => {
+  const page = await openFake('overview')
+  const cards = page.locator('[data-board-columns] [data-card]')
+  const count = await cards.count()
+  expect(count).toBeGreaterThan(1)
+
+  const secondCard = cards.nth(1)
+  const expectedTitle = (await secondCard.locator('span').first().innerText()).trim()
+  await secondCard.focus()
+  await expect(secondCard).toBeFocused()
+
+  // Press Mod+K twice while already open: paletteLastFocus must stay on secondCard.
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press(`${MOD}+k`)
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByRole('combobox').fill('Select the card')
+  await dialog.getByRole('option').filter({ hasText: 'Select the card' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(secondCard).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('[data-drawer-heading]')).toContainText(expectedTitle)
 })
 
 test('daemon log view opens from the palette, shows omission notices, redacts secrets, and follows new lines', async ({

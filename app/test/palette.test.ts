@@ -106,5 +106,12 @@ describe('command palette search and availability gating', () => {
     expect(noBoard.find((a) => a.name === 'show-overview')?.enabled).toBe(true)
     expect(buildPaletteItems({ query: 'ts-0100', context: { ...OPEN_TASKS_CTX, hasBoard: false }, tasks: TASKS, runs: RUNS })
       .find((item) => item.kind === 'task')?.enabled).toBe(false)
+
+    const nonBoardLayout = actionPaletteItems({ ...OPEN_TASKS_CTX, boardLayout: false, hasCards: false }, true)
+    for (const cardAction of ['card-down', 'card-up', 'card-right', 'card-left', 'card-open']) {
+      const entry = nonBoardLayout.find((a) => a.name === cardAction)
+      expect(entry?.enabled).toBe(false)
+      expect(entry?.disabledReason).toBe('Switch to the Board layout to move between cards')
+    }
   })
 })

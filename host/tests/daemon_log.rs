@@ -39,6 +39,7 @@ fn daemon_log_tails_follows_and_redacts_secrets() {
     assert_eq!(tail.lines[0], "11 GITHUB_TOKEN=[redacted]");
     assert_eq!(tail.lines[1], "12 third line");
     assert!(!tail.lines.join("\n").contains(secret));
+    assert!(tail.generation <= (1u64 << 53) - 1);
     assert!(tail.truncated);
     assert_eq!(tail.omitted_lines, 1);
     assert_eq!(tail.redacted, 1);

@@ -23,6 +23,8 @@ export interface PaletteActionContext {
   readonly drawerCanBack: boolean
   readonly drawerHasEdge: boolean
   readonly hasCards: boolean
+  /** True when the Tasks Board columns layout (which handles `card-*` keys) is active. */
+  readonly boardLayout?: boolean
 }
 
 export interface PaletteActionSpec {
@@ -43,6 +45,7 @@ const cardReady = (ctx: PaletteActionContext): Availability => {
   const ready = boardReady(ctx)
   if (!ready.enabled) return ready
   if (ctx.settingsOpen || ctx.tab !== 'tasks') return no('Open the Tasks page to move between cards')
+  if (ctx.boardLayout === false) return no('Switch to the Board layout to move between cards')
   if (!ctx.hasCards) return no('No task cards are on the board')
   return YES
 }

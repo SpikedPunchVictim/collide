@@ -108,6 +108,9 @@ export interface TasksPageProps {
   /** Request to open a specific task's drawer from outside the page (e.g., command palette, ts-0431-nc). */
   readonly openTaskRequest?: { readonly key: string; readonly n: number } | null
   readonly onOpenTaskRequestTaken?: () => void
+  /** Request to open the Filters panel and focus its search input (e.g., command palette, ts-0431-nc). */
+  readonly openFiltersRequest?: number | null
+  readonly onOpenFiltersRequestTaken?: () => void
   /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
@@ -152,6 +155,8 @@ export function TasksPage({
   onToggleContext,
   openTaskRequest,
   onOpenTaskRequestTaken,
+  openFiltersRequest,
+  onOpenFiltersRequestTaken,
   clock,
   loadingDelayMs,
 }: TasksPageProps) {
@@ -225,6 +230,8 @@ export function TasksPage({
       onToggleContext={onToggleContext}
       openTaskRequest={openTaskRequest}
       onOpenTaskRequestTaken={onOpenTaskRequestTaken}
+      openFiltersRequest={openFiltersRequest}
+      onOpenFiltersRequestTaken={onOpenFiltersRequestTaken}
       onRetry={tasksPage.reload}
     />
     </MarkedContext.Provider>
@@ -301,12 +308,14 @@ interface BoardProps {
   readonly onToggleContext?: (next: boolean) => void
   readonly openTaskRequest?: { readonly key: string; readonly n: number } | null
   readonly onOpenTaskRequestTaken?: () => void
+  readonly openFiltersRequest?: number | null
+  readonly onOpenFiltersRequestTaken?: () => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, openTaskRequest, onOpenTaskRequestTaken, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, openTaskRequest, onOpenTaskRequestTaken, openFiltersRequest, onOpenFiltersRequestTaken, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -431,6 +440,14 @@ function Board(props: BoardProps) {
   const goBack = () => {
     if (backIndex >= 0) goTo(backIndex)
   }
+  // Opening the Filters pill requested from outside the page (command palette `filter-search`).
+  const takenFiltersReq = useRef<number | null>(null)
+  useEffect(() => {
+    if (openFiltersRequest == null || takenFiltersReq.current === openFiltersRequest) return
+    takenFiltersReq.current = openFiltersRequest
+    onOpenFiltersRequestTaken?.()
+    setOpenFiltersSignal((n) => n + 1)
+  }, [openFiltersRequest, onOpenFiltersRequestTaken])
   // Opening a task requested from the command palette starts a fresh drawer trail.
   const takenTaskReq = useRef<number | null>(null)
   useEffect(() => {
@@ -877,6 +894,7 @@ function Columns({
     <div
       ref={columnsRef}
       aria-label="Columns"
+      data-board-columns="true"
       className="flex min-w-0 flex-1 items-start gap-3 overflow-x-auto pb-2"
       onKeyDown={onKeyDown}
     >

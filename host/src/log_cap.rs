@@ -103,12 +103,21 @@ impl Write for CappedLog {
     }
 }
 
+/// Maximum integer preserved losslessly across JSON and JavaScript IEEE-754 doubles (`2^53 - 1`).
+const MAX_SAFE_JS_INT: u64 = (1u64 << 53) - 1;
+
+/// Folds a 64-bit `(dev, ino)` identity into 53 bits so `generation` round-trips losslessly through JS `number`.
+fn file_generation_from_ids(dev: u64, ino: u64) -> u64 {
+    let mixed = dev.rotate_left(32) ^ ino;
+    (mixed ^ (mixed >> 53)) & MAX_SAFE_JS_INT
+}
+
 /// Stable file identity across reads; changes when `daemon.log` is rotated or replaced.
 fn file_generation(meta: &Metadata) -> u64 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        meta.dev().rotate_left(32) ^ meta.ino()
+        file_generation_from_ids(meta.dev(), meta.ino())
     }
     #[cfg(not(unix))]
     {
@@ -928,6 +937,56 @@ mod tests {
         .unwrap();
         assert!(after_truncate.reset);
         assert_eq!(after_truncate.lines, vec!["100 fresh"]);
+    }
+
+    #[test]
+    fn file_generation_fits_js_safe_integer_and_round_trips_follow_poll() {
+        // Mirrors macOS `(dev, ino)` values whose raw `dev.rotate_left(32) ^ ino` overflows 2^53 - 1
+        // (e.g. `16_777_233 << 32 ^ 11 == 72_057_669_436_897_291`, rounded to `...300` by JS `JSON.parse`).
+        let dev = 16_777_233u64;
+        let ino = 11u64;
+        let raw = dev.rotate_left(32) ^ ino;
+        assert!(raw > MAX_SAFE_JS_INT, "fixture raw id must exceed 2^53 - 1");
+
+        let generation = file_generation_from_ids(dev, ino);
+        assert!(
+            generation <= MAX_SAFE_JS_INT,
+            "generation {generation} exceeds JS MAX_SAFE_INTEGER"
+        );
+        assert_eq!(
+            (generation as f64) as u64,
+            generation,
+            "generation must round-trip losslessly via f64"
+        );
+
+        // Changing high bits above bit 52 still changes the folded generation.
+        let other_dev = dev | (1u64 << 21);
+        assert_ne!(generation, file_generation_from_ids(other_dev, ino));
+
+        // Follow poll using the f64-round-tripped generation must not spuriously reset.
+        let dir = Dir::new();
+        let log_path = dir.0.join("daemon.log");
+        fs::write(&log_path, "1 first\n").unwrap();
+        let tail = read_daemon_log(&log_path, &DaemonLogParams::default()).unwrap();
+        assert!(tail.generation <= MAX_SAFE_JS_INT);
+        let js_round_tripped = (tail.generation as f64) as u64;
+        assert_eq!(js_round_tripped, tail.generation);
+
+        let mut f = OpenOptions::new().append(true).open(&log_path).unwrap();
+        f.write_all(b"2 second\n").unwrap();
+        f.flush().unwrap();
+
+        let follow = read_daemon_log(
+            &log_path,
+            &DaemonLogParams {
+                max_lines: Some(50),
+                after: Some(tail.cursor),
+                generation: Some(js_round_tripped),
+            },
+        )
+        .unwrap();
+        assert!(!follow.reset);
+        assert_eq!(follow.lines, vec!["2 second"]);
     }
 
     #[test]
