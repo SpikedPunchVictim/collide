@@ -156,6 +156,12 @@ pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 /// answers, and on a loaded machine that alone has taken longer than [`REPLY_WAIT`] allows for.
 pub const START_WAIT: Duration = Duration::from_secs(30);
 
+/// How long an agent phase may report `system/api_retry` with no model answer before it is stopped. Longer than
+/// [`START_WAIT`] (30 s, `ts-0340-sf`) so a slow start or a brief retry finishes on its own, and short enough to end a
+/// run that hangs because the profile or hosts list lacks a host (S14 Q4: `claude` retried up to 10 times with delays
+/// growing to 35 s, and `q4b.sh` gave it 40 s).
+pub const RETRY_BEFORE_ANSWER_WAIT: Duration = Duration::from_secs(45);
+
 /// How long a stopped shim, or one that says nothing, goes before it is reported unresponsive. The plan sets none.
 pub const UNRESPONSIVE_AFTER: Duration = Duration::from_secs(5);
 
@@ -189,6 +195,8 @@ pub struct PhaseOptions {
     pub reply_wait: Duration,
     /// How long a request waits for a shim that has answered nothing since this daemon started it ([`START_WAIT`]).
     pub start_wait: Duration,
+    /// How long an agent phase may report retries before its first model answer ([`RETRY_BEFORE_ANSWER_WAIT`]).
+    pub retry_before_answer_wait: Duration,
     /// How long a stopped or silent shim goes before it is reported unresponsive ([`UNRESPONSIVE_AFTER`]).
     pub unresponsive_after: Duration,
     /// How long a shim not known to be running may have no socket ([`BIND_WAIT`]).
@@ -208,6 +216,7 @@ impl Default for PhaseOptions {
         PhaseOptions {
             reply_wait: REPLY_WAIT,
             start_wait: START_WAIT,
+            retry_before_answer_wait: RETRY_BEFORE_ANSWER_WAIT,
             unresponsive_after: UNRESPONSIVE_AFTER,
             bind_wait: BIND_WAIT,
             poll: Duration::from_millis(50),
@@ -561,6 +570,12 @@ struct EntryState {
     starting: bool,
     /// Why the phase paused, while it is paused and the daemon that paused it is this one.
     pause: Option<Pause>,
+    /// When the phase first reported a retry with no model answer, on `Clock::Uptime`, in nanos.
+    retry_since_ns: Option<u64>,
+    /// Set once the phase exceeded [`PhaseOptions::retry_before_answer_wait`] before its first model answer.
+    retry_failure: Option<String>,
+    /// A stop has been started for [`EntryState::retry_failure`].
+    retry_stopping: bool,
 }
 
 struct Entry {
@@ -672,6 +687,17 @@ enum ReadCheck {
 
 /// The text stored as a phase's failure when it ended with no `result` on a full volume.
 const DISK_FAILURE: &str = "disk";
+
+/// Failure message for a phase stopped after retrying before its first model answer (ts-0347-ms).
+pub(crate) fn retry_before_answer_message(refused_hosts: &[String]) -> String {
+    let base =
+        "stopped after retrying with no model answer: the profile or the hosts list may lack a host";
+    if refused_hosts.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base} (refused hosts: {})", refused_hosts.join(", "))
+    }
+}
 
 /// What one `guard.decision` says that differs from one answer to the next. The scope is `once` and the host unset for
 /// an answer that reaches no further; an answer about a host names it, and its scope says how long the answer lasts.
@@ -1732,8 +1758,14 @@ impl Phases {
         // agent finished. The journal is read to its end first, which is complete once the shim reports the exit.
         let outcome = self.settle_feed(entry, &exit);
         // A phase a stop was asked to end is `stopped`, whatever its exit was: the person asked for it.
-        let to = if locked(&entry.inner).stop_requested {
+        let (stop_requested, retry_failure) = {
+            let state = locked(&entry.inner);
+            (state.stop_requested, state.retry_failure.is_some())
+        };
+        let to = if stop_requested {
             PhaseState::Stopped {}
+        } else if retry_failure {
+            PhaseState::Failed { cause: None }
         } else if let Some(pause) = outcome.as_ref().and_then(|settled| settled.pause.clone()) {
             let cause = pause.cause;
             locked(&entry.inner).pause = Some(pause);
@@ -1792,11 +1824,14 @@ impl Phases {
         if is_settled(&locked(&entry.inner).state) {
             return None;
         }
-        let stop_requested = locked(&entry.inner).stop_requested;
+        let (stop_requested, retry_failure) = {
+            let state = locked(&entry.inner);
+            (state.stop_requested, state.retry_failure.clone())
+        };
         let (outcome, mut record, problem, pause, events) = {
             let mut feed = locked(feed);
             let (outcome, record, problem) = feed.settle(Some(exit.clone()));
-            let pause = if stop_requested {
+            let pause = if stop_requested || retry_failure.is_some() {
                 None
             } else {
                 feed.pause(&outcome)
@@ -1808,17 +1843,20 @@ impl Phases {
             self.log(&format!("phase {}: {problem}", entry.key));
         }
         // Only an ending with no `result` can be a full volume: any other failure had its say in the stream.
-        let volume_full = matches!(
-            outcome,
-            PhaseOutcome::Failed {
-                cause: PhaseFailure::NoResult
-            }
-        ) && self.volume_full(entry);
+        let volume_full = retry_failure.is_none()
+            && matches!(
+                outcome,
+                PhaseOutcome::Failed {
+                    cause: PhaseFailure::NoResult
+                }
+            )
+            && self.volume_full(entry);
         // A pause is not a failure: the record says nothing was wrong with the phase.
         if pause.is_some() {
             record.failure = None;
-        }
-        if volume_full {
+        } else if let Some(message) = retry_failure {
+            record.failure = Some(message);
+        } else if volume_full {
             record.failure = Some(DISK_FAILURE.to_string());
         }
         self.store_record(entry, &record);
@@ -1873,12 +1911,13 @@ impl Phases {
         if is_settled(&locked(&entry.inner).state) {
             return;
         }
-        let (pumped, record, events, pending) = {
+        let (pumped, record, events, pending, retrying_before_answer) = {
             let mut feed = locked(feed);
             let pumped = feed.pump();
             let record = pumped.record_changed.then(|| feed.record(None));
             let pending = feed.pending_permissions();
-            (pumped, record, feed.take_events(), pending)
+            let retrying = feed.retrying_before_answer();
+            (pumped, record, feed.take_events(), pending, retrying)
         };
         self.record_events(&entry.key, &events);
         if let Some(problem) = &pumped.problem {
@@ -1930,6 +1969,98 @@ impl Phases {
         if pumped.turn_ended {
             self.drop_stale_permission_items(&entry.key, &pending);
         }
+        self.check_retry_stall(entry, link, retrying_before_answer);
+    }
+
+    /// Stops a phase that has reported retries with no model answer for longer than
+    /// [`PhaseOptions::retry_before_answer_wait`] (`ts-0347-ms`).
+    fn check_retry_stall(
+        &self,
+        entry: &Arc<Entry>,
+        link: &Arc<Link>,
+        retrying_before_answer: bool,
+    ) {
+        let limit = u64::try_from(self.shared.options.retry_before_answer_wait.as_nanos())
+            .unwrap_or(u64::MAX);
+        let now = self.shared.clocks.read(Clock::Uptime).nanos;
+        let should_stop = {
+            let mut state = locked(&entry.inner);
+            if state.retry_stopping || state.stop_requested || is_settled(&state.state) {
+                false
+            } else if !retrying_before_answer {
+                state.retry_since_ns = None;
+                false
+            } else {
+                let since = *state.retry_since_ns.get_or_insert(now);
+                if now.saturating_sub(since) >= limit {
+                    state.retry_stopping = true;
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        if !should_stop {
+            return;
+        }
+        let refused = self.refused_hosts_of(&entry.key);
+        let message = retry_before_answer_message(&refused);
+        locked(&entry.inner).retry_failure = Some(message.clone());
+        self.log(&format!("phase {}: {message}", entry.key));
+        if let Some(feed) = &entry.feed {
+            let (step, events) = {
+                let mut feed = locked(feed);
+                let step = feed.interrupt();
+                (step, feed.take_events())
+            };
+            self.record_events(&entry.key, &events);
+            for bytes in step.writes {
+                if let Err(error) = send_unawaited(link, &bytes) {
+                    self.log(&format!(
+                        "phase {}: the interrupt after retrying was not sent: {error}",
+                        entry.key
+                    ));
+                }
+            }
+        }
+        if let Err(error) = link.send(&DaemonMessage::CloseStdin {}) {
+            self.log(&format!(
+                "phase {}: stdin was not closed after retrying: {error}",
+                entry.key
+            ));
+        }
+        self.stop_child_tree(entry, "stalled child");
+    }
+
+    /// The hosts refused for `key`'s run, sorted and deduplicated: from the shims' `egress.jsonl` logs and any
+    /// `guard.decision` denials naming a host.
+    fn refused_hosts_of(&self, key: &PhaseKey) -> Vec<String> {
+        let mut refused = std::collections::BTreeSet::new();
+        if let Err(error) =
+            crate::egress_log::record_run_egress(&self.shared.store, &self.shared.runs_dir, &key.run)
+        {
+            self.log(&format!(
+                "phase {key}: egress decisions were not read: {error}"
+            ));
+        }
+        if let Ok(decisions) = self.shared.store.egress_decisions(&key.run) {
+            for decision in decisions {
+                if !decision.allowed && !decision.host.is_empty() {
+                    refused.insert(decision.host);
+                }
+            }
+        }
+        if let Ok(decisions) = self.shared.store.guard_decisions(&key.run) {
+            for decision in decisions {
+                if decision.verdict == GuardVerdict::Deny
+                    && let Some(host) = decision.host
+                    && !host.is_empty()
+                {
+                    refused.insert(host);
+                }
+            }
+        }
+        refused.into_iter().collect()
     }
 
     /// Sends the writes a rebuilt session owes, without waiting for the shim's answers (the watcher is the thread that
@@ -2747,6 +2878,10 @@ impl Phases {
     /// The roots are the child by `child.json` (its pid and start time, so a reused pid is never signalled). The
     /// marker scan runs only when no other phase of the run is live, because it would reach that phase too.
     fn stop_lost_child(&self, entry: &Arc<Entry>) {
+        self.stop_child_tree(entry, "lost child");
+    }
+
+    fn stop_child_tree(&self, entry: &Arc<Entry>, what: &'static str) {
         let Some(identity) = read_identity(&entry.dir.join(shim_files::CHILD)) else {
             return;
         };
@@ -2776,20 +2911,20 @@ impl Phases {
                     phases.cleanup_hook(),
                 ) {
                     Ok(report) => phases.log(&format!(
-                        "phase {key}: the stop of its lost child signalled {} process(es), killed {}, and left {} alive",
+                        "phase {key}: the stop of its {what} signalled {} process(es), killed {}, and left {} alive",
                         report.signalled.len(),
                         report.killed.len(),
                         report.survivors.len()
                     )),
                     Err(error) => phases.log(&format!(
-                        "phase {key}: its lost child could not be stopped: {error}"
+                        "phase {key}: its {what} could not be stopped: {error}"
                     )),
                 }
             });
         match spawned {
             Ok(handle) => locked(&self.shared.stoppers).push(handle),
             Err(error) => self.log(&format!(
-                "phase {}: the thread that stops its lost child could not start: {error}",
+                "phase {}: the thread that stops its {what} could not start: {error}",
                 entry.key
             )),
         }
@@ -3502,6 +3637,9 @@ impl EntryState {
             stop_requested: false,
             starting: false,
             pause: None,
+            retry_since_ns: None,
+            retry_failure: None,
+            retry_stopping: false,
         }
     }
 
