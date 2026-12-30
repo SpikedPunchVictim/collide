@@ -58,6 +58,7 @@ mod repo_instructions;
 mod repo_instructions_live;
 mod reprompt;
 mod results;
+mod retry_stall;
 mod run_command;
 mod run_env;
 mod run_hosts;

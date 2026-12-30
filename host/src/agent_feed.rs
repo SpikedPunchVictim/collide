@@ -95,6 +95,9 @@ fn requests_of(step: &Step) -> Vec<PermissionRequest> {
 /// it back from the phase's record to raise the Queue item.
 pub const SETTINGS_IGNORED_FAILURE: &str = "settings_ignored";
 
+/// The `raw_type` emitted for Claude's `system/api_retry` event (S14 Q4).
+pub const API_RETRY_EVENT: &str = "system/api_retry";
+
 /// The text of a failure as the store keeps it. An API error keeps its status (`api_500`), when the result had one.
 pub fn failure_text(cause: &PhaseFailure) -> String {
     if let PhaseFailure::Api {
@@ -150,6 +153,10 @@ pub struct AgentFeed {
     open_tools: BTreeSet<String>,
     /// The agent has said or done something, so its session is kept and can be resumed.
     began: bool,
+    /// The model has sent its first answer (text, tool call, final report, or a non-synthetic step usage).
+    answered: bool,
+    /// A retry event arrived before the model sent its first answer; cleared once it does.
+    retrying_before_answer: bool,
     /// A person asked to pause ([`AgentFeed::ask_pause`]).
     pausing: bool,
     /// The interrupt of that pause was written.
@@ -184,6 +191,8 @@ impl AgentFeed {
             says_read: false,
             open_tools: BTreeSet::new(),
             began: false,
+            answered: false,
+            retrying_before_answer: false,
             pausing: false,
             pause_sent: false,
             limited: None,
@@ -300,6 +309,11 @@ impl AgentFeed {
     /// What the session had cost, as far as it has said.
     pub fn spent_usd(&self) -> Option<f64> {
         self.spent_usd
+    }
+
+    /// Whether the phase reported retries and has still received no model answer.
+    pub fn retrying_before_answer(&self) -> bool {
+        self.retrying_before_answer
     }
 
     /// Asks for stdin to be closed after the first turn that ends: a run of one turn, whose Claude child waits for
@@ -500,9 +514,17 @@ impl AgentFeed {
                     {
                         self.spent_usd = Some(cost.amount);
                     }
+                    if usage.scope == UsageScope::Step && usage.model.is_some() {
+                        self.answered = true;
+                        self.retrying_before_answer = false;
+                    }
                     self.usage = Some(usage.clone());
                 }
-                AgentEvent::FinalReport { text, .. } => self.report = Some(text.clone()),
+                AgentEvent::FinalReport { text, .. } => {
+                    self.answered = true;
+                    self.retrying_before_answer = false;
+                    self.report = Some(text.clone());
+                }
                 // An unread message starts another turn, which needs stdin for its permission answers.
                 AgentEvent::TurnEnd { .. } => {
                     self.turn_ended = self.pause_sent || !self.says_read || self.unread.is_empty();
@@ -513,15 +535,26 @@ impl AgentFeed {
                         self.unread.remove(at);
                     }
                 }
-                AgentEvent::Message { .. } => self.began = true,
+                AgentEvent::Message { .. } => {
+                    self.began = true;
+                    self.answered = true;
+                    self.retrying_before_answer = false;
+                }
                 AgentEvent::ToolCall { id, .. } => {
                     self.began = true;
+                    self.answered = true;
+                    self.retrying_before_answer = false;
                     self.open_tools.insert(id.clone());
                 }
                 AgentEvent::ToolResultSize { tool_call_id, .. } => {
                     self.open_tools.remove(tool_call_id);
                 }
                 AgentEvent::Limited { reset_at_ms } => self.limited = Some(*reset_at_ms),
+                AgentEvent::Other { raw_type, .. }
+                    if raw_type == API_RETRY_EVENT && !self.answered =>
+                {
+                    self.retrying_before_answer = true;
+                }
                 _ => {}
             }
         }
@@ -930,5 +963,49 @@ mod tests {
         )
         .unwrap();
         assert!(feed.take_owed().is_empty());
+    }
+
+    #[test]
+    fn retrying_before_answer_tracks_only_retries_before_first_model_answer() {
+        let claude = || {
+            Box::new(ClaudeSession::new(SessionStart::Assign {
+                uuid: "7c1b0e52-9f3a-4d2e-8b61-0a5d3c9e4f17".to_string(),
+            }))
+        };
+        let retry = br#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"error":"unknown"}
+"#;
+        let synthetic = br#"{"type":"assistant","message":{"id":"m0","model":"<synthetic>","content":[],"usage":{"input_tokens":0}}}
+"#;
+        let thinking = br#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-4","content":[{"type":"thinking","thinking":"..."}],"usage":{"input_tokens":10}}}
+"#;
+        let text = br#"{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-4","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10}}}
+"#;
+
+        // Only retries, and a synthetic error line does not count as a model answer.
+        let dir = Dir::new();
+        let mut feed = AgentFeed::new(claude(), &dir.0);
+        assert!(!feed.retrying_before_answer());
+        dir.append(&out(0, retry));
+        dir.append(&out(1, synthetic));
+        feed.pump();
+        assert!(feed.retrying_before_answer());
+
+        // Rebuild preserves retrying_before_answer.
+        let mut rebuilt = AgentFeed::rebuild(claude(), &dir.0).unwrap();
+        assert!(rebuilt.retrying_before_answer());
+
+        // A model answer clears it, and later retries never set it again.
+        dir.append(&out(2, text));
+        dir.append(&out(3, retry));
+        rebuilt.pump();
+        assert!(!rebuilt.retrying_before_answer());
+
+        // A real model step usage (e.g. thinking-only) also counts as a first answer.
+        let dir2 = Dir::new();
+        let mut feed2 = AgentFeed::new(claude(), &dir2.0);
+        dir2.append(&out(0, thinking));
+        dir2.append(&out(1, retry));
+        feed2.pump();
+        assert!(!feed2.retrying_before_answer());
     }
 }
