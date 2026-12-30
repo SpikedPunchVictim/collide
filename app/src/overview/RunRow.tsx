@@ -17,6 +17,8 @@ export interface RunRowProps {
   readonly title: string | null
   readonly nowMs: number
   readonly open: boolean
+  /** When shown while hidden by the Lines control, names the board and line it came from. */
+  readonly hiddenLineTag?: string
   readonly onToggle: () => void
   readonly children: ReactNode
 }
@@ -50,7 +52,7 @@ function toneOf({ run, needs, quiet }: OverviewRun): {
   }
 }
 
-export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRowProps) {
+export function RunRow({ entry, title, nowMs, open, hiddenLineTag, onToggle, children }: RunRowProps) {
   const { run, needs, quiet } = entry
   const steps = trackOf(run, nowMs)
   const at = steps.findIndex((step) => step.status === 'running' || step.status === 'paused')
@@ -101,6 +103,9 @@ export function RunRow({ entry, title, nowMs, open, onToggle, children }: RunRow
           </span>
           {needs.length === 0 ? null : (
             <Badge variant="destructive" className="text-xs">{`${needs.length} waiting`}</Badge>
+          )}
+          {hiddenLineTag === undefined || hiddenLineTag === '' ? null : (
+            <Badge variant="outline" className="text-xs">{hiddenLineTag}</Badge>
           )}
           {run.from_desk === true ? (
             <Badge variant="outline" className="text-xs">
