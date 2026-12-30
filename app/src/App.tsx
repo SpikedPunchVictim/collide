@@ -79,6 +79,7 @@ import {
 import type { QueueItem } from './loop/types.ts'
 import type { RunFilter } from './runs/runFilter.ts'
 import { createUiStore } from './ui/store.ts'
+import { phasesOfRuns, waitMsByRunFromUsage } from './ui/tracks.ts'
 import { useUiTools } from './ui/useUiTools.ts'
 import type { PlanTarget } from './planning/session.ts'
 import { SORT_REQUEST } from './planning/sort.ts'
@@ -244,6 +245,8 @@ function Window({
     [state.items, state.runs, state.sending, state.answering, answerQuestion],
   )
   const usage = useUsage(owner, state.runs)
+  const waitMsByRun = useMemo(() => waitMsByRunFromUsage(usage), [usage])
+  const runPhases = useMemo(() => phasesOfRuns(state.runs), [state.runs])
   const phaseModels = usePhaseModels(owner)
   const board = state.boards.find((each) => each.id === state.boardId)
   const missing = board !== undefined && isMissing(board)
@@ -262,6 +265,10 @@ function Window({
     // The shown tasks stand in for the board until its read says the rest.
     tasks: tasksPage.data === null ? [] : tasksPage.data.corpus.length > 0 ? tasksPage.data.corpus : tasksPage.data.tasks,
     inView: tasksPage.data?.inView ?? [],
+    runs: state.runs,
+    queueItems: state.items,
+    phases: runPhases,
+    waitMsByRun,
   })
   // The view Describe what to show is scoped to: the Tasks page's, with the expression it holds of its own.
   const describedView = {
@@ -514,6 +521,25 @@ function Window({
     setOpenItemRequest({ id: itemId, n: ++nextItemReq.current })
     setTab(tabOfAction('show-overview') ?? 'overview')
   }, [])
+  // Agent `open` tool calls targeting Tracks or Queue navigate to Overview and open the requested run or item.
+  const seenOpenChip = useRef<string | null>(null)
+  useEffect(() => {
+    const sync = () => {
+      const chip = ui.get().chips.at(-1)
+      if (chip === undefined || chip.undone || chip.tool !== 'open' || chip.id === seenOpenChip.current) return
+      const { surface, selection } = ui.get().screen
+      if (surface !== 'tracks' && surface !== 'queue') return
+      seenOpenChip.current = chip.id
+      if (surface === 'tracks' && selection.tracks !== null) onPaletteOpenRun(selection.tracks)
+      else if (surface === 'queue' && selection.queue !== null) onOpenItem(selection.queue)
+      else {
+        setSettingsOpen(false)
+        setTab(tabOfAction('show-overview') ?? 'overview')
+      }
+    }
+    sync()
+    return ui.subscribe(sync)
+  }, [ui, onPaletteOpenRun, onOpenItem])
   // Tray icon reopen support (ts-0415-he): handle hash params when reopening a destroyed window, and live
   // `shell.open_item` events when the main window is already open.
   useEffect(() => {
@@ -810,6 +836,8 @@ function Window({
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}
               openItemRequest={openItemRequest}
               onOpenItemRequestTaken={() => setOpenItemRequest(null)}
+              ui={ui}
+              waitMsByRun={waitMsByRun}
               drawer={drawerOfRun}
             />
           }

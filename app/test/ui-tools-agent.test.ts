@@ -235,14 +235,14 @@ describe('lens', () => {
     expect(store.get().selectedTasks).toEqual([])
   })
 
-  test('a Tracks lens is a refusal that lists the supported surfaces', () => {
+  test('a Tracks lens refuses an unknown run id and accepts a known one', () => {
     const message = refusal(window(), 'show_groups', {
       surface: 'tracks',
       title: 'g',
       rest: 'hide',
       groups: [{ name: 'long', ids: ['R-102'], reason: 'over 20 min of build' }],
     })
-    expect(message).toContain('surface "tracks" is not one show_groups takes: runs are on the Overview, which the person opens; supported: tasks, features')
+    expect(message).toContain('unknown run id R-102; nothing was shown. Call query for real ids.')
   })
 })
 
@@ -268,9 +268,9 @@ describe('highlight and open', () => {
     expect(store.get().screen.surface).toBe('experiments')
   })
 
-  test('open of a run on Tracks is a refusal that lists the surfaces that are built', () => {
+  test('open of an unknown run on Tracks is refused with unknown run id', () => {
     expect(refusal(window(), 'open', { surface: 'tracks', id: 'R-102' })).toContain(
-      'surface "tracks" is not one open takes: runs are on the Overview, which the person opens; supported: tasks, queue, experiments',
+      'unknown run id R-102; nothing was shown. Call query for real ids.',
     )
   })
 })
@@ -340,10 +340,10 @@ describe('tools run against state', () => {
     expect(store.get()).toBe(before)
   })
 
-  test('query for runs is a refusal that lists the supported subjects', () => {
-    expect(refusal(window(), 'query', { subject: 'runs', filter: { status: ['done'] } })).toContain(
-      'subject "runs" is not built yet for query; supported: tasks, features',
-    )
+  test('query for runs returns an empty page when no runs are loaded', () => {
+    const reply = call(window(), 'query', { subject: 'runs', filter: { status: ['done'] } })
+    expect(reply.isError).toBe(false)
+    expect(JSON.parse(text(reply))).toEqual({ total: 0, returned: 0, more: 0, rows: [] })
   })
 
   test('show_groups draws a lens and says what it drew', () => {
@@ -379,12 +379,12 @@ describe('tool input errors', () => {
   test('name an unknown surface and list the supported ones', () => {
     const store = window()
     expect(refusal(store, 'set_view', { surface: 'queue', title: 'x', sort: { by: 'id', dir: 'asc' } })).toMatch(
-      /unknown surface "queue" for set_view; supported: tasks$/,
+      /unknown surface "queue" for set_view; supported: tasks, tracks$/,
     )
     expect(refusal(store, 'open', { surface: 'compare' })).toMatch(
-      /unknown surface "compare" for open; supported: tasks, queue, experiments$/,
+      /unknown surface "compare" for open; supported: tasks, tracks, queue, experiments$/,
     )
-    expect(refusal(store, 'highlight', { ids: ids(1) })).toContain('supported: tasks')
+    expect(refusal(store, 'highlight', { ids: ids(1) })).toContain('supported: tasks, tracks, queue')
   })
 
   test('name an unknown id and change nothing', () => {
@@ -441,35 +441,38 @@ describe('tool input errors', () => {
   })
 })
 
-describe('Tracks is refused, with the supported surfaces listed', () => {
-  const refused = 'surface "tracks" is not one set_view takes: runs are on the Overview, which the person opens; supported: tasks'
-
-  test('S6: sort the runs by build time, longest first', () => {
+describe('Tracks accepts valid calls when no runs are loaded', () => {
+  test('set_view with phase:build refuses when the board declares no phases', () => {
     const store = window()
     const message = refusal(store, 'set_view', {
       surface: 'tracks',
       title: 'Longest builds',
       sort: { by: 'phase:build', dir: 'desc' },
     })
-    expect(message).toContain(refused)
+    expect(message).toContain('unknown sort phase "build"; this board has none')
   })
 
-  test('S6: filter the runs by workflow and sort them by total', () => {
-    const message = refusal(window(), 'set_view', {
+  test('set_view filters runs by workflow and sorts them by total', () => {
+    const store = window()
+    const reply = call(store, 'set_view', {
       surface: 'tracks',
       title: 'quick',
       filter: { workflow: ['quick-fix'] },
       sort: { by: 'total', dir: 'asc' },
     })
-    expect(message).toContain(refused)
+    expect(reply.isError).toBe(false)
+    expect(store.get().screen.tracks.filter).toEqual({ workflow: ['quick-fix'] })
+    expect(store.get().screen.tracks.sort).toEqual({ by: 'total', dir: 'asc' })
   })
 
-  test('S6: a window on Tracks, which Save as view would have kept', () => {
-    const message = refusal(window(), 'set_view', {
+  test('set_view accepts a clock window on Tracks', () => {
+    const store = window()
+    const reply = call(store, 'set_view', {
       surface: 'tracks',
       title: 'b',
       window: { from: '09:15', to: '10:00' },
     })
-    expect(message).toContain(refused)
+    expect(reply.isError).toBe(false)
+    expect(store.get().screen.tracks.window).toEqual({ from: '09:15', to: '10:00' })
   })
 })

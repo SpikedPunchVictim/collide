@@ -6,12 +6,12 @@ import type {
   ColumnsChoice,
   Corpus,
   GroupsSurface,
+  HighlightSurface,
   Lens,
   SurfaceId,
   ToolName,
   TracksFilter,
   UiState,
-  ViewSurface,
 } from './state.ts'
 
 /** A person's actions are typed by the window itself, so the reducer trusts their shape. */
@@ -25,7 +25,7 @@ export type UserAction =
   /** The Columns menu: what the columns of the Tasks page are, a mode or Auto. It is one edit, so one Undo step. */
   | { readonly type: 'user/columns_set'; readonly groupBy: ColumnsChoice }
   | { readonly type: 'user/lens_cleared'; readonly surface: GroupsSurface }
-  | { readonly type: 'user/highlight_cleared'; readonly surface: ViewSurface }
+  | { readonly type: 'user/highlight_cleared'; readonly surface: HighlightSurface }
   /** A group is selected as a whole (ts-0204-ea): its ids join the selection. It launches nothing. */
   | { readonly type: 'user/ids_selected'; readonly ids: readonly string[] }
   | { readonly type: 'user/ids_deselected'; readonly ids: readonly string[] }

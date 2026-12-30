@@ -5,6 +5,7 @@
 // JSON (no new dependency). A page ends before its estimate reaches `PAGE_TOKENS`, which leaves the MCP output cap
 // (25,000 tokens by default, 0.3) room even when the real count is higher.
 import type { Filters } from '../filters/model.ts'
+import type { TracksFilter } from './state.ts'
 
 /** A page ends before its estimated size reaches this many tokens. */
 export const PAGE_TOKENS = 20_000
@@ -29,8 +30,10 @@ export function cutBody(body: string): { readonly text: string; readonly bytes: 
 }
 
 /** The filter as text that is the same for the same choices: a group's values in order, whatever the agent's order. */
-function canonical(filter: Filters): string {
-  const sorted = Object.entries(filter).map(([name, value]) => [name, Array.isArray(value) ? [...value].sort() : value])
+function canonical(filter: Filters | TracksFilter): string {
+  const sorted = Object.entries(filter)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => [name, Array.isArray(value) ? [...value].sort() : value])
   return JSON.stringify(sorted)
 }
 
@@ -42,7 +45,7 @@ function hashOf(text: string): string {
 }
 
 /** The cursor after `lastId`: opaque to the agent, and made of the filter's hash and that id. */
-export function cursorOf(filter: Filters, lastId: string): string {
+export function cursorOf(filter: Filters | TracksFilter, lastId: string): string {
   const binary = String.fromCharCode(...encoder.encode(`${hashOf(canonical(filter))}|${lastId}`))
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
@@ -52,7 +55,7 @@ const RESTART = 'call query again without a cursor'
 /** The row a cursor goes on after, or the words for a cursor that is another filter's or is not one `query` gave. */
 export function readCursor(
   cursor: string,
-  filter: Filters,
+  filter: Filters | TracksFilter,
 ): { readonly ok: true; readonly after: string } | { readonly ok: false; readonly message: string } {
   const garbled = { ok: false, message: `the cursor is not one that query gave; ${RESTART}` } as const
   let made: string

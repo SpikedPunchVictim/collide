@@ -60,19 +60,19 @@ describe('the five tool definitions', () => {
     expect(readOnly).toEqual(['query'])
   })
 
-  test('offer the Tasks and Features surfaces: Tracks and runs stay on the Overview', () => {
+  test('offer Tasks, Tracks, Queue, Features and Experiments surfaces', () => {
     const surfaces = (name: string) => {
       const tool = TOOLS.find((each) => each.name === name)
       const properties = (tool?.inputSchema.properties ?? {}) as Record<string, { enum?: string[] }>
       return properties.surface?.enum
     }
-    expect(surfaces('set_view')).toEqual(['tasks'])
-    expect(surfaces('show_groups')).toEqual(['tasks', 'features'])
-    expect(surfaces('highlight')).toEqual(['tasks'])
-    expect(surfaces('open')).toEqual(['tasks', 'queue', 'experiments'])
+    expect(surfaces('set_view')).toEqual(['tasks', 'tracks'])
+    expect(surfaces('show_groups')).toEqual(['tasks', 'tracks', 'features'])
+    expect(surfaces('highlight')).toEqual(['tasks', 'tracks', 'queue'])
+    expect(surfaces('open')).toEqual(['tasks', 'tracks', 'queue', 'experiments'])
     const query = TOOLS.find((each) => each.name === 'query')
     const subject = (query?.inputSchema.properties as Record<string, { enum?: string[] }>).subject
-    expect(subject?.enum).toEqual(['tasks', 'features'])
+    expect(subject?.enum).toEqual(['tasks', 'runs', 'features'])
   })
 
   test('offer every grouping the Tasks page draws, the epic, label and source among them', () => {

@@ -1,7 +1,7 @@
 // The Overview (ts-0540-ov, ts-0566-rw): what runs and what waits on every open board, as rows in a section for each
 // board. One row is open at a time, where it is, with its decision first. A decision is the Queue's own card, and the
 // rest is the run's detail, so there is one way to answer and one way to look at a run.
-import { Fragment, useEffect, useReducer, useRef, useState } from 'react'
+import { Fragment, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Badge } from '@/components/ui/badge'
@@ -26,6 +26,8 @@ import type { OwnerClient } from '../owner/index.ts'
 import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
 import type { OptimizeDiscussNote } from '../runs/OptimizeDialog.tsx'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
+import { isQuiet } from '../runs/working.ts'
+import { type UiStore, arrangeTracks, tracksBandsOf } from '../ui/index.ts'
 import { LinesControl } from './LinesControl.tsx'
 import {
   itemMatchesLines,
@@ -94,11 +96,17 @@ export interface OverviewPageProps {
   /** Request to open a specific Queue item (including runless items) from outside the page (ts-0415-he). */
   readonly openItemRequest?: { readonly id: string; readonly n: number } | null
   readonly onOpenItemRequestTaken?: () => void
+  /** The window's UI store, for agent Tracks view, lens bands, and highlights (ts-0429-af). */
+  readonly ui?: UiStore
+  /** Wait time in ms per run id (e.g. from `run.usage`), for `wait` sort values. */
+  readonly waitMsByRun?: ReadonlyMap<string, number | null>
   /** The delay before the loading bars show; a test passes 0 to draw them at once. */
   readonly loadingDelayMs?: number
 }
 
 const itemsOf = (sections: readonly OverviewSection[]) => sections.flatMap((section) => section.items)
+const NOOP_SUBSCRIBE = () => () => {}
+const EMPTY_UI = () => null
 
 export function OverviewPage(props: OverviewPageProps) {
   const {
@@ -119,8 +127,19 @@ export function OverviewPage(props: OverviewPageProps) {
     onOpenRunRequestTaken,
     openItemRequest = null,
     onOpenItemRequestTaken,
+    ui,
+    waitMsByRun,
     loadingDelayMs,
   } = props
+  const uiState = useSyncExternalStore(
+    ui === undefined ? NOOP_SUBSCRIBE : ui.subscribe,
+    ui === undefined ? EMPTY_UI : ui.get,
+    ui === undefined ? EMPTY_UI : ui.get,
+  )
+  const tracksView = uiState?.screen.tracks ?? null
+  const tracksLens = uiState?.screen.lens.tracks ?? null
+  const markedRunIds = new Set(uiState?.screen.highlight.tracks?.ids ?? [])
+  const markedItemIds = new Set(uiState?.screen.highlight.queue?.ids ?? [])
   const { run } = state
   const kept = useKeptStore(null)
   const [linesState, dispatchLines] = useReducer(linesReducer, kept, loadLinesState)
@@ -176,7 +195,14 @@ export function OverviewPage(props: OverviewPageProps) {
     { id: 'finished', word: `Finished ${count('finished')}` },
   ] as const
   const filtered = runsShown(lineMatchedRuns, filter)
-  const listed = new Set(filtered.map((each) => each.id))
+  const arranged =
+    tracksView === null ? filtered : arrangeTracks(filtered, tracksView, { nowMs, waitMsByRun })
+  const listed = new Set(arranged.map((each) => each.id))
+  const arrangedIndex = new Map(arranged.map((each, index) => [each.id, index]))
+  const bands =
+    tracksLens === null
+      ? null
+      : tracksBandsOf(arranged, tracksLens, tracksView?.sort ?? null, { nowMs, waitMsByRun })
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const handleExport = async (format: ExportFormat) => {
@@ -651,13 +677,86 @@ export function OverviewPage(props: OverviewPageProps) {
             </div>
           </div>
         ) : null}
-        <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5">
+        {bands === null ? null : (
+          <div role="region" aria-label={`Tracks lens: ${tracksLens?.title ?? ''}`} className="flex flex-col gap-4">
+            {bands.map((band) => (
+              <section key={band.notGrouped ? '__not-grouped__' : band.name} aria-label={band.name} className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <h2 className="text-sm font-semibold">{band.name}</h2>
+                  <span className="text-xs text-muted-foreground">{`${band.rows.length} ${band.rows.length === 1 ? 'run' : 'runs'}`}</span>
+                  {band.reason === null ? null : (
+                    <span className="text-xs text-muted-foreground">{band.reason}</span>
+                  )}
+                </div>
+                {band.rows.map((row) => {
+                  const entry = {
+                    run: row.run,
+                    needs: state.items.filter((each) => each.run === row.run.id),
+                    quiet: isQuiet(row.run, nowMs),
+                  }
+                  return (
+                    <RunRow
+                      key={row.run.id}
+                      entry={entry}
+                      title={titleOf(row.run)}
+                      nowMs={nowMs}
+                      open={open?.id === row.run.id}
+                      sortLabel={row.sortLabel}
+                      marked={markedRunIds.has(row.run.id)}
+                      dimmed={row.dimmed}
+                      onToggle={() => {
+                        if (open?.id !== row.run.id) return pickRun(row.run.id)
+                        setShut(true)
+                        setFull(false)
+                      }}
+                    >
+                      {open === null || state.followed === null ? null : (
+                        <>
+                          {words}
+                          <RunPane
+                            key={open.id}
+                            owner={owner}
+                            state={state}
+                            run={open}
+                            followed={state.followed}
+                            needs={needs}
+                            cards={queue(needs[0] ?? null, needs.slice(1))}
+                            nowMs={nowMs}
+                            full={full}
+                            onFull={setFull}
+                            onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
+                            onDiscuss={onDiscuss}
+                            onDiscussOptimize={
+                              onDiscussOptimize === undefined
+                                ? undefined
+                                : (session, note) => onDiscussOptimize(session, note, discussRunBoard(open, state.followed))
+                            }
+                            focusNeedsSignal={waitingSignal}
+                            actions={actions}
+                          />
+                        </>
+                      )}
+                    </RunRow>
+                  )
+                })}
+              </section>
+            ))}
+          </div>
+        )}
+        <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5" hidden={bands !== null}>
           {sections.map((section) => {
-            const shown = section.runs.filter((each) =>
+            const shownBase = section.runs.filter((each) =>
               full && open !== null
                 ? each.run.id === open.id
                 : listed.has(each.run.id) || revealedRunIds.has(each.run.id) || openedRuns.has(each.run.id),
             )
+            const shown =
+              tracksView?.sort == null
+                ? shownBase
+                : [...shownBase].sort(
+                    (a, b) =>
+                      (arrangedIndex.get(a.run.id) ?? Infinity) - (arrangedIndex.get(b.run.id) ?? Infinity),
+                  )
             const shownItems =
               full && open !== null
                 ? []
@@ -719,6 +818,7 @@ export function OverviewPage(props: OverviewPageProps) {
                           name={each.title}
                           under={hiddenByLines && tag !== '' ? `Hidden line · ${tag}` : tag}
                           open={openId === each.id}
+                          marked={markedItemIds.has(each.id)}
                           state={<span className="font-semibold text-waiting">{QUEUE_KIND_WORDS[each.kind]}</span>}
                           onToggle={() => (openId === each.id ? setShut(true) : pickItem(each))}
                         >
@@ -753,6 +853,7 @@ export function OverviewPage(props: OverviewPageProps) {
                           nowMs={nowMs}
                           open={open?.id === each.run.id}
                           hiddenLineTag={hiddenLineTag}
+                          marked={markedRunIds.has(each.run.id)}
                           onToggle={() => {
                             if (open?.id !== each.run.id) return pickRun(each.run.id)
                             setShut(true)

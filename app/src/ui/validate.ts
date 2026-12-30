@@ -7,18 +7,21 @@ import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError } from './actions.ts'
 import {
   BUILT_GROUPS_SURFACES,
+  BUILT_HIGHLIGHT_SURFACES,
   BUILT_SUBJECTS,
   BUILT_SURFACES,
   BUILT_VIEW_SURFACES,
   TASKS_SORT_KEYS,
   GROUP_BYS,
   GROUPS_SURFACES,
+  HIGHLIGHT_SURFACES,
   QUERY_SUBJECTS,
   type ClockWindow,
   type Corpus,
   type TasksSortKey,
   type GroupBy,
   type GroupsSurface,
+  type HighlightSurface,
   type LensGroup,
   type Sort,
   type SortDir,
@@ -31,6 +34,7 @@ import {
   VIEW_SURFACES,
   type ViewSurface,
 } from './state.ts'
+import { RUN_QUERY_FIELDS, type RunQueryField } from './tracks.ts'
 
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ActionError }
 
@@ -149,27 +153,39 @@ export const viewSurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<ViewSurface>(raw, tool, BUILT_VIEW_SURFACES, VIEW_SURFACES)
 export const groupsSurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<GroupsSurface>(raw, tool, BUILT_GROUPS_SURFACES, GROUPS_SURFACES)
+export const highlightSurfaceOf = (raw: unknown, tool: ToolName) =>
+  surfaceOf<HighlightSurface>(raw, tool, BUILT_HIGHLIGHT_SURFACES, HIGHLIGHT_SURFACES)
 export const anySurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<SurfaceId>(raw, tool, BUILT_SURFACES, SURFACES)
 
-/** Which ids a surface's items have: tasks on the Tasks page, runs on Tracks, features on the Planning view. */
-export function idKindOf(surface: GroupsSurface): 'task' | 'run' | 'feature' {
+/** Which ids a surface's items have: tasks on Tasks, runs on Tracks, queue items on Queue, features on Planning. */
+export function idKindOf(surface: GroupsSurface): 'task' | 'run' | 'feature'
+export function idKindOf(surface: HighlightSurface): 'task' | 'run' | 'queue'
+export function idKindOf(surface: GroupsSurface | HighlightSurface): 'task' | 'run' | 'feature' | 'queue'
+export function idKindOf(surface: GroupsSurface | HighlightSurface): 'task' | 'run' | 'feature' | 'queue' {
   if (surface === 'features') return 'feature'
+  if (surface === 'queue') return 'queue'
   return surface === 'tasks' ? 'task' : 'run'
 }
 
-function knownIds(corpus: Corpus, kind: 'task' | 'run' | 'feature'): ReadonlySet<string> {
+function knownIds(corpus: Corpus, kind: 'task' | 'run' | 'feature' | 'queue'): ReadonlySet<string> {
   if (kind === 'feature') return new Set(corpus.features)
+  if (kind === 'queue') return new Set(corpus.queueItems)
   return new Set(kind === 'task' ? corpus.tasks : corpus.runs)
 }
 
 /** Rejects every id the window does not have, never repairing one to the nearest (0.9). */
-function checkKnown(ids: readonly string[], kind: 'task' | 'run' | 'feature', corpus: Corpus): ActionError | null {
+function checkKnown(
+  ids: readonly string[],
+  kind: 'task' | 'run' | 'feature' | 'queue',
+  corpus: Corpus,
+): ActionError | null {
   const known = knownIds(corpus, kind)
   const unknown = [...new Set(ids.filter((id) => !known.has(id)))]
   if (unknown.length === 0) return null
   const named = unknown.slice(0, 10).map(shown)
-  const noun = unknown.length === 1 ? `${kind} id` : `${kind} ids`
+  const label = kind === 'queue' ? 'queue item' : kind
+  const noun = unknown.length === 1 ? `${label} id` : `${label} ids`
   return {
     code: 'unknown_id',
     message: `unknown ${noun} ${list(named)}; nothing was shown. Call query for real ids.`,
@@ -190,7 +206,12 @@ function stringList(raw: unknown, what: string, max: number): Parsed<string[]> {
 }
 
 /** A list of ids of `kind`, at most 500, each one the window has. Repeats are dropped, in order. */
-export function idsOf(raw: unknown, what: string, kind: 'task' | 'run' | 'feature', corpus: Corpus): Parsed<string[]> {
+export function idsOf(
+  raw: unknown,
+  what: string,
+  kind: 'task' | 'run' | 'feature' | 'queue',
+  corpus: Corpus,
+): Parsed<string[]> {
   if (Array.isArray(raw) && raw.length > MAX_IDS) {
     return fail('invalid_input', `${what} holds at most ${MAX_IDS} ids`)
   }
@@ -317,7 +338,8 @@ export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pars
   if (by.startsWith('phase:')) {
     const phase = by.slice('phase:'.length)
     if (corpus.phases.includes(phase)) return pass({ by, dir: dir.value })
-    return fail('invalid_input', `unknown sort phase "${shown(phase)}"; known: ${list(corpus.phases)}`)
+    const offered = corpus.phases.length === 0 ? 'this board has none' : `known: ${list(corpus.phases)}`
+    return fail('invalid_input', `unknown sort phase "${shown(phase)}"; ${offered}`)
   }
   const supported = [...TRACKS_SORT_KEYS, 'phase:<name>']
   return fail('invalid_input', `unknown sort key "${shown(by)}" for tracks; supported: ${list(supported)}`)
@@ -335,32 +357,37 @@ export type Query =
       readonly cursor: string | null
     }
   | {
+      readonly subject: 'runs'
+      readonly filter: TracksFilter
+      readonly limit: number
+      /** The keys asked for, or null for every run field. */
+      readonly fields: readonly RunQueryField[] | null
+      readonly cursor: string | null
+    }
+  | {
       readonly subject: 'features'
       readonly limit: number
       readonly cursor: string | null
     }
 
-function fieldsOf(raw: unknown): Parsed<readonly QueryField[] | null> {
+function fieldsOf<K extends string>(raw: unknown, knownFields: readonly K[]): Parsed<readonly K[] | null> {
   if (raw === undefined) return pass(null)
   if (!Array.isArray(raw) || raw.some((each) => typeof each !== 'string')) {
     return fail('invalid_input', 'fields must be a list of text')
   }
-  const unknown = raw.find((each) => !(QUERY_FIELDS as readonly string[]).includes(each))
+  const unknown = raw.find((each) => !(knownFields as readonly string[]).includes(each))
   if (unknown !== undefined) {
-    return fail('invalid_input', `unknown field "${shown(unknown)}" for query; known: ${list(QUERY_FIELDS)}`)
+    return fail('invalid_input', `unknown field "${shown(unknown)}" for query; known: ${list(knownFields)}`)
   }
-  return pass([...new Set(raw)] as QueryField[])
+  return pass([...new Set(raw)] as K[])
 }
 
-/** The input of `query`. Runs are refused until Tracks is built (Stage 9), with the supported subjects listed. */
+/** The input of `query`, validated against the corpus the window holds. */
 export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
   const input = toolObject(raw, 'query', ['subject', 'filter', 'fields', 'limit', 'cursor'])
   if (!input.ok) return input
   const { subject, filter, fields, limit, cursor } = input.value
-  if (subject === 'runs') {
-    return fail('invalid_input', `subject "runs" is not built yet for query; supported: ${list(BUILT_SUBJECTS)}`)
-  }
-  if (subject !== 'tasks' && subject !== 'features') {
+  if (subject !== 'tasks' && subject !== 'runs' && subject !== 'features') {
     return fail(
       'invalid_input',
       `unknown subject "${shown(subject)}" for query; ` +
@@ -385,9 +412,22 @@ export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
       cursor: (cursor as string | undefined) ?? null,
     })
   }
+  if (subject === 'runs') {
+    const parsed = filter === undefined ? pass<TracksFilter>({}) : filterOf(filter, 'tracks', corpus)
+    if (!parsed.ok) return parsed
+    const keys = fieldsOf(fields, RUN_QUERY_FIELDS)
+    if (!keys.ok) return keys
+    return pass({
+      subject,
+      filter: parsed.value,
+      limit: (limit as number | undefined) ?? DEFAULT_ROWS,
+      fields: keys.value,
+      cursor: (cursor as string | undefined) ?? null,
+    })
+  }
   const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'tasks', corpus)
   if (!parsed.ok) return parsed
-  const keys = fieldsOf(fields)
+  const keys = fieldsOf(fields, QUERY_FIELDS)
   if (!keys.ok) return keys
   return pass({
     subject,

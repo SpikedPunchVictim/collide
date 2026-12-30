@@ -1,7 +1,7 @@
 [
   {
     "name": "query",
-    "description": "Read tasks or features the window holds. Changes nothing on screen. Call it before naming ids.",
+    "description": "Read tasks, runs or features the window holds. Changes nothing. Call before naming ids.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9,52 +9,67 @@
           "type": "string",
           "enum": [
             "tasks",
+            "runs",
             "features"
           ],
           "description": "What to read."
         },
         "filter": {
           "type": "object",
-          "description": "Each part present narrows. {} clears the filter.",
+          "description": "Each part present narrows. {} clears. Tasks or runs keys depending on target.",
           "properties": {
             "epic": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Epic ids."
+              "description": "Tasks: epic ids."
             },
             "status": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "The source's own status names."
+              "description": "Tasks: source status names. Runs: run states."
             },
             "label": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Labels. A task with any of them stays."
+              "description": "Tasks: labels. Any match stays."
             },
             "source": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Source names."
+              "description": "Tasks: source names."
             },
             "text": {
               "type": "string",
-              "description": "Words in the title or id."
+              "description": "Tasks: words in the title or id."
+            },
+            "task": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Runs: task ids."
+            },
+            "workflow": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Runs: workflow names."
             },
             "ids": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Task ids. Only these tasks stay."
+              "description": "Task or run ids. Only these stay."
             }
           },
           "additionalProperties": false
@@ -72,10 +87,17 @@
               "source",
               "depends_on",
               "trusted",
-              "body"
+              "body",
+              "task",
+              "workflow",
+              "started",
+              "total_seconds",
+              "wait_seconds",
+              "spend_usd",
+              "phases"
             ]
           },
-          "description": "Keys of a row to return. id is always there. body needs filter.ids, 20 at most."
+          "description": "Keys to return. id is always there. body needs task filter.ids, 20 at most."
         },
         "limit": {
           "type": "integer",
@@ -85,7 +107,7 @@
         },
         "cursor": {
           "type": "string",
-          "description": "next_cursor of the last page, same filter. A page may end before limit."
+          "description": "next_cursor of the last page, same filter."
         }
       },
       "required": [
@@ -99,14 +121,15 @@
   },
   {
     "name": "set_view",
-    "description": "Set the Tasks page's filter, sort or columns (as the Columns menu does). A person can undo it.",
+    "description": "Set filter, sort, columns (tasks) or window (tracks). A person can undo it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "tasks"
+            "tasks",
+            "tracks"
           ],
           "description": "The surface to change."
         },
@@ -120,46 +143,60 @@
         },
         "filter": {
           "type": "object",
-          "description": "Each part present narrows. {} clears the filter.",
+          "description": "Each part present narrows. {} clears. Tasks or runs keys depending on target.",
           "properties": {
             "epic": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Epic ids."
+              "description": "Tasks: epic ids."
             },
             "status": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "The source's own status names."
+              "description": "Tasks: source status names. Runs: run states."
             },
             "label": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Labels. A task with any of them stays."
+              "description": "Tasks: labels. Any match stays."
             },
             "source": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Source names."
+              "description": "Tasks: source names."
             },
             "text": {
               "type": "string",
-              "description": "Words in the title or id."
+              "description": "Tasks: words in the title or id."
+            },
+            "task": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Runs: task ids."
+            },
+            "workflow": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Runs: workflow names."
             },
             "ids": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Task ids. Only these tasks stay."
+              "description": "Task or run ids. Only these stay."
             }
           },
           "additionalProperties": false
@@ -169,14 +206,7 @@
           "properties": {
             "by": {
               "type": "string",
-              "enum": [
-                "id",
-                "title",
-                "epic",
-                "labels",
-                "status"
-              ],
-              "description": "What to sort by."
+              "description": "Tasks: id/title/epic/labels/status. Tracks: total/start/end/spend/wait/phase:<name>."
             },
             "dir": {
               "type": "string",
@@ -202,7 +232,26 @@
             "label",
             "source"
           ],
-          "description": "What the columns are. The Columns menu has these and Auto, which only a person picks."
+          "description": "Tasks columns. The Columns menu also has Auto, which only a person picks."
+        },
+        "window": {
+          "type": "object",
+          "description": "Tracks clock window as HH:MM.",
+          "properties": {
+            "from": {
+              "type": "string",
+              "description": "Start time as HH:MM."
+            },
+            "to": {
+              "type": "string",
+              "description": "End time as HH:MM."
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -214,7 +263,7 @@
   },
   {
     "name": "show_groups",
-    "description": "Draw a lens on tasks or features: groups of ids, each with a reason. Each id is in one group only.",
+    "description": "Draw a lens on tasks, tracks or features: groups of ids with reasons. One group per id.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -222,6 +271,7 @@
           "type": "string",
           "enum": [
             "tasks",
+            "tracks",
             "features"
           ],
           "description": "The surface to group."
@@ -247,7 +297,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "Task ids, at least one."
+                "description": "Ids of that surface, at least one."
               },
               "reason": {
                 "type": "string",
@@ -281,23 +331,25 @@
   },
   {
     "name": "highlight",
-    "description": "Mark tasks on the Tasks page. Nothing is filtered out.",
+    "description": "Mark tasks, runs or queue items without filtering anything out.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "tasks"
+            "tasks",
+            "tracks",
+            "queue"
           ],
-          "description": "The surface to change."
+          "description": "The surface to mark."
         },
         "ids": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Task ids to mark."
+          "description": "Ids to mark."
         },
         "note": {
           "type": "string",
@@ -325,6 +377,7 @@
           "type": "string",
           "enum": [
             "tasks",
+            "tracks",
             "queue",
             "experiments"
           ],
@@ -332,7 +385,7 @@
         },
         "id": {
           "type": "string",
-          "description": "A task id, for the Tasks page."
+          "description": "A task, run, queue item or experiment id."
         }
       },
       "required": [
