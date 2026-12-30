@@ -3597,17 +3597,204 @@ fn run_preview_reads_endpoint_from_environment_when_settings_unset() {
         Setup {
             profile: "export ANTHROPIC_BASE_URL=https://env-gw.example.com:9000/api?tok=secret"
                 .into(),
+            capture_delay_secs: 1.0,
             ..Setup::default()
         },
     );
     let repo = fx.repo.clone();
     let board = open(&mut fx, &repo);
     let key = create(&mut fx, &board, PROMPT);
-    let _: Value = call(&mut fx, "daemon.recapture_environment", &json!({}));
+    // Do not call `daemon.recapture_environment`: `run.preview` must wait for the initial capture.
     let preview: RunPreviewResult =
         call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
     assert_eq!(
         preview.model_endpoint_host.as_deref(),
         Some("env-gw.example.com")
     );
+}
+
+#[test]
+fn run_preview_flags_dev_pack_for_gates_and_phase_bindings() {
+    use collide_core::owner::PreviewBadge;
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+    let config_dir = fx.root.path().join("home/.config/collide");
+    let user_profiles = config_dir.join("profiles");
+    let board_config_dir = config_dir.join(format!("boards/{board}"));
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::create_dir_all(&board_config_dir).unwrap();
+    let trust =
+        collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+
+    let write_dev_pack = |name: &str, body: &str| {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("check.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\nprintf '{\"status\":\"ok\"}' > \"$COLLIDE_RESULT\"\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        crate::common::make_executable(&script).unwrap();
+        fs::write(dir.join("pack.yaml"), body).unwrap();
+        trust.trust_dev(&dir, &[]).unwrap();
+        dir
+    };
+
+    let dev_before = write_dev_pack(
+        "devbefore",
+        "apiVersion: collide/v0\n\
+         name: devbefore\n\
+         version: 1.0.0\n\
+         gates:\n\
+         \x20 check: { script: check.sh }\n\
+         bindings:\n\
+         \x20 - point: phase.before_start\n\
+         \x20   match: [build]\n\
+         \x20   gate: check\n",
+    );
+    let dev_after = write_dev_pack(
+        "devafter",
+        "apiVersion: collide/v0\n\
+         name: devafter\n\
+         version: 1.0.0\n\
+         bindings:\n\
+         \x20 - point: phase.after_end\n\
+         \x20   script: check.sh\n",
+    );
+    let dev_unmatched = write_dev_pack(
+        "devunmatched",
+        "apiVersion: collide/v0\n\
+         name: devunmatched\n\
+         version: 1.0.0\n\
+         bindings:\n\
+         \x20 - point: phase.after_end\n\
+         \x20   match: [no_such_phase]\n\
+         \x20   script: check.sh\n",
+    );
+    let dev_gate = write_dev_pack(
+        "devgate",
+        "apiVersion: collide/v0\n\
+         name: devgate\n\
+         version: 1.0.0\n\
+         gates:\n\
+         \x20 check: { script: check.sh }\n",
+    );
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!(
+            "packs:\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n",
+            dev_before.display(),
+            dev_after.display(),
+            dev_unmatched.display(),
+            dev_gate.display(),
+        ),
+    )
+    .unwrap();
+
+    // Baseline: non-dev workflow with no participating dev pack has no DevPack badge.
+    let baseline: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert!(!baseline.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack whose phase.after_end binding matches no runnable phase does not trigger DevPack.
+    fs::write(
+        user_profiles.join("with-unmatched.yaml"),
+        "packs: { on: [devunmatched] }\n",
+    )
+    .unwrap();
+    let mut unmatched_params = start_params(&board, &[&key], None);
+    unmatched_params.profile = Some("with-unmatched".into());
+    let unmatched: RunPreviewResult = call(&mut fx, "run.preview", &unmatched_params);
+    assert!(!unmatched.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack with a matching phase.before_start binding triggers DevPack on collide/quick.
+    fs::write(
+        user_profiles.join("with-before.yaml"),
+        "packs: { on: [devbefore] }\n",
+    )
+    .unwrap();
+    let mut before_params = start_params(&board, &[&key], None);
+    before_params.profile = Some("with-before".into());
+    let before: RunPreviewResult = call(&mut fx, "run.preview", &before_params);
+    assert!(before.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack with an unfiltered phase.after_end binding triggers DevPack on collide/quick.
+    fs::write(
+        user_profiles.join("with-after.yaml"),
+        "packs: { on: [devafter] }\n",
+    )
+    .unwrap();
+    let mut after_params = start_params(&board, &[&key], None);
+    after_params.profile = Some("with-after".into());
+    let after: RunPreviewResult = call(&mut fx, "run.preview", &after_params);
+    assert!(after.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack switched off by a user profile does not trigger DevPack.
+    fs::write(board_config_dir.join("packs.yaml"), "on: [devbefore]\n").unwrap();
+    trust_the_line(&mut fx, &board);
+    let linked: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert!(linked.badges.contains(&PreviewBadge::DevPack));
+
+    fs::write(
+        user_profiles.join("off-dev.yaml"),
+        "packs: { off: [devbefore] }\n",
+    )
+    .unwrap();
+    let mut off_params = start_params(&board, &[&key], None);
+    off_params.profile = Some("off-dev".into());
+    let off: RunPreviewResult = call(&mut fx, "run.preview", &off_params);
+    assert!(!off.badges.contains(&PreviewBadge::DevPack));
+
+    // A non-dev repo workflow referencing a dev pack gate triggers DevPack when enabled,
+    // and omits it when the user profile disables that dev pack.
+    let wf_pack = fx.repo.join(".collide/packs/repowf");
+    fs::create_dir_all(&wf_pack).unwrap();
+    fs::write(
+        wf_pack.join("pack.yaml"),
+        "apiVersion: collide/v0\n\
+         name: repowf\n\
+         version: 1.0.0\n\
+         workflows:\n\
+         \x20 gated:\n\
+         \x20   phases:\n\
+         \x20     make:\n\
+         \x20       role: collide/builder\n\
+         \x20       prompt: go\n\
+         \x20       gates: [devgate/check]\n",
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/repowf\n",
+    )
+    .unwrap();
+    fs::write(board_config_dir.join("packs.yaml"), "on: [devgate]\n").unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "non-dev workflow with dev gate"]);
+    trust_the_line(&mut fx, &board);
+
+    let gated: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("repowf/gated")),
+    );
+    assert!(gated.badges.contains(&PreviewBadge::DevPack));
+
+    fs::write(
+        user_profiles.join("off-gate.yaml"),
+        "packs: { off: [devgate] }\n",
+    )
+    .unwrap();
+    let mut off_gate_params = start_params(&board, &[&key], Some("repowf/gated"));
+    off_gate_params.profile = Some("off-gate".into());
+    let off_gate: RunPreviewResult = call(&mut fx, "run.preview", &off_gate_params);
+    assert!(!off_gate.badges.contains(&PreviewBadge::DevPack));
 }

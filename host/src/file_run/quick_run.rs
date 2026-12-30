@@ -45,7 +45,7 @@ use collide_core::board::BoardProfiles;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::engine::{
     check_start_refusals, check_task_accepts, eval_workflow_when, lifecycle_when_vars, lookup_role,
-    resolve_start, root_start_warning, workflow_task_ref,
+    matching_point_bindings, resolve_start, root_start_warning, workflow_task_ref,
 };
 use collide_core::item::Category;
 use collide_core::owner::{
@@ -54,6 +54,7 @@ use collide_core::owner::{
     RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer, ViewSource,
 };
 use collide_core::pack::{PackManifest, SchemaObject, StartAt};
+use collide_core::points::Point;
 use collide_core::ports::TaskProvider;
 use collide_core::profile::{
     Profile, ProfileSource, RoleConfig, apply_role_options, check_profile, find_profile,
@@ -71,7 +72,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// The workflow a run has when none is named, and where a run moves its task.
 pub struct QuickSequence {
@@ -333,13 +333,7 @@ impl QuickRun {
 
     /// Whether `pack_name` is enabled for this run, enforcing pack-origin rules for the profile's source.
     pub(super) fn pack_enabled(&self, pack_name: &str) -> bool {
-        let Some(resolved) = self.profile.as_ref() else {
-            return true;
-        };
-        if !resolved.allowed_packs.iter().any(|allowed| allowed == pack_name) {
-            return true;
-        }
-        collide_core::profile::pack_enabled(Some(&resolved.profile), pack_name)
+        profile_pack_enabled(self.profile.as_ref(), pack_name)
     }
 
     /// The resolved profile definition, when one applied.
@@ -685,7 +679,7 @@ impl FileRuns {
                 &phases,
                 workflow_pack,
                 &packs_map,
-                resolved_profile.as_ref().map(|p| &p.profile),
+                resolved_profile.as_ref(),
                 &implementations,
             );
         let mut dev_packs = profile_ctx.dev_packs.clone();
@@ -745,9 +739,16 @@ impl FileRuns {
         phases: &[PreviewPhase],
         workflow_pack: Option<&str>,
         packs: &BTreeMap<String, PackManifest>,
-        profile: Option<&Profile>,
+        resolved_profile: Option<&ResolvedProfile>,
         implementations: &BTreeMap<String, String>,
     ) -> (Vec<PreviewHook>, Option<String>, bool, BTreeSet<String>) {
+        let profile = resolved_profile.map(|p| &p.profile);
+        let default_pack = workflow_pack.unwrap_or("collide");
+        let enabled_packs: BTreeMap<String, PackManifest> = packs
+            .iter()
+            .filter(|(name, _)| profile_pack_enabled(resolved_profile, name))
+            .map(|(name, manifest)| (name.clone(), manifest.clone()))
+            .collect();
         let mut user_hooks = Vec::new();
         let mut seen_hooks = BTreeSet::new();
         let mut model_endpoint_host: Option<String> = None;
@@ -765,6 +766,19 @@ impl FileRuns {
             Option<crate::adapters::claude::user_config::UserConfig>,
         > = None;
         for preview_phase in phases {
+            for gate in super::holds::gates_of(Some(workflow), &preview_phase.name) {
+                let (pack, _) = gate.split_once('/').unwrap_or((default_pack, gate.as_str()));
+                if profile_pack_enabled(resolved_profile, pack) {
+                    used_packs.insert(pack.to_string());
+                }
+            }
+            for point in [Point::PhaseBeforeStart, Point::PhaseAfterEnd] {
+                for (pack_name, _, _, _) in
+                    matching_point_bindings(&enabled_packs, point, Some(&preview_phase.name))
+                {
+                    used_packs.insert(pack_name.to_string());
+                }
+            }
             let Some(Phase::Agent(agent_phase)) = workflow.phases.get(&preview_phase.name) else {
                 continue;
             };
@@ -824,7 +838,7 @@ impl FileRuns {
         }
         if has_claude_phase
             && model_endpoint_host.is_none()
-            && let Some(base) = (self.config.base_env)(Duration::ZERO)
+            && let Some(base) = (self.config.base_env)(self.config.capture_wait)
         {
             let env = base.for_child(&env_strip(), &BTreeMap::new());
             model_endpoint_host = endpoint_in_environment(&env).and_then(|e| e.host);
@@ -2017,6 +2031,17 @@ fn preview_phases_with_starts<'a>(
         }
     }
     (phases, warnings, starts)
+}
+
+/// Whether `pack_name` is enabled under `resolved`, enforcing pack-origin rules for the profile's source.
+fn profile_pack_enabled(resolved: Option<&ResolvedProfile>, pack_name: &str) -> bool {
+    let Some(resolved) = resolved else {
+        return true;
+    };
+    if !resolved.allowed_packs.iter().any(|allowed| allowed == pack_name) {
+        return true;
+    }
+    collide_core::profile::pack_enabled(Some(&resolved.profile), pack_name)
 }
 
 /// Checks every `start: root` refusal for `task` across `phase_starts`, sharing the same provenance rule
