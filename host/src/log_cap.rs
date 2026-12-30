@@ -167,6 +167,11 @@ fn is_secret_key(raw: &str) -> bool {
         || normalized.ends_with("_CREDENTIAL")
 }
 
+fn is_cookie_key(raw: &str) -> bool {
+    let normalized = raw.trim().replace('-', "_").to_ascii_uppercase();
+    matches!(normalized.as_str(), "COOKIE" | "SET_COOKIE")
+}
+
 fn is_key_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
@@ -181,6 +186,10 @@ fn is_value_stop(b: u8) -> bool {
             b,
             b',' | b';' | b'&' | b'}' | b']' | b')' | b'"' | b'\'' | b'>'
         )
+}
+
+fn is_cookie_value_stop(b: u8) -> bool {
+    matches!(b, b'}' | b']' | b')' | b'"' | b'\'' | b'>' | b'\r' | b'\n')
 }
 
 /// Redacts `scheme://user:pass@host` userinfo inside a line.
@@ -270,8 +279,12 @@ fn redact_key_values(line: &str) -> (String, u64) {
                     }
                     // Keep a leading `Bearer ` / `Basic ` / `Token ` scheme label inside auth headers.
                     let mut prefix_end = val_start;
-                    for scheme in ["Bearer ", "bearer ", "Basic ", "basic ", "Token ", "token "] {
-                        if line[val_start..].starts_with(scheme) {
+                    for scheme in ["Bearer ", "Basic ", "Token "] {
+                        if len - val_start >= scheme.len()
+                            && line.is_char_boundary(val_start + scheme.len())
+                            && line[val_start..val_start + scheme.len()]
+                                .eq_ignore_ascii_case(scheme)
+                        {
                             prefix_end = val_start + scheme.len();
                             break;
                         }
@@ -305,6 +318,15 @@ fn redact_key_values(line: &str) -> (String, u64) {
                                     None
                                 };
                                 (prefix_end + 1, end, cq)
+                            } else if is_cookie_key(key) {
+                                let mut j = prefix_end;
+                                while j < len && !is_cookie_value_stop(bytes[j]) {
+                                    j += 1;
+                                }
+                                while j > prefix_end && matches!(bytes[j - 1], b' ' | b'\t') {
+                                    j -= 1;
+                                }
+                                (prefix_end, j, None)
                             } else {
                                 let mut j = prefix_end;
                                 while j < len && !is_value_stop(bytes[j]) {
@@ -867,6 +889,89 @@ mod tests {
         // Normal prose untouched.
         let plain = "200 daemon started on pid 42 with 0 warnings";
         assert_eq!(redact_secrets(plain), (plain.to_string(), 0));
+    }
+
+    #[test]
+    fn redacts_auth_schemes_case_insensitively_preserving_prefix() {
+        let cases = [
+            (
+                "Authorization: BEARER upper.secret-token",
+                "Authorization: BEARER [redacted]",
+                "upper.secret-token",
+            ),
+            (
+                "Authorization: bEaReR mixed.secret-token",
+                "Authorization: bEaReR [redacted]",
+                "mixed.secret-token",
+            ),
+            (
+                "Authorization: basic dXNlcjpwYXNz",
+                "Authorization: basic [redacted]",
+                "dXNlcjpwYXNz",
+            ),
+            (
+                "Authorization: TOKEN tok_secret_12345",
+                "Authorization: TOKEN [redacted]",
+                "tok_secret_12345",
+            ),
+        ];
+        for (input, expected, secret) in cases {
+            let (out, count) = redact_secrets(input);
+            assert_eq!(out, expected);
+            assert!(!out.contains(secret), "leaked `{secret}` in `{out}`");
+            assert_eq!(count, 1);
+            // Idempotent.
+            let (again, count2) = redact_secrets(&out);
+            assert_eq!(again, out);
+            assert_eq!(count2, 0);
+        }
+    }
+
+    #[test]
+    fn redacts_full_cookie_header_values_across_semicolons() {
+        let cases = [
+            (
+                "Cookie: session=abc; sid=xyz",
+                "Cookie: [redacted]",
+                &["session=abc", "sid=xyz"][..],
+            ),
+            (
+                "Set-Cookie: session=abc; Path=/; HttpOnly",
+                "Set-Cookie: [redacted]",
+                &["session=abc", "Path=/", "HttpOnly"][..],
+            ),
+            (
+                "Set-Cookie: session=abc; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/; HttpOnly",
+                "Set-Cookie: [redacted]",
+                &["session=abc", "21 Oct 2015", "HttpOnly"][..],
+            ),
+            (
+                "{\"Cookie\": \"session=abc; sid=xyz\", \"status\": \"ok\"}",
+                "{\"Cookie\": \"[redacted]\", \"status\": \"ok\"}",
+                &["session=abc", "sid=xyz"][..],
+            ),
+            (
+                "req (Cookie: session=abc; sid=xyz)",
+                "req (Cookie: [redacted])",
+                &["session=abc", "sid=xyz"][..],
+            ),
+        ];
+        for (input, expected, secrets) in cases {
+            let (out, count) = redact_secrets(input);
+            assert_eq!(out, expected);
+            for secret in secrets {
+                assert!(!out.contains(secret), "leaked `{secret}` in `{out}`");
+            }
+            assert_eq!(count, 1);
+            // Idempotent.
+            let (again, count2) = redact_secrets(&out);
+            assert_eq!(again, out);
+            assert_eq!(count2, 0);
+        }
+        // Non-cookie keys still stop at `;`.
+        let (non_cookie, count) = redact_secrets("token=abc; next=val");
+        assert_eq!(non_cookie, "token=[redacted]; next=val");
+        assert_eq!(count, 1);
     }
 
     #[test]
