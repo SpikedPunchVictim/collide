@@ -146,6 +146,11 @@ export const SHELL_METHODS = {
    */
   'shell.pick_folder': call<Record<never, never>, { path: string | null }>(),
   /**
+   * Asks the person where to save a file with the system's dialog and writes its text (`ts-0446-jf`). `path` is null
+   * when they cancel. Outside the shell, the window falls back to a browser blob download.
+   */
+  'shell.save_file': call<{ filename: string; content: string }, { path: string | null }>(),
+  /**
    * Tells the shell that this window started with defaults (`true`), or left that mode (`false`) (`ts-0215-gt`). The
    * window cannot send `initialize`, so the shell makes its connection to the daemon with the flag. The bridge's shell
    * and the fake owner answer it too.

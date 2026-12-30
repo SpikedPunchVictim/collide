@@ -42,6 +42,7 @@ test('the shell methods are the ones the shell answers, and all of them start wi
   const constants = {
     'shell.open_external': 'OPEN_EXTERNAL',
     'shell.pick_folder': 'PICK_FOLDER',
+    'shell.save_file': 'SAVE_FILE',
     'shell.set_defaults': 'SET_DEFAULTS',
   }
   expect(Object.keys(SHELL_METHODS)).toEqual(Object.keys(constants))

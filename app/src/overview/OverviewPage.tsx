@@ -20,6 +20,7 @@ import type { LoopState } from '../loop/state.ts'
 import type { QueueItem } from '../loop/types.ts'
 import { versionChips } from '../loop/words.ts'
 import type { OwnerClient } from '../owner/index.ts'
+import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
@@ -100,7 +101,22 @@ export function OverviewPage(props: OverviewPageProps) {
     { id: 'running', word: `Running ${count('running')}` },
     { id: 'finished', word: `Finished ${count('finished')}` },
   ] as const
-  const listed = new Set(runsShown(state.runs, filter).map((each) => each.id))
+  const filtered = runsShown(state.runs, filter)
+  const listed = new Set(filtered.map((each) => each.id))
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const handleExport = async (format: ExportFormat) => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const result = await exportRuns(owner, filtered, filter, format)
+      await saveExport(result, owner)
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setExporting(false)
+    }
+  }
   const titleOf = useTitles(owner, state.runs)
   const [folded, setFolded] = useState<ReadonlySet<string | null>>(new Set())
   /** An item with no run that is open in place of a run. */
@@ -327,11 +343,32 @@ export function OverviewPage(props: OverviewPageProps) {
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <ChoiceGroup label="Runs shown" choices={filters} chosen={filter} onChoose={onFilter} />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exporting || filtered.length === 0}
+              onClick={() => void handleExport('jsonl')}
+            >
+              Export JSONL
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exporting || filtered.length === 0}
+              onClick={() => void handleExport('csv')}
+            >
+              Export CSV
+            </Button>
             <Button variant="outline" size="sm" aria-expanded={promptOpen} onClick={() => setPromptOpen(!promptOpen)}>
               {promptOpen ? 'Hide quick prompt' : 'New quick prompt'}
             </Button>
           </div>
         </div>
+        {exportError === null ? null : (
+          <Callout tone="error" role="alert" className="p-3 text-sm">
+            {`Could not export runs: ${exportError}`}
+          </Callout>
+        )}
         {state.connection === 'lost' ? (
           <Callout tone="warning" role="status" className="p-3 text-sm">
             Connection to Collide was lost. Reconnecting…

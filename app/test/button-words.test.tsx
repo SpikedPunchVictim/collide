@@ -264,6 +264,8 @@ describe('the buttons of a run and of what waits', () => {
       'All 0',
       'Running 0',
       'Finished 0',
+      'Export JSONL',
+      'Export CSV',
       'New quick prompt',
       'Open Tasks',
     ])
