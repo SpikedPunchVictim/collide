@@ -38,6 +38,16 @@ export function boardOfStatusCheck(item: QueueItem): string | null {
   return rest.endsWith(suffix) ? rest.slice(0, -suffix.length) : null
 }
 
+const QUESTIONS_KEEP_PREFIX = 'questions-keep:'
+
+/** The board of a questions-keep item: its id is `questions-keep:{board}:{source}`. */
+export function boardOfQuestionsKeep(item: QueueItem): string | null {
+  if (item.kind !== 'questions_keep' || item.source == null || !item.id.startsWith(QUESTIONS_KEEP_PREFIX)) return null
+  const rest = item.id.slice(QUESTIONS_KEEP_PREFIX.length)
+  const suffix = `:${item.source}`
+  return rest.endsWith(suffix) ? rest.slice(0, -suffix.length) : null
+}
+
 /** The facts of every source-check and status-check item in the Queue, by item id. A Queue with none reads nothing. */
 export async function readSourceFacts(
   owner: OwnerClient,

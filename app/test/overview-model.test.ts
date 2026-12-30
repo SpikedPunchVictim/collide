@@ -59,6 +59,22 @@ describe('the sections of the Overview', () => {
     const item = { ...ask('source-check:b-2:github', '', 1), run: undefined, kind: 'source_check' as const, source: 'github' }
     expect(overviewSections(boards, [], [item], NOW).map((each) => each.items.length)).toEqual([0, 1])
   })
+
+  test('a questions_keep item is in the section of its board, not No project', () => {
+    const item = {
+      ...ask('questions-keep:b-2:plain', '', 1),
+      run: undefined,
+      kind: 'questions_keep' as const,
+      source: 'plain',
+      tokens: ['notes', 'items', 'local', 'none'],
+      answers: ['text' as const],
+    }
+    const sections = overviewSections(boards, [], [item], NOW)
+    expect(sections.map((each) => [each.name, each.items.length])).toEqual([
+      ['alpha', 0],
+      ['beta', 1],
+    ])
+  })
 })
 
 describe('a quiet run', () => {

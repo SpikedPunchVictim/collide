@@ -669,7 +669,9 @@ fn questions_ask_raises_one_queue_item_per_board_and_writes_answer_to_user_file(
     );
     assert!(bad.is_err());
 
-    // Valid answer clears only board A and writes to board A's user config file.
+    // Valid answer clears only board A, emits queue.changed, and writes to board A's user config file.
+    let mut subscriber = common::subscriber::Stream::connect(rig.daemon.paths());
+    subscriber.subscribe(None);
     let ok: QueueAnswerResult = rpc(
         &rig,
         "queue.answer",
@@ -682,6 +684,25 @@ fn questions_ask_raises_one_queue_item_per_board_and_writes_answer_to_user_file(
     )
     .unwrap();
     assert_eq!(ok, QueueAnswerResult::Done {});
+
+    let mut saw_removed = None;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        match subscriber.next(std::time::Duration::from_millis(250)) {
+            common::subscriber::Next::Notice(collide_core::owner::Notice::QueueChanged(changed)) => {
+                if changed.removed.contains(&item_a.id) {
+                    saw_removed = Some(changed);
+                    break;
+                }
+            }
+            common::subscriber::Next::Notice(_) => {}
+            common::subscriber::Next::Quiet => {}
+            common::subscriber::Next::Closed => panic!("subscriber closed"),
+        }
+    }
+    let changed = saw_removed.expect("expected queue.changed removing answered questions_keep item");
+    assert_eq!(changed.count, 1, "changed: {changed:?}");
+    assert_eq!(changed.removed, vec![item_a.id.clone()]);
 
     let remaining = queue_list(&rig, None, vec![QueueKind::QuestionsKeep]).items;
     assert_eq!(remaining.len(), 1, "expected board B item to remain: {remaining:?}");
@@ -700,4 +721,193 @@ fn questions_ask_raises_one_queue_item_per_board_and_writes_answer_to_user_file(
 
     let cfg = config_get(&rig, &board_a, Some("questions.keep.plain"));
     assert_eq!(cfg.entries[0].value, Some(json!("local")));
+}
+
+#[test]
+fn questions_keep_items_resolve_follow_up_does_not_duplicate_qu_item() {
+    let agent = Arc::new(Mutex::new(None));
+    let is_app = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (agent_tree, app_flag) = (agent.clone(), is_app.clone());
+    let rig = rig_with("daemon-qkeep-items-resolve", move |options| {
+        options.process_tree = Some(Arc::new(TestTree {
+            inner: StopsAtThisTest::new(),
+            agent: agent_tree,
+            app: app_flag,
+        }));
+    });
+    rig.write_user("config.yaml", "questions:\n  keep:\n    plan: items\n");
+    rig.write(".collide/planning/epics/ep-001-aa-alpha/epic.md", EPIC);
+    rig.write(TASK_PATH, &task(TASK_ID));
+    rig.commit();
+    let board = rig.board();
+    trust(&rig, &board);
+    list_until(&rig, &board, "plan listed", |list| {
+        list.tasks.iter().any(|t| t.key == TASK_KEY)
+    });
+
+    let run = "run-items-fu-resolve";
+    seed_run(&rig, &board, run, TASK_KEY);
+
+    // Run agent creates a follow-up question item under questions.keep.plan: items.
+    *agent.lock().unwrap() = Some(run.to_string());
+    let created: TaskApplyResult = rpc(
+        &rig,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("plan".to_string()),
+            commit: false,
+            apply: ApplyParams {
+                actor: None,
+                op: "create".to_string(),
+                id: None,
+                args: BTreeMap::from([
+                    ("kind".to_string(), json!("question")),
+                    ("title".to_string(), json!("Retry policy")),
+                    ("question".to_string(), json!("How many retries?")),
+                ]),
+                version: None,
+                checkout: None,
+            },
+        },
+    )
+    .unwrap();
+    *agent.lock().unwrap() = None;
+    let ApplyResult::Ok {
+        task: qu_task, ..
+    } = created.result.expect("created")
+    else {
+        panic!("expected ok create");
+    };
+
+    // Person resolves the qu- item via task.apply; answer is recorded locally and no duplicate item is created.
+    is_app.store(true, std::sync::atomic::Ordering::SeqCst);
+    let resolved: TaskApplyResult = rpc(
+        &rig,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("plan".to_string()),
+            commit: false,
+            apply: ApplyParams {
+                actor: None,
+                op: "resolve".to_string(),
+                id: Some(qu_task.id.clone()),
+                args: BTreeMap::from([("text".to_string(), json!("Three retries"))]),
+                version: Some(qu_task.version),
+                checkout: None,
+            },
+        },
+    )
+    .unwrap();
+    is_app.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        matches!(resolved.result, Some(ApplyResult::Ok { .. })),
+        "resolved: {resolved:?}"
+    );
+
+    let qus: Vec<_> = task_list(&rig, &board)
+        .tasks
+        .into_iter()
+        .filter(|t| t.id.starts_with("qu-"))
+        .collect();
+    assert_eq!(qus.len(), 1, "expected exactly 1 qu- item: {qus:?}");
+    assert_eq!(qus[0].id, qu_task.id);
+    assert_eq!(qus[0].state.status, "resolved");
+
+    let questions = task_questions(&rig, &board, TASK_KEY);
+    assert_eq!(questions.len(), 1, "questions: {questions:?}");
+    assert_eq!(questions[0].answer.as_deref(), Some("Three retries"));
+    assert_eq!(questions[0].answered_by.as_deref(), Some("person"));
+}
+
+#[test]
+fn follow_up_uses_task_source_policy_not_planning_source() {
+    let agent = Arc::new(Mutex::new(None));
+    let is_app = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (agent_tree, app_flag) = (agent.clone(), is_app.clone());
+    let api = FakeApi::start();
+    api.state().repos.insert(
+        "acme/edge".to_string(),
+        vec![issue("acme/edge", 1, None, "OWNER", false)],
+    );
+    let rig = rig_with("daemon-qkeep-task-source", move |options| {
+        with_fake_gh(options);
+        options.process_tree = Some(Arc::new(TestTree {
+            inner: StopsAtThisTest::new(),
+            agent: agent_tree,
+            app: app_flag,
+        }));
+    });
+    rig.write_user(
+        "config.yaml",
+        &format!(
+            "questions:\n  keep:\n    plan: items\n    github: notes\nconfig:\n  collide/github:\n    apiUrl: {}\n    pollSeconds: 600\n    reconcileSeconds: 3600\n",
+            api.url()
+        ),
+    );
+    rig.write(".collide/planning/epics/ep-001-aa-alpha/epic.md", EPIC);
+    rig.write(TASK_PATH, &task(TASK_ID));
+    rig.write(
+        ".collide/board.yaml",
+        "sources:\n  github:\n    repos: [acme/edge]\n",
+    );
+    rig.repo.git(&["remote", "add", "origin", ORIGIN]);
+    rig.commit();
+    let board = rig.board();
+    trust(&rig, &board);
+    list_until(&rig, &board, "plan and github ready", |list| {
+        list.tasks.iter().any(|t| t.key == TASK_KEY)
+            && list.tasks.iter().any(|t| t.key == ISSUE_KEY)
+    });
+
+    // A github: run files a follow-up question on the planning source.
+    let run_gh = "run-gh-fu-unanswered";
+    seed_run(&rig, &board, run_gh, ISSUE_KEY);
+    *agent.lock().unwrap() = Some(run_gh.to_string());
+    let created: TaskApplyResult = rpc(
+        &rig,
+        "task.apply",
+        &TaskApplyParams {
+            board: board.clone(),
+            source: Some("plan".to_string()),
+            commit: false,
+            apply: ApplyParams {
+                actor: None,
+                op: "create".to_string(),
+                id: None,
+                args: BTreeMap::from([
+                    ("kind".to_string(), json!("question")),
+                    ("epic".to_string(), json!("ep-001-aa")),
+                    ("title".to_string(), json!("Timeout unit")),
+                    ("question".to_string(), json!("Seconds or milliseconds?")),
+                ]),
+                version: None,
+                checkout: None,
+            },
+        },
+    )
+    .unwrap();
+    *agent.lock().unwrap() = None;
+    assert!(
+        matches!(created.result, Some(ApplyResult::Ok { .. })),
+        "created: {created:?}"
+    );
+
+    // Because the run's task source is github (`notes`), not plan (`items`), the row must remain unkept.
+    let pending = rig.daemon.store().unkept_questions_for_run(run_gh).unwrap();
+    assert_eq!(pending.len(), 1, "expected unanswered follow-up to stay unkept: {pending:?}");
+    for (seq, _) in pending {
+        rig.daemon.export_question_seq(seq);
+    }
+
+    let comments = api.state().comments.clone();
+    assert_eq!(comments.len(), 1, "comments: {comments:?}");
+    assert_eq!(comments[0].0, "acme/edge");
+    assert_eq!(comments[0].1, 1);
+    assert!(
+        comments[0].2.contains("Timeout unit") && comments[0].2.contains("unanswered"),
+        "comment: {}",
+        comments[0].2
+    );
 }

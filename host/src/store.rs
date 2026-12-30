@@ -1197,6 +1197,40 @@ impl Store {
         }
     }
 
+    /// Records the answer to the specific question row identified by `seq`. Returns whether a row was updated.
+    pub fn answer_question_seq(
+        &self,
+        seq: i64,
+        answer: &str,
+        answered_by: &str,
+        answered_ms: u64,
+    ) -> Result<bool, StoreError> {
+        let answered_ms = i64::try_from(answered_ms).unwrap_or(i64::MAX);
+        let updated = self
+            .connect()?
+            .execute(
+                "UPDATE run_questions
+                 SET answer = ?2, answered_by = ?3, answered_ms = ?4
+                 WHERE seq = ?1 AND answer IS NULL",
+                params![seq, answer, answered_by, answered_ms],
+            )
+            .map_err(|e| sql_error("updating a run question answer", e))?;
+        Ok(updated > 0)
+    }
+
+    /// Clears a recorded answer on `seq` when a transition that saved it ahead of time is refused or rolled back.
+    pub fn clear_question_answer_seq(&self, seq: i64) -> Result<(), StoreError> {
+        self.connect()?
+            .execute(
+                "UPDATE run_questions
+                 SET answer = NULL, answered_by = NULL, answered_ms = NULL
+                 WHERE seq = ?1",
+                params![seq],
+            )
+            .map_err(|e| sql_error("clearing a run question answer", e))?;
+        Ok(())
+    }
+
     /// Records the answer to the specific question row identified by `seq`.
     pub fn record_question_answered_seq(
         &self,
@@ -1205,16 +1239,8 @@ impl Store {
         answered_by: &str,
         answered_ms: u64,
     ) -> Result<(), StoreError> {
-        let answered_ms = i64::try_from(answered_ms).unwrap_or(i64::MAX);
-        self.connect()?
-            .execute(
-                "UPDATE run_questions
-                 SET answer = ?2, answered_by = ?3, answered_ms = ?4
-                 WHERE seq = ?1 AND answer IS NULL",
-                params![seq, answer, answered_by, answered_ms],
-            )
-            .map_err(|e| sql_error("updating a run question answer", e))?;
-        Ok(())
+        self.answer_question_seq(seq, answer, answered_by, answered_ms)
+            .map(|_| ())
     }
 
     /// Records the answer to the newest unanswered question row with `id`, who answered it, and when.
@@ -1305,12 +1331,15 @@ impl Store {
             .map_err(|e| sql_error("reading run questions", e))
     }
 
-    /// Reads one run question by its surrogate `seq`.
-    pub fn question_by_seq(&self, seq: i64) -> Result<Option<(String, RunQuestion)>, StoreError> {
+    /// Reads one run question by its surrogate `seq`, along with its board and `kept_ms` marker when exported.
+    pub fn question_by_seq(
+        &self,
+        seq: i64,
+    ) -> Result<Option<(String, RunQuestion, Option<u64>)>, StoreError> {
         let conn = self.connect()?;
         match conn.query_row(
             "SELECT q.board, q.id, q.kind, q.task, q.run, q.phase, q.round, q.asked_ms, q.text, q.tokens,
-                    q.answer, q.answered_by, q.answered_ms
+                    q.answer, q.answered_by, q.answered_ms, q.kept_ms
              FROM run_questions q
              WHERE q.seq = ?1",
             params![seq],
@@ -1327,6 +1356,7 @@ impl Store {
                 let tokens_json: String = row.get(9)?;
                 let tokens: Vec<String> = serde_json::from_str(&tokens_json).unwrap_or_default();
                 let answered_ms: Option<i64> = row.get(12)?;
+                let kept_ms: Option<i64> = row.get(13)?;
                 Ok((
                     board.unwrap_or_default(),
                     RunQuestion {
@@ -1343,6 +1373,7 @@ impl Store {
                         answered_by: row.get(11)?,
                         answered_ms: answered_ms.and_then(|ms| u64::try_from(ms).ok()),
                     },
+                    kept_ms.and_then(|ms| u64::try_from(ms).ok()),
                 ))
             },
         ) {

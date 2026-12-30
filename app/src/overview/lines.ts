@@ -2,7 +2,7 @@
 // hand-picked set grouped by board. Both start on all lines so no decision on another line is missed, and each
 // remembers its own choice. Pure functions and reducer over plain data, so its tests need no browser.
 import { boardName, defaultLine, isMissing } from '../frame/boards.ts'
-import { boardOfSourceCheck, boardOfStatusCheck } from '../loop/source-facts.ts'
+import { boardOfQuestionsKeep, boardOfSourceCheck, boardOfStatusCheck } from '../loop/source-facts.ts'
 import type { BoardSummary, QueueItem, RunSummary } from '../loop/types.ts'
 import type { FoldStore } from '../tasks/folds.ts'
 
@@ -209,7 +209,7 @@ export function resolveItemLine(
     }
     return { board: null, boardName: null, line: null }
   }
-  const board = boardOfSourceCheck(item) ?? boardOfStatusCheck(item)
+  const board = boardOfSourceCheck(item) ?? boardOfStatusCheck(item) ?? boardOfQuestionsKeep(item)
   if (board !== null) {
     const found = boards.find((each) => each.id === board)
     return { board, boardName: found === undefined ? null : boardName(found), line: found === undefined ? null : defaultLine(found) }
@@ -233,7 +233,7 @@ export function itemMatchesLines(
     if (matched === undefined || matched.board == null) return false
     return lineMatches({ board: matched.board, line: matched.line }, choice, selected)
   }
-  const board = boardOfSourceCheck(item) ?? boardOfStatusCheck(item)
+  const board = boardOfSourceCheck(item) ?? boardOfStatusCheck(item) ?? boardOfQuestionsKeep(item)
   if (board === null) return false
   if (choice.mode === 'selected') return selected !== null && selected.board === board
   return choice.lines.some((each) => each.board === board)

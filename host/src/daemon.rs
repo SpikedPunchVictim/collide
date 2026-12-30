@@ -5842,6 +5842,15 @@ fn questions_keep_answer(
         };
         return Some(Err(RpcError::new(code::CONFLICT, message)));
     }
+    let count = shared.file_runs.queue_items(None).len()
+        + source_check_items(shared, None).len()
+        + status_check_items(shared, None).len()
+        + questions_keep_items(shared, None).len();
+    shared.hub.publish_queue(QueueChanged {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+        added: Vec::new(),
+        removed: vec![params.item.clone()],
+    });
     Some(Ok(
         serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON"),
     ))
@@ -9742,22 +9751,28 @@ fn record_follow_up_question_write(
             let Ok(root) = board_root(shared, board) else {
                 return;
             };
+            let Some((task_source, _)) = task_key.split_once(':') else {
+                return;
+            };
+            if task_source == crate::scratch::SOURCE {
+                return;
+            }
             let board_ref = BoardRef {
                 id: board,
                 root: Path::new(&root),
             };
             let configured = shared
                 .config
-                .questions_keep_for(board_ref, source.name(), &tools_path(shared))
+                .questions_keep_for(board_ref, task_source, &tools_path(shared))
                 .map(|entry| entry.value)
                 .unwrap_or(QuestionsDefault::Notes);
-            let caps = source
-                .declared()
+            let caps = source_of(shared, board, &root, task_source)
+                .and_then(|s| s.declared())
                 .map(|d| questions_caps(&d))
                 .unwrap_or_default();
             // For `items`, the agent already created the linked `qu-` item; mark it kept so run end does not create
             // a duplicate. For `notes`, wait until answered or run end. For `none`, run end deletes it.
-            if effective_questions_keep(source.name(), configured, caps).0 == QuestionsKeep::Items {
+            if effective_questions_keep(task_source, configured, caps).0 == QuestionsKeep::Items {
                 let _ = shared.store.mark_question_kept(seq, now_ms);
             }
         }
