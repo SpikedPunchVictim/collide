@@ -4105,6 +4105,126 @@
       },
       "type": "object"
     },
+    "DaemonLogParams": {
+      "additionalProperties": false,
+      "description": "`daemon.log` params (ts-0431-nc): read the last lines of the daemon's log, or follow new lines after `after`.",
+      "properties": {
+        "after": {
+          "description": "Byte offset in the current log file to read new complete lines after.\nWhen omitted, returns the last `max_lines` lines.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "generation": {
+          "description": "File generation from the previous answer, used to detect rotation or replacement.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_lines": {
+          "description": "Maximum number of lines to return (default 200, clamped to 1..=1000).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DaemonLogResult": {
+      "additionalProperties": false,
+      "description": "`daemon.log` result (ts-0431-nc): redacted log lines and explicit counts of anything left out.",
+      "properties": {
+        "cursor": {
+          "description": "Byte offset at the end of the last complete line returned (pass as `after` to follow).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cut_lines": {
+          "default": 0,
+          "description": "Lines whose body was cut to the per-line byte limit.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generation": {
+          "description": "File generation (changes on rotation or replacement).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lines": {
+          "description": "Complete lines in chronological order (oldest first, newest last), each already redacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "missing": {
+          "default": false,
+          "description": "True when `daemon.log` does not exist yet.",
+          "type": "boolean"
+        },
+        "omitted_bytes": {
+          "description": "Bytes skipped before the returned slice, including `daemon.log.1` when present.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omitted_lines": {
+          "description": "Complete lines skipped in the read window because of `max_lines`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partial_bytes": {
+          "default": 0,
+          "description": "Trailing bytes after the last newline that are still being written and held back for the next read.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "redacted": {
+          "default": 0,
+          "description": "Number of secret-shaped values replaced with `[redacted]`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reset": {
+          "default": false,
+          "description": "True when rotation or truncation invalidated the caller's `after` cursor and the tail was reloaded.",
+          "type": "boolean"
+        },
+        "truncated": {
+          "description": "True when older lines or bytes (including a rotated `daemon.log.1`) were left out.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lines",
+        "cursor",
+        "generation",
+        "truncated",
+        "omitted_bytes",
+        "omitted_lines",
+        "cut_lines",
+        "partial_bytes",
+        "redacted",
+        "reset",
+        "missing"
+      ],
+      "type": "object"
+    },
     "DaemonMessage": {
       "description": "A message from the daemon to the shim.",
       "oneOf": [
@@ -18877,6 +18997,12 @@
     },
     "DaemonHostSampleResult": {
       "$ref": "#/$defs/DaemonHostSampleResult"
+    },
+    "DaemonLogParams": {
+      "$ref": "#/$defs/DaemonLogParams"
+    },
+    "DaemonLogResult": {
+      "$ref": "#/$defs/DaemonLogResult"
     },
     "DaemonMessage": {
       "$ref": "#/$defs/DaemonMessage"

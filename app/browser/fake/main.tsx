@@ -53,6 +53,8 @@ declare global {
       hostAsk(run: string, host: string): void
       /** Makes every call to `method` fail with these words, or answer again with null (ts-0311-nv). */
       fail(method: string, words: string | null): void
+      /** Appends a line to the fake daemon log (ts-0431-nc). */
+      appendLog(line: string, opts?: { redacted?: number; omittedLines?: number; omittedBytes?: number; cutLines?: number; partialBytes?: number }): void
     }
   }
 }
@@ -82,6 +84,62 @@ world.owner.handle('config.reset', () => ({
   folder: '/fake/.config/collide/set-aside/2026-11-26-101507',
   moved: ['config.yaml', 'packs.yaml', 'packs.lock'],
 }))
+// Scriptable daemon log for browser specs (ts-0431-nc).
+const fakeLog: {
+  lines: string[]
+  generation: number
+  omittedLines: number
+  omittedBytes: number
+  cutLines: number
+  partialBytes: number
+  redacted: number
+} = {
+  lines: [
+    '100 daemon started on pid 42',
+    '101 GITHUB_TOKEN=[redacted]',
+  ],
+  generation: 1,
+  omittedLines: 4,
+  omittedBytes: 128,
+  cutLines: 1,
+  partialBytes: 6,
+  redacted: 1,
+}
+world.owner.handle('daemon.log', (params) => {
+  const after = params.after
+  const maxLines = params.max_lines ?? 200
+  if (after === undefined || after === null) {
+    const kept = fakeLog.lines.slice(-maxLines)
+    const dropped = fakeLog.lines.length - kept.length
+    return {
+      lines: kept,
+      cursor: fakeLog.lines.length,
+      generation: fakeLog.generation,
+      truncated: fakeLog.omittedLines + dropped > 0 || fakeLog.omittedBytes > 0,
+      omitted_lines: fakeLog.omittedLines + dropped,
+      omitted_bytes: fakeLog.omittedBytes,
+      cut_lines: fakeLog.cutLines,
+      partial_bytes: fakeLog.partialBytes,
+      redacted: fakeLog.redacted,
+      reset: false,
+      missing: false,
+    }
+  }
+  const fresh = fakeLog.lines.slice(after)
+  return {
+    lines: fresh,
+    cursor: fakeLog.lines.length,
+    generation: fakeLog.generation,
+    truncated: false,
+    omitted_lines: 0,
+    omitted_bytes: 0,
+    cut_lines: 0,
+    partial_bytes: fakeLog.partialBytes,
+    redacted: 0,
+    reset: false,
+    missing: false,
+  }
+})
 // The methods that fail, each with its words. `fail=<method>` on the fragment fails it from the page's first read.
 const failing = new Map<string, string>()
 const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
@@ -131,6 +189,14 @@ window.collideFake = {
   refuseRotate: (words) => {
     if (!(world instanceof AgentsWorld)) throw new Error(`the world "${name}" is not an agents world`)
     world.refuseRotate = words
+  },
+  appendLog: (line, opts) => {
+    fakeLog.lines.push(line)
+    if (opts?.redacted !== undefined) fakeLog.redacted += opts.redacted
+    if (opts?.omittedLines !== undefined) fakeLog.omittedLines += opts.omittedLines
+    if (opts?.omittedBytes !== undefined) fakeLog.omittedBytes += opts.omittedBytes
+    if (opts?.cutLines !== undefined) fakeLog.cutLines += opts.cutLines
+    if (opts?.partialBytes !== undefined) fakeLog.partialBytes = opts.partialBytes
   },
 }
 

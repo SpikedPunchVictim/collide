@@ -23,6 +23,7 @@ export const OWNER_METHODS = {
   'daemon.recapture_environment': call<G.DaemonRecaptureEnvironmentParamsInput, G.DaemonRecaptureEnvironmentResultOutput>(),
   'daemon.agent_versions': call<G.DaemonAgentVersionsParamsInput, G.DaemonAgentVersionsResultOutput>(),
   'daemon.subscribe': call<G.DaemonSubscribeParamsInput, G.DaemonSubscribeResultOutput>(),
+  'daemon.log': call<G.DaemonLogParamsInput, G.DaemonLogResultOutput>(),
   'board.list': call<G.BoardListParamsInput, G.BoardListResultOutput>(),
   'board.open': call<G.BoardOpenParamsInput, G.BoardOpenResultOutput>(),
   'board.ecosystems': call<G.BoardEcosystemsParamsInput, G.BoardEcosystemsResultOutput>(),

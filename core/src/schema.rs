@@ -393,6 +393,8 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunResourceSampleWire>();
     registry.add::<owner::DaemonHostSampleParams>();
     registry.add::<owner::DaemonHostSampleResult>();
+    registry.add::<owner::DaemonLogParams>();
+    registry.add::<owner::DaemonLogResult>();
     registry.add::<owner::BoardBranchWire>();
     registry.add::<owner::WorkflowStepWire>();
     registry.add::<owner::WorkflowTemplateWire>();

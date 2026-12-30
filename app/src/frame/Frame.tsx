@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { BoardSummary } from '../loop/types.ts'
 import { BoardMenu } from './BoardMenu.tsx'
-import { actionForKey, keyOf, tabOfAction } from './actions.ts'
+import { actionForKey, hasModifier, keyOf, keyWords, tabOfAction } from './actions.ts'
 import { TABS, type TabId, isTab, isTyping } from './tabs.ts'
 
 export interface FrameProps {
@@ -36,6 +36,8 @@ export interface FrameProps {
   readonly ask?: ReactNode
   /** Called when key 3 (`show-waiting`) is pressed while already on the Overview. */
   readonly onShowWaiting?: () => void
+  /** Opens the command palette (Stage 9d; ts-0431-nc). */
+  readonly onOpenPalette?: () => void
   /** The page of the Tasks tab. */
   readonly tasks: ReactNode
   /** How many items wait for the person on every board, shown on the Overview's button when more than none. */
@@ -82,9 +84,13 @@ export function Frame(props: FrameProps) {
       document.documentElement.style.removeProperty('--header-h')
     }
   }, [])
-  useTabKeys(show, () => {
-    if (!settingsOpen && tab === 'overview') props.onShowWaiting?.()
-  })
+  useTabKeys(
+    show,
+    () => {
+      if (!settingsOpen && tab === 'overview') props.onShowWaiting?.()
+    },
+    props.onOpenPalette,
+  )
   return (
     <Tabs
       value={settingsOpen ? '' : tab}
@@ -152,6 +158,20 @@ export function Frame(props: FrameProps) {
           ))}
         </TabsList>
         <div className="flex items-center gap-2">
+          {props.onOpenPalette === undefined ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-keyshortcuts={keyWords('open-palette')}
+              title={`Open the command palette (${keyWords('open-palette')})`}
+              onClick={props.onOpenPalette}
+            >
+              Commands
+              <kbd className="ml-1 rounded border bg-muted px-1 font-mono text-2xs text-muted-foreground">
+                {keyWords('open-palette')}
+              </kbd>
+            </Button>
+          )}
           {props.ask}
           <Button
             variant="ghost"
@@ -192,10 +212,15 @@ export function Frame(props: FrameProps) {
   )
 }
 
-/** The keys of the tabs (`actions.ts`) show them, except while a text box has the focus. */
-function useTabKeys(show: (tab: TabId) => void, onShowWaiting?: () => void) {
+/** The keys of the tabs (`actions.ts`) show them, except while a text box has the focus; `open-palette` works anywhere. */
+function useTabKeys(show: (tab: TabId) => void, onShowWaiting?: () => void, onOpenPalette?: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (onOpenPalette !== undefined && actionForKey(event.key, 'window', hasModifier(event)) === 'open-palette') {
+        event.preventDefault()
+        onOpenPalette()
+        return
+      }
       if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target as HTMLElement | null)) return
       const action = actionForKey(event.key, 'window')
       const next = tabOfAction(action)
@@ -206,7 +231,7 @@ function useTabKeys(show: (tab: TabId) => void, onShowWaiting?: () => void) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [show, onShowWaiting])
+  }, [show, onShowWaiting, onOpenPalette])
 }
 
 interface PageProps {

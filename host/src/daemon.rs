@@ -216,7 +216,7 @@ use collide_core::owner::{
     CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
     ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
     ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
-    DaemonHostSampleParams, DaemonHostSampleResult, DaemonRecaptureEnvironmentResult,
+    DaemonHostSampleParams, DaemonHostSampleResult, DaemonLogParams, DaemonRecaptureEnvironmentResult,
     DaemonStatusResult, DaemonSubscribeParams, DaemonSubscribeResult, DeskFocusParams,
     DeskOpenParams, DeskOpenResult, DeskScreenParams, DeskScreenResult, DeskSyncParams,
     DeskSyncResult, EcosystemCache, EnvCapture, EventListParams, EventListResult, EventPostParams,
@@ -3361,6 +3361,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::DaemonHostSample
             | Method::DaemonAgentVersions
             | Method::DaemonSubscribe
+            | Method::DaemonLog
             | Method::EventList
             | Method::GroupList
             | Method::WorkflowListTemplates
@@ -3555,6 +3556,12 @@ fn call(
                 .file_runs
                 .read_claude_version(shared.capture.timeout + CAPTURE_WAIT_MARGIN);
             Ok(serde_json::to_value(shared.claude.status()).expect("a result is JSON"))
+        }
+        Method::DaemonLog => {
+            let query: DaemonLogParams = read_params("daemon.log", params)?;
+            let result = crate::log_cap::read_daemon_log(&shared.paths.log_file, &query)
+                .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
+            Ok(serde_json::to_value(result).expect("a result is JSON"))
         }
         Method::RunStop => run_stop(shared, session, params),
         Method::RunStartFile => run_start_file(shared, session, params),

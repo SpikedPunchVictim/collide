@@ -15,6 +15,7 @@ import { TitleBand } from '../frame/TitleBand.tsx'
 import { AddPackWindow } from './AddPackWindow.tsx'
 import { AgentsTab } from './AgentsTab.tsx'
 import { AppearanceChoice } from './AppearanceChoice.tsx'
+import { DaemonLogTab } from './DaemonLogTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { NotificationsTab } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
@@ -24,8 +25,8 @@ import { SecretsTab } from './SecretsTab.tsx'
 import { StorageTab } from './StorageTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
-/** The seven tabs of the page, by the id each has. */
-export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power' | 'storage'
+/** The eight tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power' | 'storage' | 'log'
 
 export interface SettingsPageProps {
   readonly owner: OwnerClient
@@ -131,7 +132,10 @@ export function SettingsPage({
       />
       <Card aria-label="Settings" className="mx-auto w-full max-w-5xl gap-0 p-0">
         {boardId === null ? (
-          <p className="p-4 text-muted-foreground">Open a board to see its settings.</p>
+          <div className="flex flex-col gap-2">
+            <p className="p-4 text-muted-foreground">Open a board to see its settings.</p>
+            <DaemonLogTab owner={owner} />
+          </div>
         ) : (
           <Tabs defaultValue={initialTab ?? 'general'} className="gap-0">
             <TabsList variant="line" aria-label="Settings pages" className="px-4">
@@ -142,6 +146,7 @@ export function SettingsPage({
               <TabsTrigger value="notifications">Notifications</TabsTrigger>
               <TabsTrigger value="power">Power</TabsTrigger>
               <TabsTrigger value="storage">Storage</TabsTrigger>
+              <TabsTrigger value="log">Daemon log</TabsTrigger>
             </TabsList>
             <TabsContent value="general">
               <AppearanceChoice />
@@ -172,6 +177,9 @@ export function SettingsPage({
             </TabsContent>
             <TabsContent value="storage">
               <StorageTab owner={owner} boardId={boardId} loadingDelayMs={loadingDelayMs} />
+            </TabsContent>
+            <TabsContent value="log">
+              <DaemonLogTab owner={owner} />
             </TabsContent>
           </Tabs>
         )}

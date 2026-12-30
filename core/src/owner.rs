@@ -549,6 +549,9 @@ methods! {
     DaemonSubscribe, "daemon.subscribe", Daemon,
         "0.2, the event channel: replay from a sequence number, then live `daemon.event` notices",
         DaemonSubscribeParams, DaemonSubscribeResult;
+    DaemonLog, "daemon.log", Daemon,
+        "ts-0431-nc, tail and follow the daemon's own log with secret-shaped values redacted",
+        DaemonLogParams, DaemonLogResult;
     BoardList, "board.list", Board,
         "0.11, the board switcher",
         BoardListParams, BoardListResult;
