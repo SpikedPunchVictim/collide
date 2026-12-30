@@ -6,6 +6,7 @@ import { UntrustedMark } from '@/components/untrusted-mark'
 import { LIFT, cn } from '@/lib/utils'
 import { DOT, TEXT, chipTone } from './colours.ts'
 import { WorkingContext } from '../runs/working.ts'
+import { NeedsYouContext } from '../runs/questions.ts'
 import { MarkedContext } from './marked.ts'
 import type { Card, Chip } from './model.ts'
 
@@ -34,6 +35,7 @@ export function CardButton({
 }: CardButtonProps) {
   const marked = useContext(MarkedContext).has(card.key)
   const works = useContext(WorkingContext).has(card.key)
+  const needsYou = useContext(NeedsYouContext).has(card.key)
   return (
     <button
       type="button"
@@ -43,6 +45,7 @@ export function CardButton({
       data-flash={flash ? 'true' : undefined}
       data-lit={lit ? 'true' : undefined}
       data-marked={marked ? 'true' : undefined}
+      data-needs-you={needsYou ? 'true' : undefined}
       data-multi-selected={multiSelected ? 'true' : undefined}
       aria-current={selected}
       onClick={(event) => {
@@ -63,6 +66,7 @@ export function CardButton({
         card.category === 'active' && 'border-c-active ring-1 ring-c-active',
         // The light that goes round needs a faint border to show against.
         works && 'atwork border-c-active/30 ring-0',
+        needsYou && !works && 'border-ask-edge bg-ask-tint/40',
         selected && 'outline-2 outline-offset-1 outline-ring',
         multiSelected && 'border-primary ring-2 ring-primary/70',
         lit && 'border-primary/60 bg-primary/10',
@@ -80,8 +84,13 @@ export function CardButton({
         {card.shortId}
         {card.stage === null ? null : ` · ${card.stage}`}
       </span>
-      {card.chips.length === 0 ? null : (
+      {!needsYou && card.chips.length === 0 ? null : (
         <span className="flex flex-wrap gap-1.5">
+          {needsYou ? (
+            <Badge variant="warning" data-tone="warning" data-needs-you-badge="true">
+              Needs you
+            </Badge>
+          ) : null}
           {card.chips.map((chip) => (
             <ChipView key={chip.id} chip={chip} />
           ))}

@@ -19,7 +19,13 @@ interface Held extends TaskGet {
 
 const words = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 
-export function useTaskGet(owner: OwnerClient, boardId: string, key: string, stamp: number | null): TaskGet {
+export function useTaskGet(
+  owner: OwnerClient,
+  boardId: string,
+  key: string,
+  stamp: number | null,
+  refresh = 0,
+): TaskGet {
   const [held, setHeld] = useState<Held | null>(null)
   useEffect(() => {
     let current = true
@@ -37,7 +43,7 @@ export function useTaskGet(owner: OwnerClient, boardId: string, key: string, sta
     return () => {
       current = false
     }
-  }, [owner, boardId, key, stamp])
+  }, [owner, boardId, key, stamp, refresh])
   return held !== null && held.boardId === boardId && held.key === key
     ? { got: held.got, problem: held.problem }
     : { got: null, problem: null }

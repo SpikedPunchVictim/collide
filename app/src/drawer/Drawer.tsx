@@ -10,6 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -22,6 +23,12 @@ import type { OwnerClient } from '../owner/client.ts'
 import { toOwnerError } from '../owner/index.ts'
 import { openIncludedQuestionsOf } from '../planning/model.ts'
 import { useOfferRuling } from '../runs/ruling-offer.tsx'
+import {
+  type DrawerQuestionAnswer,
+  WaitingQuestionsContext,
+  waitingQuestionsForTask,
+} from '../runs/questions.ts'
+import type { QueueItem } from '../loop/types.ts'
 import type { DiffTarget } from './changes.ts'
 import { DiffWindow } from './DiffWindow.tsx'
 import { DrawerView } from './DrawerView.tsx'
@@ -178,6 +185,28 @@ export function DrawerShell({ shown, store, onClose, children }: DrawerShellProp
   )
 }
 
+/** Whether the open drawer should re-read `task.get` because this task's waiting questions changed. */
+export function waitingQuestionsChanged(
+  prev: { readonly boardId: string; readonly key: string; readonly sig: string } | null,
+  boardId: string,
+  key: string,
+  sig: string,
+): boolean {
+  return prev !== null && prev.boardId === boardId && prev.key === key && prev.sig !== sig
+}
+
+/** Sends a drawer answer and always refreshes `task.get`, even on refusal (a concurrent answer may have won). */
+export function createDrawerQuestionAnswerer(
+  onAnswer: (item: QueueItem, answer: DrawerQuestionAnswer) => Promise<string | null>,
+  onRefresh: () => void,
+): (item: QueueItem, answer: DrawerQuestionAnswer) => Promise<string | null> {
+  return async (item, answer) => {
+    const refused = await onAnswer(item, answer)
+    onRefresh()
+    return refused
+  }
+}
+
 export function Drawer({
   owner,
   boardId,
@@ -198,7 +227,27 @@ export function Drawer({
   const kept = useKeptStore(store)
   // The folds are read each time, so a change to them is seen with no state of their own to keep in step.
   const [, remember] = useState(0)
-  const { got, problem } = useTaskGet(owner, boardId, shown.key, stamp)
+  const [questionRefresh, setQuestionRefresh] = useState(0)
+  const { got, problem } = useTaskGet(owner, boardId, shown.key, stamp, questionRefresh)
+  const waitingCtx = useContext(WaitingQuestionsContext)
+  const waitingQuestions = waitingQuestionsForTask(boardId, shown.key, waitingCtx.runs, waitingCtx.items)
+  const waitingSig = waitingQuestions.map((item) => item.id).join('\n')
+  const prevWaiting = useRef<{ boardId: string; key: string; sig: string } | null>(null)
+  useEffect(() => {
+    const prev = prevWaiting.current
+    prevWaiting.current = { boardId, key: shown.key, sig: waitingSig }
+    if (waitingQuestionsChanged(prev, boardId, shown.key, waitingSig)) {
+      setQuestionRefresh((count) => count + 1)
+    }
+  }, [boardId, shown.key, waitingSig])
+  const answerQuestion =
+    waitingCtx.onAnswer === undefined
+      ? undefined
+      : createDrawerQuestionAnswerer(waitingCtx.onAnswer, () => {
+          // Refresh even on refusal: a concurrent answer may have won and recorded its answer.
+          setQuestionRefresh((count) => count + 1)
+          onReload?.()
+        })
   const shut = readShut(kept)
   // The answers of the decisions are read with one call for the answered ones, and none for a task with no such one.
   const wanted = got === null || shut.includes('decisions') ? [] : decisionsOf(got, data, null, Date.now()).bodyKeys
@@ -294,6 +343,10 @@ export function Drawer({
         }
         onAnswerDecision={answerDecision}
         onAcceptProposal={acceptProposal}
+        waitingQuestions={waitingQuestions}
+        questionSending={waitingCtx.sending}
+        answeringQuestion={waitingCtx.answering}
+        onAnswerQuestion={answerQuestion}
         onFlip={(part) => {
           toggleShut(kept, part)
           remember((count) => count + 1)

@@ -124,7 +124,7 @@ use collide_core::hook::WorkspaceKind;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, QueueAnswer, QueueAnswerResult, QueueItem, QueueKind, RefFinding,
-    RunMode, RunStartFileParams,
+    RunMode, RunQuestion, RunStartFileParams,
 };
 use collide_core::pack::Role;
 use collide_core::presence::Presence;
@@ -1119,6 +1119,53 @@ impl FileRuns {
             })
             .map(|(run, _)| run)
             .max_by_key(|run| run_order(run))
+    }
+
+    /// The questions runs asked about any of `tasks` on `board`, newest first (0.8, Question). Permission prompts are
+    /// never stored or returned.
+    pub fn task_questions(&self, board: &str, tasks: &[String]) -> Vec<RunQuestion> {
+        match self.config.store.run_questions_for_tasks(board, tasks) {
+            Ok(questions) => questions,
+            Err(error) => {
+                self.log(&format!("run questions were not read: {error}"));
+                Vec::new()
+            }
+        }
+    }
+
+    fn open_question_seq(&self, id: &str) -> Option<i64> {
+        match self.config.store.open_question_seq(id) {
+            Ok(seq) => seq,
+            Err(error) => {
+                self.log(&format!("question {id}: open seq was not read: {error}"));
+                None
+            }
+        }
+    }
+
+    fn record_question_answer(
+        &self,
+        seq: Option<i64>,
+        id: &str,
+        answer: &str,
+        answered_by: &str,
+    ) {
+        let now_ms = self.now_ms();
+        let res = match seq {
+            Some(seq) => self
+                .config
+                .store
+                .record_question_answered_seq(seq, answer, answered_by, now_ms),
+            None => self
+                .config
+                .store
+                .record_question_answered(id, answer, answered_by, now_ms),
+        };
+        if let Err(error) = res {
+            self.log(&format!(
+                "question {id}: its answer was not stored: {error}"
+            ));
+        }
     }
 
     /// The Queue items, those of `run` when it is given.
@@ -3710,6 +3757,7 @@ impl FileRuns {
         phases: &Phases,
         item_id: &str,
         answer: &QueueAnswer,
+        answered_by: &str,
     ) -> Result<QueueAnswerResult, AnswerError> {
         let item =
             self.config.queue.get(item_id).ok_or_else(|| {
@@ -3723,6 +3771,7 @@ impl FileRuns {
             )));
         }
         let refused = |message: String| Ok(QueueAnswerResult::Refused { message });
+        let mut question_answer: Option<(Option<i64>, String, String)> = None;
         let outcome = match answer {
             QueueAnswer::Permission { reply } => {
                 let (Some(run), Some(phase), Some(request)) =
@@ -3747,6 +3796,8 @@ impl FileRuns {
             QueueAnswer::Proceed {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
+                    let seq = self.open_question_seq(&taken.id);
+                    question_answer = Some((seq, taken.id.clone(), "proceed".to_string()));
                     self.resume_ask_human(phases, taken, None)
                 }
                 Some(taken) if taken.kind == QueueKind::Unverified => {
@@ -3756,8 +3807,16 @@ impl FileRuns {
             },
             QueueAnswer::Text { text } => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
-                Some(taken) if !taken.tokens.is_empty() => self.answer_token(phases, taken, text),
+                Some(taken) if !taken.tokens.is_empty() => {
+                    if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
+                        let seq = self.open_question_seq(&taken.id);
+                        question_answer = Some((seq, taken.id.clone(), text.clone()));
+                    }
+                    self.answer_token(phases, taken, text)
+                }
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
+                    let seq = self.open_question_seq(&taken.id);
+                    question_answer = Some((seq, taken.id.clone(), text.clone()));
                     self.resume_ask_human(phases, taken, Some(text.clone()))
                 }
                 Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
@@ -3771,33 +3830,52 @@ impl FileRuns {
             },
             QueueAnswer::RaiseCap { amount } => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
-                Some(taken) => self.raise_budget(phases, taken, amount),
+                Some(taken) => {
+                    if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
+                        let seq = self.open_question_seq(&taken.id);
+                        question_answer = Some((
+                            seq,
+                            taken.id.clone(),
+                            format!("raise_cap:{}", amount.amount),
+                        ));
+                    }
+                    self.raise_budget(phases, taken, amount)
+                }
             },
             QueueAnswer::Resume {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) if taken.kind == QueueKind::DiskFull => self.resume_disk(phases, taken),
                 Some(taken) => self.resume_limit(phases, taken),
             },
-            QueueAnswer::Stop {} => {
-                let run = item.run.clone().unwrap_or_default();
-                if let Some(report) = self.stop_unstarted(phases, &run, None) {
-                    for problem in &report.problems {
-                        self.log(&format!("stop of run {run}: {problem}"));
+            QueueAnswer::Stop {} => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) => {
+                    if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
+                        let seq = self.open_question_seq(&taken.id);
+                        question_answer = Some((seq, taken.id.clone(), "stop".to_string()));
                     }
-                    Ok(())
-                } else {
-                    phases
-                        .stop_run(&run, None)
-                        .map(|_| ())
-                        .map_err(|error| error.to_string())
+                    let run = taken.run.clone().unwrap_or_default();
+                    if let Some(report) = self.stop_unstarted(phases, &run, None) {
+                        for problem in &report.problems {
+                            self.log(&format!("stop of run {run}: {problem}"));
+                        }
+                        Ok(())
+                    } else {
+                        phases.stop_run(&run, None).map(|_| ()).map_err(|error| {
+                            self.config.queue.restore(taken);
+                            error.to_string()
+                        })
+                    }
                 }
-            }
+            },
             QueueAnswer::Dismiss {} => match self.config.queue.take(item_id) {
                 Some(taken) => {
                     if taken.kind == QueueKind::OutcomeUnknown {
                         self.dismiss_unknown(phases, &taken);
                         Ok(())
                     } else if taken.kind == QueueKind::AskHuman {
+                        let seq = self.open_question_seq(&taken.id);
+                        question_answer = Some((seq, taken.id.clone(), "dismiss".to_string()));
                         self.dismiss_ask_human(phases, taken)
                     } else {
                         Ok(())
@@ -3823,7 +3901,12 @@ impl FileRuns {
             QueueAnswer::Discard {} => return Ok(self.discard(phases, item_id)),
         };
         match outcome {
-            Ok(()) => Ok(QueueAnswerResult::Done {}),
+            Ok(()) => {
+                if let Some((seq, id, ans)) = question_answer {
+                    self.record_question_answer(seq, &id, &ans, answered_by);
+                }
+                Ok(QueueAnswerResult::Done {})
+            }
             Err(message) => refused(message),
         }
     }

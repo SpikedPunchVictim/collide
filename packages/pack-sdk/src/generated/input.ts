@@ -1364,6 +1364,10 @@ export type Stage =
  */
 export type ChangesPlace = 'worktree' | 'checkout'
 /**
+ * The kind of a question a run asked a person (0.8, Question). A permission prompt is never a question.
+ */
+export type RunQuestionKind = 'ask_human' | 'human_phase' | 'follow_up'
+/**
  * A view named in a request: one the board holds, or an ad-hoc one the filter bar made (0.11, Filter bar).
  */
 export type ViewRef =
@@ -6172,7 +6176,8 @@ export interface TaskGetParams {
  * links one hop out in both directions, as a hook reads them (0.5). `ops` are the ops its source declares for its
  * kind: what `collide task <id> <op>` maps its words to. `link_types` are the link types its source declares, so a
  * reader can name the other end of a link (`inverse`). `views` are the names of the board's views that hold the task,
- * as `task.list` evaluates them. All four are additive.
+ * as `task.list` evaluates them. `questions` are the questions runs asked about this task, newest first (0.8; a
+ * permission prompt is never listed). All are additive.
  */
 export interface TaskGetResult {
   ambiguous?: string[]
@@ -6187,6 +6192,10 @@ export interface TaskGetResult {
   link_types?: LinkTypeDecl[]
   links?: HookLink[]
   ops?: OpDecl[]
+  /**
+   * The questions runs asked about this task, newest first (0.8, Question). Permission prompts are never listed.
+   */
+  questions?: RunQuestion[]
   runs?: string[]
   task?: Task | null
   views?: string[]
@@ -6199,6 +6208,23 @@ export interface TaskCopy {
   path?: string | null
   state: ItemState
   version: string
+}
+/**
+ * One question a run asked a person, kept with its task (0.8, Question; ts-0391-ep).
+ */
+export interface RunQuestion {
+  answer?: string | null
+  answered_by?: string | null
+  answered_ms?: number | null
+  asked_ms: number
+  id: string
+  kind: RunQuestionKind
+  phase?: string | null
+  round?: number | null
+  run: string
+  task: string
+  text: string
+  tokens?: string[]
 }
 /**
  * `task.list` params: the corpus through a view (`collide tasks [--view] [--ready] [--kind] [--checkout]`). With no
