@@ -1,7 +1,7 @@
 ---
 id: ts-0415-he
 kind: task
-status: active
+status: ready
 title: "Put Collide in the menu bar, with notifications"
 owners: []
 links: []
