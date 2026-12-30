@@ -247,6 +247,25 @@ fn invalid_start_values_and_zero_root_phases_are_rejected() {
     assert!(validate(&zero_wf).unwrap_err().contains(&WorkflowError::ZeroRootPhases));
 }
 
+#[test]
+fn start_at_parse_normalizes_dot_segments() {
+    assert_eq!(StartAt::parse(".").unwrap(), StartAt::Root);
+    assert_eq!(StartAt::parse("./").unwrap(), StartAt::Root);
+    assert_eq!(StartAt::parse("./.").unwrap(), StartAt::Root);
+    assert_eq!(StartAt::parse(".\\.").unwrap(), StartAt::Root);
+    assert_eq!(StartAt::parse("././").unwrap(), StartAt::Root);
+    assert_eq!(
+        StartAt::parse("./src").unwrap(),
+        StartAt::Folder("src".into())
+    );
+    assert_eq!(
+        StartAt::parse("packages/./app").unwrap(),
+        StartAt::Folder("packages/app".into())
+    );
+    assert!(StartAt::parse("a//b").is_err());
+    assert!(StartAt::parse("a/../b").is_err());
+}
+
 // ---- refusals -----------------------------------------------------------------------------------------------------
 
 #[test]

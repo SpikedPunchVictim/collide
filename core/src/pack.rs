@@ -309,18 +309,24 @@ impl StartAt {
                     ));
                 }
                 let cleaned = folder.trim_end_matches('/');
-                if cleaned.is_empty() || cleaned == "." {
+                if cleaned.is_empty() {
                     return Ok(StartAt::Root);
                 }
-                if cleaned
-                    .split(['/', '\\'])
-                    .any(|part| part.is_empty() || part == "..")
-                {
-                    return Err(format!(
-                        "`start:` folder `{folder}` cannot contain empty or `..` segments"
-                    ));
+                let mut segments = Vec::new();
+                for part in cleaned.split(['/', '\\']) {
+                    if part.is_empty() || part == ".." {
+                        return Err(format!(
+                            "`start:` folder `{folder}` cannot contain empty or `..` segments"
+                        ));
+                    }
+                    if part != "." {
+                        segments.push(part);
+                    }
                 }
-                Ok(StartAt::Folder(cleaned.to_string()))
+                if segments.is_empty() {
+                    return Ok(StartAt::Root);
+                }
+                Ok(StartAt::Folder(segments.join("/")))
             }
         }
     }
