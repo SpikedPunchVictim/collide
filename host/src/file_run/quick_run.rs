@@ -147,6 +147,10 @@ pub trait BoardTaskOps: Send + Sync {
     /// The workflow `name` (`<pack>/<workflow>`) as the packs of `board`, whose checkout is `root`, declare it now.
     fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String>;
 
+    /// Notifies the daemon that Collide merged commits `before..=after` into `checkout` (e.g., `integrate`),
+    /// so the Desk turn-end check does not flag them.
+    fn note_own_merge(&self, _checkout: &std::path::Path, _before: &str, _after: &str) {}
+
     /// Loads the profiles, board defaults, view profile, and settings files for `board`.
     fn profile_context(
         &self,

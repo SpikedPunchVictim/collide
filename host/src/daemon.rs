@@ -889,6 +889,12 @@ struct Shared {
     /// What each board's window shares with its Desk, and the focus the Desk waits to hand it (ts-0498-hb). Held in
     /// memory only: a window says it again within seconds.
     desk_views: Mutex<BTreeMap<String, DeskView>>,
+    /// Turn-end checkout watchers for boards whose Desk has opened, keyed by canonical main checkout path (ts-0460-db).
+    desk_watches: Mutex<BTreeMap<PathBuf, crate::desk_watch::DeskWatch>>,
+    /// Desk phase keys (`<run>/<phase>`) that already have a transcript turn-end watcher thread (ts-0460-db).
+    desk_turn_watchers: Mutex<BTreeSet<String>>,
+    /// Weak self-handle so background watchers spawned from `desk_open` do not keep `Shared` alive (ts-0460-db).
+    self_weak: std::sync::OnceLock<Weak<Shared>>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
 }
@@ -896,6 +902,197 @@ struct Shared {
 impl Shared {
     fn stopping(&self) -> bool {
         self.stop.load(Ordering::SeqCst) || SIGNALED.load(Ordering::SeqCst)
+    }
+
+    /// Starts watching `root` for Desk turn-end changes (ts-0460-db) and spawns a transcript watcher for the session.
+    fn start_desk_watch(
+        &self,
+        board: &str,
+        root: &Path,
+        home: Option<&Path>,
+        session_id: &str,
+        phase_key: &PhaseKey,
+    ) {
+        let canonical = write_guard::canonical(root);
+        {
+            let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
+            if !watches.contains_key(&canonical) {
+                match crate::desk_watch::DeskWatch::with_git_env(&canonical, self.git_env.clone()) {
+                    Ok(watch) => {
+                        watches.insert(canonical.clone(), watch);
+                    }
+                    Err(error) => {
+                        self.log.line(&format!(
+                            "board {board}: Desk checkout watch did not start: {error}"
+                        ));
+                        return;
+                    }
+                }
+            }
+        }
+        let Some(transcript) =
+            crate::adapters::claude::desk::transcript_path(home, &canonical, session_id)
+        else {
+            return;
+        };
+        let watch_key = format!("{}/{}", phase_key.run, phase_key.phase);
+        {
+            let mut watched = self
+                .desk_turn_watchers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !watched.insert(watch_key) {
+                return;
+            }
+        }
+        let Some(weak) = self.self_weak.get().cloned() else {
+            return;
+        };
+        let board = board.to_string();
+        let phase_key = phase_key.clone();
+        let mut offset = std::fs::metadata(&transcript).map(|m| m.len()).unwrap_or(0);
+        let _ = spawn_named("collide-desk-watch", move || {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut pending = Vec::<u8>::new();
+            loop {
+                std::thread::sleep(Duration::from_millis(200));
+                let Some(shared) = weak.upgrade() else {
+                    break;
+                };
+                if shared.stopping() {
+                    break;
+                }
+                let live = matches!(
+                    shared.phases.state(&phase_key),
+                    Some(PhaseState::Pending {} | PhaseState::Running {})
+                );
+                let mut saw_turn_end = false;
+                if let Ok(mut file) = std::fs::File::open(&transcript)
+                    && let Ok(len) = file.metadata().map(|m| m.len())
+                {
+                    if len < offset {
+                        offset = 0;
+                        pending.clear();
+                    }
+                    if len > offset && file.seek(SeekFrom::Start(offset)).is_ok() {
+                        let mut buf = Vec::new();
+                        if file.read_to_end(&mut buf).is_ok() {
+                            offset += buf.len() as u64;
+                            pending.extend_from_slice(&buf);
+                            while let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+                                let line_bytes: Vec<u8> = pending.drain(..=pos).collect();
+                                let line = String::from_utf8_lossy(&line_bytes);
+                                if crate::desk_watch::is_turn_end_line(line.trim()) {
+                                    saw_turn_end = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if saw_turn_end
+                    && let Err(error) = shared.check_desk_turn(&board, &canonical)
+                {
+                    shared.log.line(&format!(
+                        "board {board}: Desk checkout turn-end check failed: {error}"
+                    ));
+                }
+                if !live {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn note_own_commit(&self, checkout: &Path, commit: &str) {
+        let canonical = write_guard::canonical(checkout);
+        let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(watch) = watches.get_mut(&canonical)
+            && let Err(error) = watch.note_own_commit(commit)
+        {
+            self.log.line(&format!(
+                "checkout {}: could not note own commit `{commit}` for Desk watch: {error}",
+                canonical.display()
+            ));
+        }
+    }
+
+    fn note_own_merge(&self, checkout: &Path, before: &str, after: &str) {
+        let canonical = write_guard::canonical(checkout);
+        let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(watch) = watches.get_mut(&canonical)
+            && let Err(error) = watch.note_own_merge(before, after)
+        {
+            self.log.line(&format!(
+                "checkout {}: could not note own merge `{before}..{after}` for Desk watch: {error}",
+                canonical.display()
+            ));
+        }
+    }
+
+    fn note_own_write(&self, root: &Path, files: &[String]) {
+        let canonical = write_guard::canonical(root);
+        let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(watch) = watches.get_mut(&canonical)
+            && let Err(error) = watch.note_own_write(files)
+        {
+            self.log.line(&format!(
+                "checkout {}: could not note own write for Desk watch: {error}",
+                canonical.display()
+            ));
+        }
+    }
+
+    /// Checks `root` against the Desk turn baseline, flags any changed files with their diffs on the board's event
+    /// feed, and leaves every file as it is.
+    fn check_desk_turn(
+        &self,
+        board: &str,
+        root: &Path,
+    ) -> Result<crate::desk_watch::DeskTurnReport, String> {
+        let canonical = write_guard::canonical(root);
+        let report = {
+            let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(watch) = watches.get_mut(&canonical) else {
+                return Err(format!("no Desk watch is active for board `{board}`"));
+            };
+            watch.end_turn()?
+        };
+        if report.is_empty() {
+            return Ok(report);
+        }
+        let count = report.files.len() + report.more as usize;
+        let noun = if count == 1 { "file" } else { "files" };
+        let title = format!("Desk turn changed {count} {noun} in the main checkout");
+        self.log.line(&format!("board {board}: {title}"));
+        let now_ms = self.clocks.read(Clock::Wall).nanos / 1_000_000;
+        let id = unique_id("ev", now_ms);
+        if let Ok(event) = crate::events_feed::build_event(
+            id,
+            crate::events_feed::PostBoardEventInput {
+                board: board.to_string(),
+                title,
+                body: Some(report.format_markdown()),
+                label: Some("checkout".to_string()),
+                icon: None,
+                parent_id: None,
+            },
+            crate::events_feed::EventPoster::Desk,
+            now_ms,
+            None,
+        ) {
+            let path = self.paths.runs_dir.with_file_name("events.jsonl");
+            let saved = {
+                let _guard = self.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+                crate::events_feed::append_event(&path, &event)
+            };
+            match saved {
+                Ok(()) => self.hub.publish_board_event(event_to_wire(event)),
+                Err(error) => self.log.line(&format!(
+                    "board {board}: could not record Desk checkout warning event: {error}"
+                )),
+            }
+        }
+        Ok(report)
     }
 
     /// Whether a board name is already used on disk: its folder of the user's files, or its pack data. A new board
@@ -1406,10 +1603,14 @@ impl Daemon {
             persist_lock: Mutex::new(()),
             group_advance_lock: Mutex::new(()),
             desk_views: Mutex::default(),
+            desk_watches: Mutex::default(),
+            desk_turn_watchers: Mutex::default(),
+            self_weak: std::sync::OnceLock::new(),
             listener_check,
         });
         let corpora = make_corpora(&shared, workspaces_dir, corpus_recheck);
         let _ = shared.corpora.set(corpora);
+        let _ = shared.self_weak.set(Arc::downgrade(&shared));
         shared
             .file_runs
             .set_task_ops(Arc::new(DaemonTaskOps(Arc::downgrade(&shared))));
@@ -1538,6 +1739,16 @@ impl Daemon {
     /// The events of the store after `seq`, oldest first.
     pub fn events_since(&self, seq: u64) -> Result<Vec<Event>, StoreError> {
         self.shared.store.events_since(seq)
+    }
+
+    /// Checks `board`'s main checkout for files changed during the current Desk turn (ts-0460-db).
+    /// When changes are found, flags them with their diff on the board's event feed and leaves them as they are.
+    pub fn check_desk_turn(
+        &self,
+        board: &str,
+    ) -> Result<crate::desk_watch::DeskTurnReport, String> {
+        let root = board_root(&self.shared, board).map_err(|error| error.message)?;
+        self.shared.check_desk_turn(board, Path::new(&root))
     }
 
     /// The newest base environment, as a value a phase copies. `None` until the first capture ends.
@@ -1807,7 +2018,9 @@ fn remember_unrecorded(shared: &Shared, board: &str, files: &[String]) {
         .map_err(|error| error.message)
         .and_then(|root| {
             crate::unrecorded::add(data_dir, board, Path::new(&root), files)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            shared.note_own_write(Path::new(&root), files);
+            Ok(())
         });
     if let Err(error) = added {
         shared.log.line(&format!(
@@ -1872,6 +2085,7 @@ fn task_record(
     };
     let commit = record_touched(&root, None, &files, &message)
         .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
+    shared.note_own_commit(&root, &commit);
     Ok(serde_json::to_value(TaskRecordResult { commit }).expect("a result is JSON"))
 }
 
@@ -1882,10 +2096,11 @@ fn commit_root_write(shared: &Shared, checkout: &Path, result: &ApplyResult, op:
         && !files.is_empty()
     {
         let message = format!("Apply `{op}`");
-        if let Err(error) = record_touched(checkout, None, files, &message) {
-            shared
+        match record_touched(checkout, None, files, &message) {
+            Ok(commit) => shared.note_own_commit(checkout, &commit),
+            Err(error) => shared
                 .log
-                .line(&format!("`{message}` was not committed: {error}"));
+                .line(&format!("`{message}` was not committed: {error}")),
         }
     }
 }
@@ -1895,11 +2110,13 @@ fn commit_root_write(shared: &Shared, checkout: &Path, result: &ApplyResult, op:
 fn commit_write(shared: &Shared, checkout: &Path, result: &ApplyResult, commit: &LineCommit) {
     if let ApplyResult::Ok { files, .. } = result
         && !files.is_empty()
-        && let Err(error) = record_touched(checkout, Some(&commit.line), files, &commit.message)
     {
-        shared
-            .log
-            .line(&format!("`{}` was not committed: {error}", commit.message));
+        match record_touched(checkout, Some(&commit.line), files, &commit.message) {
+            Ok(hash) => shared.note_own_commit(checkout, &hash),
+            Err(error) => shared
+                .log
+                .line(&format!("`{}` was not committed: {error}", commit.message)),
+        }
     }
 }
 
@@ -2737,6 +2954,7 @@ fn desk_open(
     }
     let root = std::path::PathBuf::from(board_root(shared, &params.board)?);
     let ask = ask_host(shared, std::path::PathBuf::new());
+    let home = ask.home.clone();
     let host = DeskHost {
         phases: ask.phases,
         desks: shared.desks.clone(),
@@ -2748,6 +2966,13 @@ fn desk_open(
     };
     let opened = crate::desk::open(&host, &params.board, &root)
         .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+    shared.start_desk_watch(
+        &params.board,
+        &root,
+        home.as_deref(),
+        &opened.session_id,
+        &opened.key,
+    );
     let result = DeskOpenResult {
         run: opened.key.run,
         phase: opened.key.phase,
@@ -3789,6 +4014,12 @@ fn run_preview(shared: &Shared, params: &serde_json::Value) -> Result<serde_json
 struct DaemonTaskOps(Weak<Shared>);
 
 impl BoardTaskOps for DaemonTaskOps {
+    fn note_own_merge(&self, checkout: &Path, before: &str, after: &str) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.note_own_merge(checkout, before, after);
+        }
+    }
+
     fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("the daemon is shutting down".to_string());

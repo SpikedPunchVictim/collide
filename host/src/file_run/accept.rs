@@ -181,6 +181,9 @@ impl FileRuns {
         let repo = live.ctx.repo.clone();
         drop(live);
         if let Some(before) = base_before {
+            if let Some(ops) = self.task_ops.get() {
+                ops.note_own_merge(&checkout, &before, &commit);
+            }
             self.carry_own_move(&run, &repo, &refs.base, &before, &commit);
         }
         drop(merging);
