@@ -61,6 +61,7 @@ import { useUsage } from './frame/useUsage.ts'
 import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
+import { resolveDiscussBoard } from './desk/discuss.ts'
 import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
 import { useDeskSync } from './desk/useDeskSync.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
@@ -279,11 +280,14 @@ function Window({
   const pendingDeskSay = deskSay !== null && deskSay.board === boardId ? deskSay.line : null
   const clearDeskSay = useCallback(() => setDeskSay(null), [])
   const discuss = useCallback(
-    (line: string) => {
-      setDeskSay({ board: boardId, line })
+    (line: string, targetBoardId?: string | null) => {
+      const target = resolveDiscussBoard(state.boards, boardId, targetBoardId)
+      if (target === null) return
+      if (target !== state.boardId) loop.chooseBoard(target)
+      setDeskSay({ board: target, line })
       setDockOpen(true)
     },
-    [boardId],
+    [boardId, state.boards, state.boardId, loop],
   )
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.

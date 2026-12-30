@@ -100,3 +100,71 @@ test('closing the Desk dock after desk.open fails drops the pending Discuss line
   await page.waitForTimeout(100)
   expect(await terminalInputs(page)).toEqual([])
 })
+
+async function terminalInputsByTerminal(
+  page: import('@playwright/test').Page,
+): Promise<Array<{ terminal: string; data: string }>> {
+  return page.evaluate(() =>
+    window.collideFake.callsTo('run.terminal_input').map((call) => {
+      const params = call as { terminal: string; data: string }
+      return { terminal: params.terminal, data: atob(params.data) }
+    }),
+  )
+}
+
+test('Discuss on another board finished run or follow-up routes to that run board Desk', async ({ openFake }) => {
+  const page = await openFake('run-discuss-two-boards')
+  // Leave room between the sticky header and open Desk dock so Overview buttons stay clickable.
+  await page.setViewportSize({ width: 1280, height: 1080 })
+  await showOverview(page)
+
+  // Header starts on alpha. Expand beta's run row while alpha stays selected in the header.
+  const projectPicker = page.getByTitle('Board and code line')
+  await expect(projectPicker).toContainText(/alpha/)
+  const betaSection = page.getByRole('region', { name: /beta/ })
+  await betaSection.getByRole('button', { name: /r-beta|Beta task|scratch:2/ }).click()
+  await expect(betaSection.getByRole('button', { name: 'Discuss', exact: true })).toBeVisible()
+
+  // Open alpha's Desk dock so we also verify an already-open dock never receives beta's line.
+  await page.getByRole('button', { name: 'The Desk' }).click()
+  const dock = page.getByRole('complementary', { name: 'Dock' })
+  await expect(dock).toBeVisible()
+  await expect(page.getByRole('region', { name: 'The Desk' })).toBeVisible()
+
+  // Click Discuss on beta's finished run while alpha's Desk dock is open.
+  await betaSection.getByRole('button', { name: 'Discuss', exact: true }).click()
+
+  await expect(projectPicker).toContainText(/beta/)
+  await expect.poll(() => terminalInputsByTerminal(page)).toEqual([
+    {
+      terminal: 't-desk-b-beta',
+      data: 'Discuss run r-beta (task scratch:2), handoff note: /tmp/collide/runs/r-beta/handoff.md',
+    },
+  ])
+
+  // Switch header back to alpha while beta's run row remains open, then click Discuss on beta's follow-up.
+  await chooseBoard(page, /alpha/)
+  await expect(projectPicker).toContainText(/alpha/)
+  await expect(page.getByRole('region', { name: 'The Desk' })).toBeVisible()
+  await betaSection.getByRole('button', { name: 'Discuss follow-up ts-0401-zz' }).click()
+
+  await expect(projectPicker).toContainText(/beta/)
+  await expect.poll(() => terminalInputsByTerminal(page)).toEqual([
+    {
+      terminal: 't-desk-b-beta',
+      data: 'Discuss run r-beta (task scratch:2), handoff note: /tmp/collide/runs/r-beta/handoff.md',
+    },
+    {
+      terminal: 't-desk-b-beta',
+      data: 'Discuss follow-up plan:ts-0401-zz from run r-beta, handoff note: /tmp/collide/runs/r-beta/handoff.md',
+    },
+  ])
+
+  const inputs = await terminalInputsByTerminal(page)
+  expect(inputs.filter((entry) => entry.terminal === 't-desk-b-alpha')).toEqual([])
+  for (const entry of inputs) {
+    expect(entry.data).not.toMatch(/[\r\n\u0000-\u001f\u007f-\u009f]/)
+    expect(entry.data).not.toContain('Beta hostile title')
+    expect(entry.data).not.toContain('SECRET_BETA_TASK_TEXT')
+  }
+})

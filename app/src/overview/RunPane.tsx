@@ -12,6 +12,7 @@ import { Track } from '../runs/Track.tsx'
 import { runIsOver } from '../runs/runFilter.ts'
 import { runWorks } from '../runs/working.ts'
 import { RunControls, type RunControlsProps } from './RunControls.tsx'
+import { discussRunBoard } from './model.ts'
 
 export interface RunPaneProps extends Pick<RunDetailProps, 'owner' | 'state' | 'followed'> {
   readonly run: RunSummary
@@ -24,7 +25,7 @@ export interface RunPaneProps extends Pick<RunDetailProps, 'owner' | 'state' | '
   /** Opens the run's task, or null when it is on no board that is read. */
   readonly onOpenTask: (() => void) | null
   /** Puts a Discuss reference line for this finished run in the Desk without sending (ts-0462-ap). */
-  readonly onDiscuss?: (line: string) => void
+  readonly onDiscuss?: (line: string, boardId?: string | null) => void
   /** Incremented by key 3 (`show-waiting`) to switch back to the Needs you tab. */
   readonly focusNeedsSignal?: number
   readonly actions: RunDetailProps['actions'] & RunControlsProps['actions']
@@ -62,7 +63,7 @@ export function RunPane({
         {runIsOver(run) && onDiscuss !== undefined ? (
           <DiscussButton
             target={{ kind: 'run', runId: run.id, taskIds: run.tasks.map((task) => task.key), handoffPath }}
-            onDiscuss={onDiscuss}
+            onDiscuss={(line) => onDiscuss(line, discussRunBoard(run, rest.followed))}
           />
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">

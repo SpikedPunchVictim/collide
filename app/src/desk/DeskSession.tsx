@@ -20,7 +20,17 @@ type Desk = { readonly run: string; readonly phase: string }
 
 export function DeskSession({ owner, boardId, height, say, onSaid }: DeskSessionProps) {
   const open = useCallback(() => owner.rpc('desk.open', { board: boardId }), [owner, boardId])
-  return <SessionTerminal owner={owner} open={open} name="The Desk" height={height} say={say} onSaid={onSaid} />
+  return (
+    <SessionTerminal
+      key={boardId}
+      owner={owner}
+      open={open}
+      name="The Desk"
+      height={height}
+      say={say}
+      onSaid={onSaid}
+    />
+  )
 }
 
 export interface SessionTerminalProps {

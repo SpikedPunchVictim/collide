@@ -1,6 +1,26 @@
+import { isMissing } from '../frame/boards.ts'
+import type { BoardSummary } from '../loop/types.ts'
+
 // Builds the unsent line Discuss puts in the Desk's input (ts-0462-ap; 0.11, The Desk).
 // It carries only ids and the run's handoff note path: never task text, and never a newline or terminal escape sequence
 // that could submit the line or alter the terminal.
+
+/**
+ * Resolves the open, non-missing board whose Desk should receive a Discuss line.
+ * - `targetBoardId === undefined` scopes to the caller's active board (`activeBoardId`).
+ * - `targetBoardId === null` returns `null` so an unscoped run never leaks into another board's Desk.
+ * - An explicit board id must match an open, non-missing board in `boards`.
+ */
+export function resolveDiscussBoard(
+  boards: readonly BoardSummary[],
+  activeBoardId: string | null,
+  targetBoardId: string | null | undefined,
+): string | null {
+  if (targetBoardId === undefined) return activeBoardId
+  if (targetBoardId === null) return null
+  const target = boards.find((each) => each.id === targetBoardId)
+  return target !== undefined && !isMissing(target) ? target.id : null
+}
 
 export type DiscussTarget =
   | {

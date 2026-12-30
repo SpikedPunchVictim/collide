@@ -24,7 +24,13 @@ import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
 import { RunRow } from './RunRow.tsx'
-import { type OverviewSection, hostSettingsBoard, longestWaiting, overviewSections } from './model.ts'
+import {
+  type OverviewSection,
+  discussItemBoard,
+  hostSettingsBoard,
+  longestWaiting,
+  overviewSections,
+} from './model.ts'
 import { useTitles } from './useTitles.ts'
 
 export interface OverviewPageProps {
@@ -58,7 +64,7 @@ export interface OverviewPageProps {
   /** Opens Settings on the Hosts tab for the host card's run's board (`run.hosts`, ts-0486-hk). */
   readonly onOpenHosts?: (boardId: string | null) => void
   /** Puts a Discuss reference line in the Desk without sending (ts-0462-ap). */
-  readonly onDiscuss?: (line: string) => void
+  readonly onDiscuss?: (line: string, boardId?: string | null) => void
   /** What the task's panel reads. It is of the board of the run picked, which picking a run shows. */
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
@@ -284,7 +290,9 @@ export function OverviewPage(props: OverviewPageProps) {
       confirmingDiscard={state.confirmingDiscard}
       budget={parseBudget(state.budget)}
       record={state.record}
-      onDiscuss={onDiscuss}
+      onDiscuss={
+        onDiscuss === undefined ? undefined : (line) => onDiscuss(line, discussItemBoard(runs, open, state.followed))
+      }
       actions={actions}
       listState={listState}
       loadingDelayMs={loadingDelayMs}

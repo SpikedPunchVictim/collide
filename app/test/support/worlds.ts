@@ -894,6 +894,62 @@ export function discussWorld(): World {
   return world
 }
 
+/** Two open boards, each with a finished run and handoff note, with distinct Desk terminals per board (ts-0462-ap). */
+export function discussTwoBoardsWorld(): World {
+  const world = discussWorld() as TasksWorld
+  world.listing = [
+    ...world.listing,
+    task('plan:ts-0401-zz', 'Beta hostile title\nrm -rf /', 'ready', 'ready', {
+      fields: { run: 'r-beta', root: 'private' },
+      path: 'private:epics/ep-006-wq-task-board/tasks/ts-0401-zz.md',
+      body: '## Goal\n\nSECRET_BETA_TASK_TEXT',
+      version: 'v-ts-0401-zz',
+    }),
+  ]
+  world.seed(
+    'b-alpha',
+    'scratch:1',
+    'Alpha task',
+    run('r-1', 'scratch:1', { board: 'b-alpha', state: { state: 'ended', outcome: 'done' }, ended_ms: 5_000 }),
+  )
+  world.seed(
+    'b-beta',
+    'scratch:2',
+    'Beta task',
+    run('r-beta', 'scratch:2', { board: 'b-beta', state: { state: 'ended', outcome: 'done' }, ended_ms: 6_000 }),
+  )
+  world.items = [
+    { ...reviewItem('q-review-alpha', 'r-1', 'scratch:1'), since_ms: 2_000 },
+    { ...reviewItem('q-review-beta', 'r-beta', 'scratch:2'), since_ms: 3_000 },
+  ]
+  world.diffs.set('r-beta', diff([{ path: 'src/b.ts', status: 'modified', additions: 1, deletions: 0 }]))
+  world.records.set(
+    'r-beta',
+    runRecord('r-beta', {
+      state: { state: 'ended', outcome: 'done' },
+      calls: [turn(0.42)],
+      handoff_note_path: '/tmp/collide/runs/r-beta/handoff.md',
+    }),
+  )
+  const shown = new Map<string, string>()
+  world.owner.handle('desk.open', ({ board: id }) => ({
+    run: `desk-${id}`,
+    phase: 's1',
+    session_id: `s-${id}`,
+  }))
+  world.owner.handle('run.take_over', ({ run: r }) => ({
+    terminal: `t-${r}`,
+    session_id: `s-${r}`,
+    replay: btoa(shown.get(`t-${r}`) ?? 'Desk ready\r\n> '),
+  }))
+  world.owner.handle('run.terminal_input', ({ terminal, data }) => {
+    shown.set(terminal, (shown.get(terminal) ?? 'Desk ready\r\n> ') + atob(data))
+    world.owner.push({ method: 'run.terminal_output', params: { terminal, data } })
+    return {}
+  })
+  return world
+}
+
 export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-boards': twoBoards,
   'desk-switch': deskSwitchWorld,
@@ -919,6 +975,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'run-budget-stop': () => budgetWorld(true),
   'run-follow-ups': followUpsWorld,
   'run-discuss': discussWorld,
+  'run-discuss-two-boards': discussTwoBoardsWorld,
   'run-moved-branch': movedBranchWorld,
   'run-many-files': manyFilesWorld,
   'host-asks': hostAsksWorld,
