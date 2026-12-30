@@ -132,18 +132,18 @@ struct FailedHook {
 /// Token counts, each `None` when the agent did not report it (never 0). Read from a response's or a result's `usage`
 /// (snake case), or from one model's entry of `model_usage_since_last_result` (camel case).
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Tokens {
-    input: Option<u64>,
-    output: Option<u64>,
-    cache_read: Option<u64>,
-    cache_write: Option<u64>,
-    cache_write_1h: Option<u64>,
-    cache_write_5m: Option<u64>,
-    thought: Option<u64>,
+pub(crate) struct Tokens {
+    pub(crate) input: Option<u64>,
+    pub(crate) output: Option<u64>,
+    pub(crate) cache_read: Option<u64>,
+    pub(crate) cache_write: Option<u64>,
+    pub(crate) cache_write_1h: Option<u64>,
+    pub(crate) cache_write_5m: Option<u64>,
+    pub(crate) thought: Option<u64>,
 }
 
 impl Tokens {
-    fn from_usage(usage: &Value) -> Self {
+    pub(crate) fn from_usage(usage: &Value) -> Self {
         let count = |pointer: &str| usage.pointer(pointer).and_then(Value::as_u64);
         Self {
             input: count("/input_tokens"),
@@ -224,12 +224,12 @@ impl Tokens {
     }
 
     /// The tokens in the context of a response: input, cache reads and cache writes, when all three are reported.
-    fn context(&self) -> Option<u64> {
+    pub(crate) fn context(&self) -> Option<u64> {
         Some(self.input? + self.cache_read? + self.cache_write?)
     }
 
     /// `Exact` when input, output and both cache counts are reported, `Unreported` when none is, else `Partial`.
-    fn quality(&self) -> UsageQuality {
+    pub(crate) fn quality(&self) -> UsageQuality {
         let reported = [self.input, self.output, self.cache_read, self.cache_write]
             .iter()
             .filter(|count| count.is_some())
@@ -242,7 +242,7 @@ impl Tokens {
     }
 
     /// The counts as a `Usage` of `scope`, with no cost, time or context.
-    fn into_usage(self, scope: UsageScope, quality: UsageQuality) -> Usage {
+    pub(crate) fn into_usage(self, scope: UsageScope, quality: UsageQuality) -> Usage {
         Usage {
             scope,
             input: self.input,
@@ -1203,12 +1203,12 @@ fn other(raw_type: &str, wall_ns: u64) -> StampedEvent {
     stamped(Some(wall_ns), other_event(raw_type))
 }
 
-fn subtype(value: &Value) -> Option<&str> {
+pub(crate) fn subtype(value: &Value) -> Option<&str> {
     value.get("subtype").and_then(Value::as_str)
 }
 
 /// `type`, and `type/subtype` for a line that has a subtype (`system/status`).
-fn type_name(kind: &str, value: &Value) -> String {
+pub(crate) fn type_name(kind: &str, value: &Value) -> String {
     match subtype(value) {
         Some(subtype) => format!("{kind}/{subtype}"),
         None => kind.to_string(),
@@ -1217,7 +1217,7 @@ fn type_name(kind: &str, value: &Value) -> String {
 
 /// What a tool call does, by the tool's name: Claude's own tools are named for what they do, and an MCP tool or one
 /// this version does not know is `Other`.
-fn tool_kind(name: &str) -> ToolKind {
+pub(crate) fn tool_kind(name: &str) -> ToolKind {
     match name {
         "Read" => ToolKind::Read,
         "Grep" | "Glob" => ToolKind::Search,
@@ -1299,7 +1299,7 @@ fn is_host_request(request: &Value) -> bool {
 ///   `Unknown`;
 /// - an error with no metadata at all is a call to a tool the session does not have, unless `listed`: the tool is in
 ///   `system/init`'s list, so the call ran into an error of its own (a missing file, an input that did not validate).
-fn refusal_cause(meta: Option<&Value>, is_error: bool, listed: bool) -> Option<RefusalCause> {
+pub(crate) fn refusal_cause(meta: Option<&Value>, is_error: bool, listed: bool) -> Option<RefusalCause> {
     let Some(meta) = meta else {
         return (is_error && !listed).then_some(RefusalCause::MissingTool);
     };
@@ -1331,7 +1331,7 @@ fn refusal_cause(meta: Option<&Value>, is_error: bool, listed: bool) -> Option<R
 /// only), so the result's content is read for the token alone, and only for a call a hook refused: the cause is the
 /// metadata's, and no other text of the result is read. A name that is not a rule name ([`is_rule_name`]) is dropped,
 /// so text of a user's hook or a command cannot pass as one.
-fn hook_rule(meta: Option<&Value>, result: &Value) -> Option<String> {
+pub(crate) fn hook_rule(meta: Option<&Value>, result: &Value) -> Option<String> {
     let mut texts = Vec::new();
     if let Some(meta) = meta {
         strings_of(meta, &mut texts);
@@ -1366,7 +1366,7 @@ fn strings_of<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
 /// How a hook that was meant to guard a call failed without stopping it, if it did (0.13). Exit 2 is the deliberate
 /// block, and 0 is a pass; a timeout is `cancelled`; any other exit code is a failure that lets the call go on (S9
 /// measured exit 1).
-fn hook_failure(outcome: HookOutcome, exit_code: Option<i32>) -> Option<HookFailure> {
+pub(crate) fn hook_failure(outcome: HookOutcome, exit_code: Option<i32>) -> Option<HookFailure> {
     match outcome {
         HookOutcome::Success => None,
         HookOutcome::Cancelled => Some(HookFailure::NoVerdict),
@@ -1376,14 +1376,14 @@ fn hook_failure(outcome: HookOutcome, exit_code: Option<i32>) -> Option<HookFail
 }
 
 /// The tool a hook is for, from its name: `PreToolUse:Bash` is for `Bash`.
-fn tool_of_hook(name: &str) -> Option<&str> {
+pub(crate) fn tool_of_hook(name: &str) -> Option<&str> {
     name.split_once(':').map(|(_, tool)| tool)
 }
 
 /// The `decision` a hook printed on stdout, as Claude's two JSON forms write it: `hookSpecificOutput.permissionDecision`
 /// (`allow`, `deny`, `ask`) and the top-level `decision` (`approve`, `block`). Output that is not JSON, or says
 /// something else, has none.
-fn hook_decision(stdout: &str) -> Option<HookDecision> {
+pub(crate) fn hook_decision(stdout: &str) -> Option<HookDecision> {
     let output: Value = serde_json::from_str(stdout.trim()).ok()?;
     let word = output
         .pointer("/hookSpecificOutput/permissionDecision")
@@ -1398,7 +1398,7 @@ fn hook_decision(stdout: &str) -> Option<HookDecision> {
     }
 }
 
-fn usd(amount: f64) -> Money {
+pub(crate) fn usd(amount: f64) -> Money {
     Money {
         amount,
         currency: "USD".into(),
@@ -1407,7 +1407,7 @@ fn usd(amount: f64) -> Money {
 
 /// The size in bytes of a tool result's content as it enters the context: a string's length, or the sum over its blocks of
 /// a text block's text and any other block's JSON. `None` when the result has no content.
-fn result_bytes(result: &Value) -> Option<u64> {
+pub(crate) fn result_bytes(result: &Value) -> Option<u64> {
     match result.get("content")? {
         Value::String(text) => Some(text.len() as u64),
         Value::Array(blocks) => Some(blocks.iter().map(block_bytes).sum()),
@@ -1427,7 +1427,7 @@ fn block_bytes(block: &Value) -> u64 {
 }
 
 /// True when an MCP tool result carries Claude's fixed over-limit error text (S9, 0.13: not tool content).
-fn is_mcp_oversized(tool: Option<&str>, result: &Value) -> bool {
+pub(crate) fn is_mcp_oversized(tool: Option<&str>, result: &Value) -> bool {
     let is_mcp = tool.is_some_and(|name| name.starts_with("mcp__"));
     let is_null_error = matches!(result.get("is_error"), None | Some(Value::Null));
     if !is_mcp || !is_null_error {

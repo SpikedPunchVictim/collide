@@ -9,6 +9,7 @@ import type { WorkspaceDiskResultOutput } from '../owner/generated.ts'
 import { formatBytes } from './CachePanel.tsx'
 import { ConfirmWindow } from './ConfirmWindow.tsx'
 import { EcosystemSettings } from './EcosystemCaches.tsx'
+import { ImportedSessions } from '../runs/ImportedSessions.tsx'
 
 export interface StorageTabProps {
   readonly owner: OwnerClient
@@ -69,6 +70,7 @@ export function StorageTab({ owner, boardId, loadingDelayMs }: StorageTabProps) 
   return (
     <div className="flex flex-col gap-4 p-4">
       <EcosystemSettings owner={owner} boardId={boardId} />
+      <ImportedSessions owner={owner} boardId={boardId} />
       <section aria-label="Toolchain cache" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Toolchain cache</h3>
         {cache === undefined || cache === null ? (

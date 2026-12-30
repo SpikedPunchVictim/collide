@@ -569,6 +569,15 @@ methods! {
     BoardSetEcosystems, "board.set_ecosystems", Board,
         "0.11, the person turning a board's build caches on or off",
         BoardSetEcosystemsParams, BoardEcosystemsResult;
+    BoardImports, "board.imports", Board,
+        "0.13, ts-0447-mw: folder and status of opt-in past Claude session imports",
+        BoardImportsParams, BoardImportsResult;
+    BoardImportSessions, "board.import_sessions", Board,
+        "0.13, ts-0447-mw: import figures only from past Claude transcripts as a baseline",
+        BoardImportSessionsParams, BoardImportsResult;
+    BoardRemoveImports, "board.remove_imports", Board,
+        "0.13, ts-0447-mw: remove all imported past Claude sessions for a board",
+        BoardRemoveImportsParams, BoardImportsResult;
     BoardPick, "board.pick", Board,
         "0.11, Line selector: recording that the person picked a board in the menu, so a window opens on it next",
         BoardPickParams, Ack;

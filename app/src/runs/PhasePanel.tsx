@@ -2,6 +2,7 @@
 // and the run's diff. The transcript is the output pane, behind the page's toggle. The diff's collapsed folders and
 // lock files are the daemon's, drawn by the drawer's own list.
 import { useEffect, useRef, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { ListState } from '../components/list-state.tsx'
 import type { PhaseSummary } from '../components/types.ts'
 import { DiffLines } from '../drawer/DiffLines.tsx'
@@ -11,13 +12,16 @@ import type { DiffResult } from '../loop/types.ts'
 import { countWords } from '../lib/format.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import type { OwnerClient } from '../owner/index.ts'
-import type { RunCallsResultOutput } from '../owner/generated.ts'
+import type { RunCallsResultOutput, RunRecordResultOutput } from '../owner/generated.ts'
 import { callParams, NO_FILTERS } from './breakdown.ts'
 import { segmentLabel } from './track.ts'
 import { summarizePhaseContext } from './context.ts'
 import { type CostSummary, type Figure, summarizeCost } from './usage.ts'
 
 export type Command = RunCallsResultOutput['calls'][number]
+export type DigestRecord = Parameters<typeof summarizeCost>[0] & {
+  readonly imported?: RunRecordResultOutput['imported']
+}
 
 export interface PhaseDigestProps {
   readonly phase: PhaseSummary
@@ -28,7 +32,7 @@ export interface PhaseDigestProps {
   readonly diff: DiffResult | null
   readonly problem: string | null
   /** The record's calls and phases, absent until `run.record` is read. */
-  readonly record?: Parameters<typeof summarizeCost>[0] | null
+  readonly record?: DigestRecord | null
   readonly onOpenFile: (path: string) => void
 }
 
@@ -136,9 +140,19 @@ function ContextSection({
 }
 
 /** One line of figures. Cost, tokens and the times are written as `pnpm dogfood` writes them. */
-function CostStrip({ label, cost, wallMs }: { label: string; cost: CostSummary; wallMs?: number | null }) {
+function CostStrip({
+  label,
+  cost,
+  wallMs,
+  costLabel = 'Cost (API-equivalent)',
+}: {
+  label: string
+  cost: CostSummary
+  wallMs?: number | null
+  costLabel?: string
+}) {
   const entries: [string, string][] = [
-    ['Cost (API-equivalent)', figureWords(cost.costUsd, (usd) => `$${usd.toFixed(4)}`)],
+    [costLabel, figureWords(cost.costUsd, (usd) => `$${usd.toFixed(4)}`)],
     ['Input', figureWords(cost.input, countWords)],
     ['Output', figureWords(cost.output, countWords)],
     ['Cache read', figureWords(cost.cacheRead, countWords)],
@@ -173,11 +187,28 @@ export function PhaseDigest({ phase, commands, report, diff, problem, record = n
       ? Math.max(0, phase.ended_ms - phase.started_ms)
       : null
   const read = record ?? { calls: [] }
+  const imported = record?.imported ?? null
+  const costLabel =
+    imported === null ? 'Cost (API-equivalent)' : `Cost (estimated, rate card ${imported.rate_card_date})`
   return (
     <section aria-label="Phase digest" className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm">
-      <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
-      <CostStrip label="Phase cost" cost={summarizeCost(read, phase.name)} wallMs={wallMs} />
-      <CostStrip label="Run cost" cost={summarizeCost(read)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
+        {imported === null ? null : (
+          <Badge variant="outline" className="text-xs">
+            Imported
+          </Badge>
+        )}
+      </div>
+      {imported === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          {`Imported past Claude session baseline (${imported.file_name}). Figures only; cost estimated from rate card ${imported.rate_card_date}.`}
+        </p>
+      )}
+      <CostStrip label="Phase cost" cost={summarizeCost(read, phase.name)} wallMs={wallMs} costLabel={costLabel} />
+      {imported === null ? (
+        <CostStrip label="Run cost" cost={summarizeCost(read)} costLabel={costLabel} />
+      ) : null}
       <ContextSection phaseName={phase.name} record={read} />
       {problem === null ? null : <ListState kind="error" title="Some of this could not be read." reason={problem} />}
       {gates.length === 0 ? null : (

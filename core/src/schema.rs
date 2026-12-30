@@ -286,6 +286,12 @@ pub fn registry() -> Registry {
     registry.add::<owner::BoardEcosystemsParams>();
     registry.add::<owner::BoardEcosystemsResult>();
     registry.add::<owner::BoardSetEcosystemsParams>();
+    registry.add::<owner::BoardImportsParams>();
+    registry.add::<owner::BoardImportSessionsParams>();
+    registry.add::<owner::BoardRemoveImportsParams>();
+    registry.add::<owner::BoardImportsResult>();
+    registry.add::<owner::ImportedSessionSummary>();
+    registry.add::<owner::ImportedSessionInfo>();
     registry.add::<owner::BoardPickParams>();
     registry.add::<owner::BoardRemoveParams>();
     registry.add::<owner::BoardTrustParams>();

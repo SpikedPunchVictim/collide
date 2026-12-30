@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-13",
+  "currency": "USD",
+  "note": "Anthropic API list prices in USD per 1M tokens for estimating imported past Claude session cost (0.13). Unknown models are left unreported (null), never zero.",
+  "models": [
+    {
+      "match_prefix": "claude-opus-4",
+      "input_per_mtok": 15.0,
+      "output_per_mtok": 75.0,
+      "cache_read_per_mtok": 1.5,
+      "cache_write_5m_per_mtok": 18.75,
+      "cache_write_1h_per_mtok": 30.0
+    },
+    {
+      "match_prefix": "claude-sonnet-4",
+      "input_per_mtok": 3.0,
+      "output_per_mtok": 15.0,
+      "cache_read_per_mtok": 0.3,
+      "cache_write_5m_per_mtok": 3.75,
+      "cache_write_1h_per_mtok": 6.0
+    },
+    {
+      "match_prefix": "claude-haiku-4",
+      "input_per_mtok": 1.0,
+      "output_per_mtok": 5.0,
+      "cache_read_per_mtok": 0.1,
+      "cache_write_5m_per_mtok": 1.25,
+      "cache_write_1h_per_mtok": 2.0
+    },
+    {
+      "match_prefix": "claude-3-7-sonnet",
+      "input_per_mtok": 3.0,
+      "output_per_mtok": 15.0,
+      "cache_read_per_mtok": 0.3,
+      "cache_write_5m_per_mtok": 3.75,
+      "cache_write_1h_per_mtok": 6.0
+    },
+    {
+      "match_prefix": "claude-3-5-sonnet",
+      "input_per_mtok": 3.0,
+      "output_per_mtok": 15.0,
+      "cache_read_per_mtok": 0.3,
+      "cache_write_5m_per_mtok": 3.75,
+      "cache_write_1h_per_mtok": 6.0
+    },
+    {
+      "match_prefix": "claude-3-5-haiku",
+      "input_per_mtok": 0.8,
+      "output_per_mtok": 4.0,
+      "cache_read_per_mtok": 0.08,
+      "cache_write_5m_per_mtok": 1.0,
+      "cache_write_1h_per_mtok": 1.6
+    },
+    {
+      "match_prefix": "claude-haiku-5-5",
+      "input_per_mtok": 1.0,
+      "output_per_mtok": 5.0,
+      "cache_read_per_mtok": 0.1,
+      "cache_write_5m_per_mtok": 1.25,
+      "cache_write_1h_per_mtok": 2.0
+    }
+  ]
+}

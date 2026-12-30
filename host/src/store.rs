@@ -74,7 +74,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 24] = [
+pub const MIGRATIONS: [Migration; 25] = [
     Migration {
         version: 1,
         name: "events",
@@ -232,7 +232,30 @@ pub const MIGRATIONS: [Migration; 24] = [
         name: "tool_calls_oversized",
         sql: TOOL_CALLS_OVERSIZED_SQL,
     },
+    Migration {
+        version: 25,
+        name: "imported_sessions",
+        sql: IMPORTED_SESSIONS_SQL,
+    },
 ];
+
+/// Imported past Claude sessions used as a baseline (0.13, ts-0447-mw). Their figures live in the existing metrics
+/// tables under `run`; no row is written to `runs`, so Collide run lists and `run.usage` totals stay separate.
+const IMPORTED_SESSIONS_SQL: &str = "
+    CREATE TABLE imported_sessions (
+        run             TEXT PRIMARY KEY,
+        board           TEXT NOT NULL,
+        session_id      TEXT NOT NULL,
+        folder          TEXT NOT NULL,
+        file_name       TEXT NOT NULL,
+        rate_card_date  TEXT NOT NULL,
+        imported_ms     INTEGER NOT NULL,
+        skipped_lines   INTEGER NOT NULL DEFAULT 0,
+        unknown_records INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (board, session_id)
+    );
+    CREATE INDEX imported_sessions_by_board ON imported_sessions (board);
+";
 
 /// Questions runs asked a person (0.8, Question; ts-0391-ep). Permission prompts are never stored here.
 const RUN_QUESTIONS_SQL: &str = "

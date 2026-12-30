@@ -1539,6 +1539,9 @@ export interface Schemas {
   BoardEcosystemsParams?: BoardEcosystemsParams
   BoardEcosystemsResult?: BoardEcosystemsResult
   BoardEventWire?: BoardEventWire
+  BoardImportSessionsParams?: BoardImportSessionsParams
+  BoardImportsParams?: BoardImportsParams
+  BoardImportsResult?: BoardImportsResult
   BoardInfo?: BoardInfo
   BoardInitParams?: BoardInitParams
   BoardInitResult?: BoardInitResult
@@ -1551,6 +1554,7 @@ export interface Schemas {
   BoardPickParams?: BoardPickParams
   BoardPromoteRulingParams?: BoardPromoteRulingParams
   BoardPromoteRulingResult?: BoardPromoteRulingResult
+  BoardRemoveImportsParams?: BoardRemoveImportsParams
   BoardRemoveParams?: BoardRemoveParams
   BoardSetEcosystemsParams?: BoardSetEcosystemsParams
   BoardStackPresetsParams?: BoardStackPresetsParams
@@ -1633,6 +1637,8 @@ export interface Schemas {
   GuardSource?: GuardSource
   HookInput?: HookInput
   HookResult?: HookResult
+  ImportedSessionInfo?: ImportedSessionInfo
+  ImportedSessionSummary?: ImportedSessionSummary
   InitializeParams?: InitializeParams
   InitializeResult?: InitializeResult
   KindDecl?: KindDecl
@@ -2572,6 +2578,60 @@ export interface BoardEventWire {
   title: string
 }
 /**
+ * `board.import_sessions` params: import figures from past Claude transcripts for a board (0.13, ts-0447-mw).
+ */
+export interface BoardImportSessionsParams {
+  board: string
+}
+/**
+ * `board.imports` params: inspect opt-in past Claude session imports for a board (0.13, ts-0447-mw).
+ */
+export interface BoardImportsParams {
+  board: string
+}
+/**
+ * `board.imports`, `board.import_sessions` and `board.remove_imports` result (0.13, ts-0447-mw).
+ */
+export interface BoardImportsResult {
+  /**
+   * Number of `*.jsonl` transcript files in `folder` (counted without reading their content).
+   */
+  available_files: number
+  /**
+   * False until the person imports; false again once removed whole.
+   */
+  enabled: boolean
+  /**
+   * Exact `~/.claude/projects/<repo key>` folder read for this board.
+   */
+  folder: string
+  folder_exists: boolean
+  rate_card_date: string
+  sessions: ImportedSessionSummary[]
+}
+/**
+ * Summary of one imported past Claude session baseline (0.13, ts-0447-mw).
+ */
+export interface ImportedSessionSummary {
+  /**
+   * Estimated USD cost from the dated rate card; absent when unreported or model is unknown.
+   */
+  cost_usd?: number | null
+  ended_ms?: number | null
+  file_name: string
+  imported_ms: number
+  model?: string | null
+  rate_card_date: string
+  /**
+   * Synthetic run id passed to `run.record` and `run.calls`.
+   */
+  run: string
+  session_id: string
+  skipped_lines: number
+  started_ms?: number | null
+  unknown_records: number
+}
+/**
  * The board facts a provider is told at `initialize`. `repos` is `sources.github.repos` of the line's `board.yaml`
  * (`<owner>/<repo>`), empty when the board has none. `origin` is the GitHub repo the checkout's `origin` remote
  * names, or null when there is no remote or it is on another host. `projects` is `sources.github.projects` and
@@ -2719,6 +2779,12 @@ export interface BoardPromoteRulingResult {
   added: boolean
   bullet: string
   commit?: string | null
+}
+/**
+ * `board.remove_imports` params: remove all imported past Claude sessions for a board (0.13, ts-0447-mw).
+ */
+export interface BoardRemoveImportsParams {
+  board: string
 }
 /**
  * `board.remove` params: the board to take out of Collide (ts-0222-gx). Removing hides the board: it leaves
@@ -4282,6 +4348,21 @@ export interface HookResult {
   }
   retryAfter?: number | null
   status: HookStatus
+}
+/**
+ * Provenance of an imported past Claude session baseline (0.13, ts-0447-mw).
+ */
+export interface ImportedSessionInfo {
+  file_name: string
+  folder: string
+  imported_ms: number
+  /**
+   * Date of the shipped rate card used to estimate cost (e.g. `2026-11-13`).
+   */
+  rate_card_date: string
+  session_id: string
+  skipped_lines: number
+  unknown_records: number
 }
 /**
  * `initialize` params: the pack's settings (`config`, 0.7), already checked against the pack's own schema, and
@@ -5927,6 +6008,10 @@ export interface RunRecordResult {
    */
   handoff_note_path?: string | null
   held_hosts?: HeldHostRecord[]
+  /**
+   * Provenance when this record is an imported past Claude session baseline (0.13, ts-0447-mw).
+   */
+  imported?: ImportedSessionInfo | null
   /**
    * What each phase took, in the order the phases started.
    */
