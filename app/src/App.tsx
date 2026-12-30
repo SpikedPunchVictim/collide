@@ -79,6 +79,7 @@ import type { RunFilter } from './runs/runFilter.ts'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
 import type { PlanTarget } from './planning/session.ts'
+import { SORT_REQUEST } from './planning/sort.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
@@ -833,6 +834,8 @@ function Window({
               request={planRequest}
               onRequestTaken={() => setPlanRequest(null)}
               onDiscuss={discuss}
+              ui={ui}
+              onSort={() => void ask.controller.start(SORT_REQUEST)}
             />
           }
           tasks={

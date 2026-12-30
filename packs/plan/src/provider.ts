@@ -149,6 +149,15 @@ const FEATURE_OPS: OpDecls = [
       properties: {
         feature: { type: 'string', pattern: FEATURE_PATTERN, description: 'The feature to move, such as F2.' },
         section: sectionArg('The section to move it to, made when it is missing. Empty means Unsorted.'),
+        before: {
+          type: 'string',
+          pattern: FEATURE_PATTERN,
+          description: 'Optional feature id in the target section to insert before (used by Undo).',
+        },
+        pruneEmpty: {
+          type: 'boolean',
+          description: 'Optional: remove the source heading if moving this feature leaves it empty (used by Undo).',
+        },
       },
       required: ['feature', 'section'],
       ...noExtraArgs,

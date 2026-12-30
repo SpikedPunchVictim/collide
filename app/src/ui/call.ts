@@ -4,7 +4,7 @@
 // here by hand: its shape is two fields, and the tools answer in text, so no MCP SDK is needed.
 //
 // It is a pure function over the state and the rows the window holds, so a test needs no browser and no shell.
-import type { Filters } from '../filters/model.ts'
+import { type Filters, NO_FILTERS } from '../filters/model.ts'
 import { sourceOf } from '../tasks/model.ts'
 import { trustedOf } from '../tasks/trust.ts'
 import type { Task } from '../tasks/types.ts'
@@ -73,12 +73,30 @@ export interface CallContext {
 const EXTERNAL = 'external'
 
 /** What the window knows of its tasks that a call is checked against: ids, epics, statuses, labels and sources. */
+/** Feature rows of non-dropped proposals, for `corpusOf` and `query(subject: 'features')`. */
+function featureItemsOf(tasks: readonly Task[]) {
+  return tasks
+    .filter((task) => task.kind === 'proposal' && task.state.category !== 'dropped')
+    .flatMap((proposal) =>
+      (proposal.features ?? []).map((feature) => ({
+        id: `${proposal.key}#${feature.id}`,
+        featureId: feature.id,
+        proposal: proposal.key,
+        proposalTitle: proposal.title,
+        section: feature.section.trim(),
+        title: feature.title,
+        summary: feature.summary,
+      })),
+    )
+}
+
 export function corpusOf(tasks: readonly Task[], inView: readonly Task[] = tasks): Corpus {
   const distinct = (values: readonly string[]) => [...new Set(values)]
   return {
     ...NO_CORPUS,
     tasks: tasks.map((task) => task.key),
     inView: inView.map((task) => task.key),
+    features: distinct(featureItemsOf(tasks).map((item) => item.id)),
     epics: distinct(tasks.flatMap((task) => task.collections)),
     statuses: distinct(tasks.map((task) => task.state.status)),
     labels: distinct(tasks.flatMap((task) => task.labels)),
@@ -189,9 +207,45 @@ function envelopeBytes(total: number, note: string | null): number {
   return byteLength(JSON.stringify(room))
 }
 
+function answerFeatureQuery(
+  ctx: CallContext,
+  query: { readonly limit: number; readonly cursor: string | null },
+): ToolReply {
+  const found = featureItemsOf(ctx.tasks)
+  let start = 0
+  if (query.cursor !== null) {
+    const cursor = readCursor(query.cursor, NO_FILTERS)
+    if (!cursor.ok) return refusal(cursor.message)
+    const at = found.findIndex((item) => item.id === cursor.after)
+    if (at < 0) return refusal(STALE_CURSOR)
+    start = at + 1
+  }
+  const rows: Record<string, unknown>[] = []
+  let bytes = envelopeBytes(found.length, null)
+  for (const item of found.slice(start, start + query.limit)) {
+    const size = byteLength(JSON.stringify(item)) + 1
+    if (rows.length > 0 && (bytes + size) / 3 >= PAGE_TOKENS) break
+    rows.push(item)
+    bytes += size
+  }
+  const more = found.length - start - rows.length
+  const last = rows.at(-1)?.id
+  return text(
+    JSON.stringify({
+      total: found.length,
+      returned: rows.length,
+      more,
+      ...(more > 0 && typeof last === 'string' ? { next_cursor: cursorOf(NO_FILTERS, last) } : {}),
+      rows,
+    }),
+    false,
+  )
+}
+
 function answerQuery(store: UiStore, ctx: CallContext, call: ToolCall, input: unknown): ToolReply {
   const query = queryOf(input, store.get().corpus)
   if (!query.ok) return refusal(query.error.message)
+  if (query.value.subject === 'features') return answerFeatureQuery(ctx, query.value)
   const { filter, fields } = query.value
   const withheldBody = withheld(call) && fields?.includes('body') === true
   const asked = fields ?? QUERY_FIELDS.filter((key) => key !== 'body')

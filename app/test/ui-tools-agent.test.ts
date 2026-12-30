@@ -242,7 +242,7 @@ describe('lens', () => {
       rest: 'hide',
       groups: [{ name: 'long', ids: ['R-102'], reason: 'over 20 min of build' }],
     })
-    expect(message).toContain('surface "tracks" is not one show_groups takes: runs are on the Overview, which the person opens; supported: tasks')
+    expect(message).toContain('surface "tracks" is not one show_groups takes: runs are on the Overview, which the person opens; supported: tasks, features')
   })
 })
 
@@ -342,7 +342,7 @@ describe('tools run against state', () => {
 
   test('query for runs is a refusal that lists the supported subjects', () => {
     expect(refusal(window(), 'query', { subject: 'runs', filter: { status: ['done'] } })).toContain(
-      'subject "runs" is not built yet for query; supported: tasks',
+      'subject "runs" is not built yet for query; supported: tasks, features',
     )
   })
 

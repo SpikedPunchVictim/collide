@@ -24,6 +24,7 @@ const corpus = {
   inView: ['T-01', 'T-02', 'T-03', 'T-04'],
   runs: ['R-1', 'R-2', 'R-3'],
   phases: ['build', 'review'],
+  features: [],
   epics: ['E-01'],
   statuses: ['open', 'done'],
   labels: ['ui'],

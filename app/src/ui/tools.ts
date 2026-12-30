@@ -8,7 +8,15 @@
 // deletes (0.11). The text here is what an agent reads, so it is short and says what to do. Every line stays under 100
 // characters, so the generated JSON keeps to its width.
 import type { ToolManifestOutput } from '../owner/generated.ts'
-import { BUILT_SURFACES, BUILT_VIEW_SURFACES, TASKS_SORT_KEYS, GROUP_BYS, type ToolName } from './state.ts'
+import {
+  BUILT_GROUPS_SURFACES,
+  BUILT_SUBJECTS,
+  BUILT_SURFACES,
+  BUILT_VIEW_SURFACES,
+  TASKS_SORT_KEYS,
+  GROUP_BYS,
+  type ToolName,
+} from './state.ts'
 import { QUERY_FIELDS } from './validate.ts'
 
 type Definition = ToolManifestOutput[number]
@@ -31,14 +39,15 @@ const TASKS_FILTER = {
 }
 
 const SURFACE = { type: 'string', enum: [...BUILT_VIEW_SURFACES], description: 'The surface to change.' }
+const GROUPS_SURFACE = { type: 'string', enum: [...BUILT_GROUPS_SURFACES], description: 'The surface to group.' }
 
 const query: Definition = {
   name: 'query',
-  description: 'Read the tasks the window holds. Changes nothing on screen. Call it before you name ids.',
+  description: 'Read tasks or features the window holds. Changes nothing on screen. Call it before naming ids.',
   inputSchema: {
     type: 'object',
     properties: {
-      subject: { type: 'string', enum: ['tasks'], description: 'What to read.' },
+      subject: { type: 'string', enum: [...BUILT_SUBJECTS], description: 'What to read.' },
       filter: TASKS_FILTER,
       fields: {
         type: 'array',
@@ -87,11 +96,11 @@ const setView: Definition = {
 
 const showGroups: Definition = {
   name: 'show_groups',
-  description: 'Draw a lens on the Tasks page: groups of tasks, each with a reason. A task is in one group only.',
+  description: 'Draw a lens on tasks or features: groups of ids, each with a reason. Each id is in one group only.',
   inputSchema: {
     type: 'object',
     properties: {
-      surface: SURFACE,
+      surface: GROUPS_SURFACE,
       title: { type: 'string', description: 'A short name for the lens.' },
       groups: {
         type: 'array',

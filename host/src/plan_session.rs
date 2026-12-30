@@ -94,6 +94,9 @@ pub fn planning_charter(proposal_id: &str) -> String {
          End every reply that wrote something with a list of what you wrote.\n\
          An idea that is in scope becomes a feature, Unsorted if no section fits; one that is out of scope, a private \
          follow-up raised by the proposal; a choice for the person, a question in Decisions needed.\n\
+         Before naming a feature's section, run `collide sections` and reuse an existing name first. Section names \
+         match trimmed and case-insensitively, are at most 40 characters with no `#`, and avoid near-duplicates such \
+         as singular/plural or hyphen/space variants; leave the section empty for Unsorted when none fits.\n\
          Create every item with `root=private`: nothing of a planning session may show in git before Share.\n\
          When the person answers a question here in their own words, ask with `resolve` to record it as a decision, \
          with their words and what was passed on: it waits for the person to confirm it.\n\
@@ -176,6 +179,10 @@ mod tests {
             assert!(text.contains(op.name()), "missing {}", op.name());
         }
         assert!(text.contains("collide guide plan"));
+        assert!(text.contains("collide sections"));
+        assert!(text.contains("reuse an existing name first"));
+        assert!(text.contains("near-duplicates"));
+        assert!(text.contains("40 characters"));
     }
 
     #[test]

@@ -1,14 +1,15 @@
 [
   {
     "name": "query",
-    "description": "Read the tasks the window holds. Changes nothing on screen. Call it before you name ids.",
+    "description": "Read tasks or features the window holds. Changes nothing on screen. Call it before naming ids.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "subject": {
           "type": "string",
           "enum": [
-            "tasks"
+            "tasks",
+            "features"
           ],
           "description": "What to read."
         },
@@ -213,16 +214,17 @@
   },
   {
     "name": "show_groups",
-    "description": "Draw a lens on the Tasks page: groups of tasks, each with a reason. A task is in one group only.",
+    "description": "Draw a lens on tasks or features: groups of ids, each with a reason. Each id is in one group only.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "surface": {
           "type": "string",
           "enum": [
-            "tasks"
+            "tasks",
+            "features"
           ],
-          "description": "The surface to change."
+          "description": "The surface to group."
         },
         "title": {
           "type": "string",
