@@ -154,6 +154,7 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("workspace.clear", By::Command("disk")),
     ("config.get", By::Command("config")),
     ("config.set", By::Command("config")),
+    ("config.hosts", By::Call),
     ("config.pack_list", By::Command("pack")),
     ("config.pack_add", By::Command("pack")),
     ("config.pack_link", By::Command("pack")),

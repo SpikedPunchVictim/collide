@@ -351,3 +351,78 @@ pub struct ConfigResetResult {
     pub folder: String,
     pub moved: Vec<String>,
 }
+
+/// `config.hosts` params (ts-0486-hk): the board whose `run.hosts` files and asked-for hosts are read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigHostsParams {
+    pub board: String,
+}
+
+/// Where a `run.hosts` entry is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunHostScope {
+    /// `~/.config/collide/config.yaml`: applies to every board.
+    Global,
+    /// `~/.config/collide/boards/<board-id>/config.yaml`: applies to this board.
+    Board,
+}
+
+/// One file that holds `run.hosts`, with whether it has a comment (`config.set` refuses to write a file with one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunHostFile {
+    pub scope: RunHostScope,
+    pub path: String,
+    pub exists: bool,
+    #[serde(default)]
+    pub has_comment: bool,
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+/// How a host asked for by a run on this board was last answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AskedHostAnswer {
+    AllowedRun,
+    AllowedPhase,
+    Denied,
+    DeniedNoPerson,
+    Revoked,
+}
+
+/// One host a run on this board asked for (from recorded `guard.decision` events), each once with its latest answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskedHost {
+    /// Lowercase.
+    pub host: String,
+    /// When it was last asked or decided, in milliseconds since the epoch.
+    pub last_asked_ms: u64,
+    /// The run that last asked for it.
+    pub run: String,
+    /// The first task of that run, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    pub answer: AskedHostAnswer,
+    /// Whether it serves git (`github.com`, `gitlab.com`, the board's remotes, or a name under one).
+    #[serde(default)]
+    pub git: bool,
+}
+
+/// `config.hosts` result (ts-0486-hk): the two files `run.hosts` is read from, the board's extra git remote hosts,
+/// and the hosts runs on this board asked for that are not already on either file's list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigHostsResult {
+    /// Global file first, then this board's own file.
+    pub files: Vec<RunHostFile>,
+    /// The board's git remote hosts (besides `github.com` and `gitlab.com`), lowercase, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub git_hosts: Vec<String>,
+    /// Hosts runs on this board asked for that are not on either file's list, newest first.
+    #[serde(default)]
+    pub asked: Vec<AskedHost>,
+}

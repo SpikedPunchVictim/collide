@@ -61,12 +61,15 @@ export function HostCard({
   sending,
   actions,
   refusal = null,
+  onOpenHosts,
 }: {
   readonly item: QueueItem
   readonly sending: boolean
   readonly actions: HostActions
   /** The daemon's words when it refused an answer to this card: the card keeps its place and its buttons. */
   readonly refusal?: string | null
+  /** Opens Settings on the Hosts tab, where a person can allow hosts for every run (`run.hosts`, ts-0486-hk). */
+  readonly onOpenHosts?: () => void
 }) {
   const ask = item.host!
   const phase = item.phase ?? null
@@ -145,6 +148,13 @@ export function HostCard({
             </small>
           </div>
         </div>
+        {onOpenHosts === undefined ? null : (
+          <div className="pt-1">
+            <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={onOpenHosts}>
+              Allow hosts for every run in Settings…
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   )

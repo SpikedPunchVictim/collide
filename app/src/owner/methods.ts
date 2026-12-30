@@ -109,6 +109,7 @@ export const OWNER_METHODS = {
   'workspace.clear': call<G.WorkspaceClearParamsInput, G.WorkspaceClearResultOutput>(),
   'config.get': call<G.ConfigGetParamsInput, G.ConfigGetResultOutput>(),
   'config.set': call<G.ConfigSetParamsInput, G.ConfigSetResultOutput>(),
+  'config.hosts': call<G.ConfigHostsParamsInput, G.ConfigHostsResultOutput>(),
   'config.pack_list': call<G.ConfigPackListParamsInput, G.ConfigPackListResultOutput>(),
   'config.pack_add': call<G.ConfigPackAddParamsInput, G.ConfigPackResultOutput>(),
   'config.pack_link': call<G.ConfigPackLinkParamsInput, G.ConfigPackResultOutput>(),

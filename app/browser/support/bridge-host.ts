@@ -150,10 +150,12 @@ export function writeFakeClaude(root: string, first: string, resumed: string | n
     resumedFile = join(root, 'resumed.jsonl')
     writeFileSync(resumedFile, resumed)
   }
-  const play = (recording: string) => `exec ${PYTHON} ${FAKE_SCRIPT} --emulate-hooks ${recording} "$@"`
+  const shQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+  const play = (recording: string) =>
+    `exec ${shQuote(PYTHON)} ${shQuote(FAKE_SCRIPT)} --emulate-hooks ${shQuote(recording)} "$@"`
   const resume = resumedFile === null ? '' : `case " $* " in *" --resume "*) ${play(resumedFile)} ;; esac\n`
   const script =
-    `#!/bin/sh\necho "$*" >> ${join(bin, 'claude-calls.log')}\n` +
+    `#!/bin/sh\necho "$*" >> ${shQuote(join(bin, 'claude-calls.log'))}\n` +
     `if [ "$*" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n` +
     `${resume}${play(firstFile)}\n`
   writeFileSync(join(bin, 'claude'), script, { mode: 0o755 })

@@ -1531,6 +1531,60 @@
       ],
       "type": "object"
     },
+    "AskedHost": {
+      "additionalProperties": false,
+      "description": "One host a run on this board asked for (from recorded `guard.decision` events), each once with its latest answer.",
+      "properties": {
+        "answer": {
+          "$ref": "#/$defs/AskedHostAnswer"
+        },
+        "git": {
+          "default": false,
+          "description": "Whether it serves git (`github.com`, `gitlab.com`, the board's remotes, or a name under one).",
+          "type": "boolean"
+        },
+        "host": {
+          "description": "Lowercase.",
+          "type": "string"
+        },
+        "last_asked_ms": {
+          "description": "When it was last asked or decided, in milliseconds since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run": {
+          "description": "The run that last asked for it.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The first task of that run, when it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "host",
+        "last_asked_ms",
+        "run",
+        "answer",
+        "git"
+      ],
+      "type": "object"
+    },
+    "AskedHostAnswer": {
+      "description": "How a host asked for by a run on this board was last answered.",
+      "enum": [
+        "allowed_run",
+        "allowed_phase",
+        "denied",
+        "denied_no_person",
+        "revoked"
+      ],
+      "type": "string"
+    },
     "Asks": {
       "description": "Whether every call that the agent's own settings and read-only checks do not allow reaches the host (0.3,\nCapabilities). `always`: it does (Claude). `configurable`: it asks only for what its config says. `never`: it runs\nevery call. `unknown` is what nobody has said, and what a table key left out reads as.",
       "enum": [
@@ -3546,6 +3600,52 @@
       },
       "required": [
         "entries"
+      ],
+      "type": "object"
+    },
+    "ConfigHostsParams": {
+      "additionalProperties": false,
+      "description": "`config.hosts` params (ts-0486-hk): the board whose `run.hosts` files and asked-for hosts are read.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "ConfigHostsResult": {
+      "additionalProperties": false,
+      "description": "`config.hosts` result (ts-0486-hk): the two files `run.hosts` is read from, the board's extra git remote hosts,\nand the hosts runs on this board asked for that are not already on either file's list.",
+      "properties": {
+        "asked": {
+          "default": [],
+          "description": "Hosts runs on this board asked for that are not on either file's list, newest first.",
+          "items": {
+            "$ref": "#/$defs/AskedHost"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "Global file first, then this board's own file.",
+          "items": {
+            "$ref": "#/$defs/RunHostFile"
+          },
+          "type": "array"
+        },
+        "git_hosts": {
+          "description": "The board's git remote hosts (besides `github.com` and `gitlab.com`), lowercase, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files",
+        "asked"
       ],
       "type": "object"
     },
@@ -12374,6 +12474,55 @@
       ],
       "type": "object"
     },
+    "RunHostFile": {
+      "additionalProperties": false,
+      "description": "One file that holds `run.hosts`, with whether it has a comment (`config.set` refuses to write a file with one).",
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "has_comment": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hosts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/RunHostScope"
+        }
+      },
+      "required": [
+        "scope",
+        "path",
+        "exists",
+        "has_comment",
+        "hosts"
+      ],
+      "type": "object"
+    },
+    "RunHostScope": {
+      "description": "Where a `run.hosts` entry is kept.",
+      "oneOf": [
+        {
+          "const": "global",
+          "description": "`~/.config/collide/config.yaml`: applies to every board.",
+          "type": "string"
+        },
+        {
+          "const": "board",
+          "description": "`~/.config/collide/boards/<board-id>/config.yaml`: applies to this board.",
+          "type": "string"
+        }
+      ]
+    },
     "RunIntervenParams": {
       "additionalProperties": false,
       "description": "`run.intervene` params: send a note to a running phase (0.11, Talking to an agent is the exception). The note is\nthe person's words and goes to the agent as a message, optionally with attached files or pictures (`ts-0548-at`).",
@@ -18876,6 +19025,12 @@
     "AskUsageResult": {
       "$ref": "#/$defs/AskUsageResult"
     },
+    "AskedHost": {
+      "$ref": "#/$defs/AskedHost"
+    },
+    "AskedHostAnswer": {
+      "$ref": "#/$defs/AskedHostAnswer"
+    },
     "Assumption": {
       "$ref": "#/$defs/Assumption"
     },
@@ -18986,6 +19141,12 @@
     },
     "ConfigGetResult": {
       "$ref": "#/$defs/ConfigGetResult"
+    },
+    "ConfigHostsParams": {
+      "$ref": "#/$defs/ConfigHostsParams"
+    },
+    "ConfigHostsResult": {
+      "$ref": "#/$defs/ConfigHostsResult"
     },
     "ConfigPackAddParams": {
       "$ref": "#/$defs/ConfigPackAddParams"
@@ -19343,6 +19504,12 @@
     },
     "RunGuardResult": {
       "$ref": "#/$defs/RunGuardResult"
+    },
+    "RunHostFile": {
+      "$ref": "#/$defs/RunHostFile"
+    },
+    "RunHostScope": {
+      "$ref": "#/$defs/RunHostScope"
     },
     "RunIntervenParams": {
       "$ref": "#/$defs/RunIntervenParams"

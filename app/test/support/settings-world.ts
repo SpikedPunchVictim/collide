@@ -8,6 +8,7 @@ import type {
   UiToolsStatusResultOutput,
   AskUsageResultOutput,
   ConfigGetResultOutput,
+  ConfigHostsResultOutput,
   ConfigPackResultOutput,
   DaemonAgentVersionsResultOutput,
 } from '../../src/owner/generated.ts'
@@ -86,6 +87,20 @@ export class SettingsWorld extends TasksWorld {
     { run: 'R-7', workflow: 'collide/quick', bytes: 2 * 1024 ** 2 },
     { run: 'R-8', workflow: 'collide/quick', bytes: 1024, blocked: 'its work is not merged or discarded' },
   ]
+  /** The hosts configuration returned by `config.hosts` (ts-0486-hk). */
+  hosts: ConfigHostsResultOutput = {
+    files: [
+      { scope: 'global', path: '/home/mock/.config/collide/config.yaml', exists: true, has_comment: false, hosts: [] },
+      {
+        scope: 'board',
+        path: '/home/mock/.config/collide/boards/b-alpha/config.yaml',
+        exists: false,
+        has_comment: false,
+        hosts: [],
+      },
+    ],
+    asked: [],
+  }
 
   constructor() {
     super()
@@ -96,10 +111,28 @@ export class SettingsWorld extends TasksWorld {
     })
     this.owner.handle('config.set', (params) => {
       if (this.refuseSet !== null) throw new OwnerError(CONFLICT, this.refuseSet)
+      if (params.key === 'run.hosts') {
+        const scope = params.board == null ? 'global' : 'board'
+        const file = this.hosts.files.find((each) => each.scope === scope)
+        if (file !== undefined) {
+          file.hosts = Array.isArray(params.value) ? params.value.map((each) => String(each).toLowerCase()) : []
+          file.exists = true
+        }
+        return { entry: { key: 'run.hosts', layer: 'user' as const, secret: false, value: params.value } }
+      }
       const found = this.listing_.entries.find((entry) => entry.key === params.key && entry.secret)
       if (found === undefined) throw new OwnerError(CONFLICT, `\`${params.key}\` is not a secret`)
       found.is_set = true
       return { entry: { key: found.key, layer: 'user', secret: true, is_set: true } }
+    })
+    this.owner.handle('config.hosts', () => {
+      const listed = new Set(
+        this.hosts.files.flatMap((file) => (file.hosts ?? []).map((host) => host.toLowerCase())),
+      )
+      return {
+        ...this.hosts,
+        asked: (this.hosts.asked ?? []).filter((item) => !listed.has(item.host.toLowerCase())),
+      }
     })
     this.owner.handle('workspace.disk', () => ({ cache: this.cache, runs: this.runFolders }))
     this.owner.handle('workspace.clear', ({ run }) => {

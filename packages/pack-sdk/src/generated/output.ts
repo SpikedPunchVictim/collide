@@ -273,6 +273,11 @@ export type AskEnd =
  */
 export type ConfinementProbe = 'red' | 'green' | 'not tested'
 /**
+ * How a host asked for by a run on this board was last answered.
+ */
+export type AskedHostAnswer =
+  'allowed_run' | 'allowed_phase' | 'denied' | 'denied_no_person' | 'revoked'
+/**
  * What a first-run check looks at (0.11, First run works with no pack and no tasks).
  */
 export type CheckId = ('claude_installed' | 'claude_logged_in' | 'git_repo') | 'gh_logged_in'
@@ -357,6 +362,10 @@ export type ToolKind2 = 'read' | 'search'
  * The layer a setting's value came from, lowest first (0.7, Values come from four layers).
  */
 export type SettingLayer = 'default' | 'user' | 'repo' | 'profile'
+/**
+ * Where a `run.hosts` entry is kept.
+ */
+export type RunHostScope = 'global' | 'board'
 /**
  * Where a pack comes from (0.7, Repo packs and user packs).
  */
@@ -1476,6 +1485,8 @@ export interface Schemas {
   AskTestResult?: AskTestResult
   AskUsageParams?: AskUsageParams
   AskUsageResult?: AskUsageResult
+  AskedHost?: AskedHost
+  AskedHostAnswer?: AskedHostAnswer
   Assumption?: Assumption
   Board?: Board
   BoardBranchWire?: BoardBranchWire
@@ -1513,6 +1524,8 @@ export interface Schemas {
   ConfigFile?: ConfigFile
   ConfigGetParams?: ConfigGetParams
   ConfigGetResult?: ConfigGetResult
+  ConfigHostsParams?: ConfigHostsParams
+  ConfigHostsResult?: ConfigHostsResult
   ConfigPackAddParams?: ConfigPackAddParams
   ConfigPackEnableParams?: ConfigPackEnableParams
   ConfigPackLinkParams?: ConfigPackLinkParams
@@ -1632,6 +1645,8 @@ export interface Schemas {
   RunGetResult?: RunGetResult
   RunGuardParams?: RunGuardParams
   RunGuardResult?: RunGuardResult
+  RunHostFile?: RunHostFile
+  RunHostScope?: RunHostScope
   RunIntervenParams?: RunIntervenParams
   RunListParams?: RunListParams
   RunListResult?: RunListResult
@@ -2288,6 +2303,32 @@ export interface AgentTestState {
   probe: ConfinementProbe
   result?: AskTestResult | null
   unreadable?: boolean
+}
+/**
+ * One host a run on this board asked for (from recorded `guard.decision` events), each once with its latest answer.
+ */
+export interface AskedHost {
+  answer: AskedHostAnswer
+  /**
+   * Whether it serves git (`github.com`, `gitlab.com`, the board's remotes, or a name under one).
+   */
+  git: boolean
+  /**
+   * Lowercase.
+   */
+  host: string
+  /**
+   * When it was last asked or decided, in milliseconds since the epoch.
+   */
+  last_asked_ms: number
+  /**
+   * The run that last asked for it.
+   */
+  run: string
+  /**
+   * The first task of that run, when it has one.
+   */
+  task?: string | null
 }
 /**
  * `.collide/board.yaml`. Every key is optional: `collide init` writes a short file.
@@ -3300,6 +3341,40 @@ export interface ConfigProblem {
   key: string
   layer: SettingLayer
   message: string
+}
+/**
+ * `config.hosts` params (ts-0486-hk): the board whose `run.hosts` files and asked-for hosts are read.
+ */
+export interface ConfigHostsParams {
+  board: string
+}
+/**
+ * `config.hosts` result (ts-0486-hk): the two files `run.hosts` is read from, the board's extra git remote hosts,
+ * and the hosts runs on this board asked for that are not already on either file's list.
+ */
+export interface ConfigHostsResult {
+  /**
+   * Hosts runs on this board asked for that are not on either file's list, newest first.
+   */
+  asked: AskedHost[]
+  /**
+   * Global file first, then this board's own file.
+   */
+  files: RunHostFile[]
+  /**
+   * The board's git remote hosts (besides `github.com` and `gitlab.com`), lowercase, sorted.
+   */
+  git_hosts?: string[]
+}
+/**
+ * One file that holds `run.hosts`, with whether it has a comment (`config.set` refuses to write a file with one).
+ */
+export interface RunHostFile {
+  exists: boolean
+  has_comment: boolean
+  hosts: string[]
+  path: string
+  scope: RunHostScope
 }
 /**
  * `config.pack_add` params (`collide pack add <source>`): a `git:` or `dev:` source, added to the user's packs.

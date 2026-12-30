@@ -92,3 +92,16 @@ export function modelWords(id: string): string {
 export function longestWaiting(items: readonly QueueItem[]): QueueItem | null {
   return items.filter((item) => item.run != null).sort((a, b) => a.since_ms - b.since_ms)[0] ?? null
 }
+
+/**
+ * The board whose `run.hosts` settings a host card opens: the board of the run matching `item.run`, falling back to
+ * `activeBoardId` when no run or run board matches.
+ */
+export function hostSettingsBoard(
+  runs: readonly Pick<RunSummary, 'id' | 'board'>[],
+  item: Pick<QueueItem, 'run'>,
+  activeBoardId: string | null,
+): string | null {
+  if (item.run == null) return activeBoardId
+  return runs.find((each) => each.id === item.run)?.board ?? activeBoardId
+}

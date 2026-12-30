@@ -47,7 +47,7 @@
 //! | run | [`run`] | `run.start`, `run.start_file`, `run.preview`, `run.guard`, `run.list`, `run.get`, `run.record`, `run.stop`, `run.revoke_host`, `run.rewind`, `run.diff`, `run.output`, `run.calls`, `run.intervene`, and the take-over's six |
 //! | queue | [`queue`] | `queue.list`, `queue.context`, `queue.answer` |
 //! | workspace | [`workspace`] | `workspace.list`, `workspace.remove`, `workspace.resume` |
-//! | config | [`config`] | `config.get`, `config.set`, `config.pack_list`, `config.pack_add`, `config.pack_link`, `config.pack_enable`, `config.pack_update` |
+//! | config | [`config`] | `config.get`, `config.set`, `config.hosts`, `config.pack_list`, `config.pack_add`, `config.pack_link`, `config.pack_enable`, `config.pack_update` |
 
 pub mod board;
 pub mod config;
@@ -804,6 +804,9 @@ methods! {
     ConfigSet, "config.set", Config,
         "collide config, writing a setting to a layer",
         ConfigSetParams, ConfigSetResult;
+    ConfigHosts, "config.hosts", Config,
+        "0.7 Run guardrail keys: read run.hosts from both user files and the hosts runs on this board asked for",
+        ConfigHostsParams, ConfigHostsResult;
     ConfigPackList, "config.pack_list", Config,
         "collide pack, listing the packs of a board",
         ConfigPackListParams, ConfigPackListResult;

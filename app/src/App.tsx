@@ -289,13 +289,25 @@ function Window({
   const [settingsOpen, setSettingsOpen] = useState(false)
   // The tab something asked Settings to open on (the Ask box's Agents… button). Each request has its own number, so
   // a second one after the person moved to another tab makes a new page. The gear and Back clear it.
-  const [settingsRequest, setSettingsRequest] = useState<{ tab: SettingsTabId; n: number } | null>(null)
+  const [settingsRequest, setSettingsRequest] = useState<{
+    tab: SettingsTabId
+    n: number
+    boardId?: string | null
+  } | null>(null)
   const openSettings = (open: boolean) => {
     setSettingsRequest(null)
     setSettingsOpen(open)
   }
   const openAgents = () => {
     setSettingsRequest((now) => ({ tab: 'agents', n: (now?.n ?? 0) + 1 }))
+    setSettingsOpen(true)
+  }
+  const openHosts = (targetBoardId?: string | null) => {
+    setSettingsRequest((now) => ({
+      tab: 'hosts',
+      n: (now?.n ?? 0) + 1,
+      boardId: targetBoardId ?? state.boardId,
+    }))
     setSettingsOpen(true)
   }
   const openDaemonLog = () => {
@@ -635,17 +647,21 @@ function Window({
               />
             )
           }
-          settings={(back) => (
-            <SettingsPage
-              key={`${state.boardId ?? ''}:${settingsRequest?.n ?? 0}`}
-              initialTab={settingsRequest?.tab}
-              owner={owner}
-              boardId={state.boardId}
-              boardName={board === undefined ? null : boardName(board)}
-              sources={tasksPage.data?.sources ?? NO_SOURCES}
-              onBack={back}
-            />
-          )}
+          settings={(back) => {
+            const settingsBoardId = settingsRequest?.boardId ?? state.boardId
+            const settingsBoard = state.boards.find((each) => each.id === settingsBoardId)
+            return (
+              <SettingsPage
+                key={`${settingsBoardId ?? ''}:${settingsRequest?.n ?? 0}`}
+                initialTab={settingsRequest?.tab}
+                owner={owner}
+                boardId={settingsBoardId}
+                boardName={settingsBoard === undefined ? null : boardName(settingsBoard)}
+                sources={settingsBoardId === state.boardId ? (tasksPage.data?.sources ?? NO_SOURCES) : NO_SOURCES}
+                onBack={back}
+              />
+            )
+          }}
           queueCount={state.items.length}
           overview={
             <OverviewPage
@@ -657,6 +673,7 @@ function Window({
               onFilter={setRunFilter}
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
+              onOpenHosts={openHosts}
               waitingSignal={waitingSignal}
               openRunRequest={openRunRequest}
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}

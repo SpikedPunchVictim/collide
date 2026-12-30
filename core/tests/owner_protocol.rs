@@ -679,6 +679,37 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "entry": config_entry() }),
         ),
         (
+            Method::ConfigHosts,
+            json!({ "board": "bd-1" }),
+            json!({
+                "files": [
+                    {
+                        "scope": "global",
+                        "path": "/home/me/.config/collide/config.yaml",
+                        "exists": true,
+                        "has_comment": false,
+                        "hosts": ["registry.npmjs.org"],
+                    },
+                    {
+                        "scope": "board",
+                        "path": "/home/me/.config/collide/boards/bd-1/config.yaml",
+                        "exists": false,
+                        "has_comment": false,
+                        "hosts": [],
+                    },
+                ],
+                "git_hosts": ["git.example.com"],
+                "asked": [{
+                    "host": "crates.io",
+                    "last_asked_ms": 1,
+                    "run": "R-119",
+                    "task": "ts-0001-aa",
+                    "answer": "allowed_run",
+                    "git": false,
+                }],
+            }),
+        ),
+        (
             Method::ConfigPackList,
             json!({ "board": "bd-1" }),
             json!({ "packs": [pack(), { "name": "scratch", "source": "dev:/work/scratch", "origin": "offered",
