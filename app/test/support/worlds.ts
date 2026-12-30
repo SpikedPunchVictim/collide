@@ -950,6 +950,83 @@ export function discussTwoBoardsWorld(): World {
   return world
 }
 
+/** One board with two live sessions (one newer than the other), a transcript, `/compact`, and `run.stop` (ts-0412-vj). */
+export function commsSessionsWorld(): World {
+  const world = new TasksWorld()
+  const now = Date.now()
+  world.boards = [board('b-alpha', '/work/alpha')]
+  world.seed(
+    'b-alpha',
+    'scratch:old',
+    'Earlier session',
+    run('r-old', 'scratch:old', {
+      board: 'b-alpha',
+      state: { state: 'running' },
+      started_ms: now - 60 * 60_000,
+      phases: [{ name: 'build', kind: 'agent', round: 1, instances: [], gate_results: {} }],
+    }),
+  )
+  world.seed(
+    'b-alpha',
+    'scratch:new',
+    'Newest session',
+    run('r-new', 'scratch:new', {
+      board: 'b-alpha',
+      state: { state: 'running' },
+      started_ms: now - 5 * 60_000,
+      phases: [{ name: 'build', kind: 'agent', round: 1, instances: [], gate_results: {} }],
+    }),
+  )
+  const outEntry = (index: number, wall_ms: number, event: OutputEntry['event']): OutputEntry => ({
+    index,
+    wall_ms,
+    event,
+  })
+  world.outputs.set('r-old', [
+    outEntry(0, now - 59 * 60_000, { type: 'user_message', text: 'Check the older branch' }),
+    outEntry(1, now - 58 * 60_000, { type: 'message', text: 'Older branch looks clean.' }),
+  ])
+  world.outputs.set('r-new', [
+    outEntry(0, now - 4 * 60_000, { type: 'user_message', text: 'Why is the retry flaky?' }),
+    outEntry(1, now - 3 * 60_000, {
+      type: 'message',
+      text: 'The backoff resets on **timeout** before checking attempts.',
+    }),
+  ])
+  const seen = new Map<string, number>()
+  world.owner.handle('desk.sync', () => ({ focus: null }))
+  world.owner.handle('desk.open', ({ board: id }) => ({ run: `desk-${id}`, phase: 's1', session_id: 's-1' }))
+  world.owner.handle('run.seen_get', ({ run: id }) => ({ run: id, seen_turn: seen.get(id) ?? 0 }))
+  world.owner.handle('run.seen_set', ({ run: id, seen_turn }) => {
+    seen.set(id, seen_turn)
+    return { run: id, seen_turn }
+  })
+  world.owner.handle('run.intervene', ({ run: id, phase, note }) => {
+    const existing = world.outputs.get(id) ?? []
+    if (note.trim() === '/compact') {
+      const ts = Date.now()
+      const compacted: OutputEntry[] = [
+        outEntry(0, ts, { type: 'compaction', trigger: 'manual' } as OutputEntry['event']),
+        outEntry(1, ts + 1, { type: 'message', text: 'Compacted summary only.' }),
+      ]
+      world.outputs.set(id, compacted)
+      world.owner.push({ method: 'run.output', params: { run: id, phase, entry: compacted[0]! } })
+      return {}
+    }
+    const nextEntry = outEntry(existing.length, Date.now(), { type: 'user_message', text: note })
+    world.outputs.set(id, [...existing, nextEntry])
+    world.owner.push({ method: 'run.output', params: { run: id, phase, entry: nextEntry } })
+    return {}
+  })
+  world.owner.handle('run.stop', ({ run: id }) => {
+    const state = { state: 'stopped' } as const
+    world.setRun(id, { state, ended_ms: Date.now() })
+    world.announce(id)
+    return { signalled: 1, state, survivors: [] }
+  })
+  return world
+}
+
 export const WORLDS: Readonly<Record<string, () => World>> = {
   'two-boards': twoBoards,
   'desk-switch': deskSwitchWorld,
@@ -985,6 +1062,7 @@ export const WORLDS: Readonly<Record<string, () => World>> = {
   'overview-desk': overviewDeskWorld,
   'run-rewind': rewindWorld,
   'run-terminal': terminalWorld,
+  'comms-sessions': commsSessionsWorld,
   'source-check': () => sourceCheckWorld(),
   'source-check-stale': () => sourceCheckWorld(true),
   'unmapped-status': unmappedStatusWorld,

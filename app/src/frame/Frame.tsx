@@ -34,6 +34,8 @@ export interface FrameProps {
   readonly viewPicker?: ReactNode
   /** The Ask button, in the top bar before Settings (`ts-0203-xn`). Nothing shows until given. */
   readonly ask?: ReactNode
+  /** Optional button to open the dock on the newest live session (`ts-0412-vj`). */
+  readonly dockButton?: ReactNode
   /** Called when key 3 (`show-waiting`) is pressed while already on the Overview. */
   readonly onShowWaiting?: () => void
   /** Opens the command palette (Stage 9d; ts-0431-nc). */
@@ -172,6 +174,7 @@ export function Frame(props: FrameProps) {
               </kbd>
             </Button>
           )}
+          {props.dockButton}
           {props.ask}
           <Button
             variant="ghost"

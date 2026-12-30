@@ -146,3 +146,32 @@ export function sessionsByDay(
   }
   return groups
 }
+
+/** Returns the newest live session on `boardId`, or `null` when no run is currently live. */
+export function newestLiveSession(runs: readonly RunSummary[], boardId: string | null): RunSummary | null {
+  if (boardId === null) return null
+  let best: RunSummary | null = null
+  for (const run of runs) {
+    if (run.board !== boardId || runIsOver(run)) continue
+    if (best === null || run.started_ms > best.started_ms) best = run
+  }
+  return best
+}
+
+/** Returns the board's run sessions for the dock picker: live sessions first, then ended, each newest first. */
+export function dockSessionsForBoard(runs: readonly RunSummary[], boardId: string | null): RunSummary[] {
+  if (boardId === null) return []
+  return runs
+    .filter((run) => run.board === boardId)
+    .sort((a, b) => {
+      const aLive = runIsOver(a) ? 0 : 1
+      const bLive = runIsOver(b) ? 0 : 1
+      if (aLive !== bLive) return bLive - aLive
+      return b.started_ms - a.started_ms
+    })
+}
+
+/** Short human-readable label for a run session. */
+export function sessionTitleOf(run: RunSummary): string {
+  return run.tasks[0]?.key ?? run.task_file ?? run.id
+}
