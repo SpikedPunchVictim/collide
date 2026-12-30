@@ -86,6 +86,9 @@ pub(super) struct Setup {
     pub(super) bundle: Option<PathBuf>,
     /// Who the daemon takes a caller for (the test's own tree when not set).
     pub(super) process_tree: Option<Arc<dyn collide_host::auth::ProcessTree + Send + Sync>>,
+    /// Exports `COLLIDE_DAEMON_ROOT` as the fixture root in the login shell, so a fake agent that runs the real
+    /// `collide` CLI reaches this test's daemon.
+    pub(super) daemon_root_env: bool,
 }
 
 pub(super) struct Fixture {
@@ -206,12 +209,18 @@ impl Fixture {
                 )
             },
         );
+        let daemon_root = if setup.daemon_root_env {
+            format!("export COLLIDE_DAEMON_ROOT={}\n", root.path().display())
+        } else {
+            String::new()
+        };
         let shell = root.script(
             "fake-shell",
             &format!(
-                "#!/bin/sh\nsleep {}\nexport PATH={}:/usr/bin:/bin\n{}\neval \"$4\"\n",
+                "#!/bin/sh\nsleep {}\nexport PATH={}:/usr/bin:/bin\n{}{}\neval \"$4\"\n",
                 setup.capture_delay_secs,
                 bin.display(),
+                daemon_root,
                 setup.profile
             ),
         );

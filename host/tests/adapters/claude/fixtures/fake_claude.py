@@ -32,6 +32,9 @@ JSON Lines file. A blank line, and a line that starts with `#`, are skipped. Eve
     {"git": ["merge", "--no-commit", "main"]}
                             run git in the working folder, as `git_commit` does, and go on whatever it answers: a merge
                             that stops on a conflict is the point of it (ts-0080-tq)
+    {"run": ["cmd", "arg", ...]}
+                            run the command in the working folder with this process's environment, substituting
+                            `{{...}}` placeholders in each word, and stop with 96 if it exits non-zero (ts-0383-ud)
     {"init": true}          write the `system` `init` line `claude` writes first (ts-0201-us)
     {"assistant": "text"}   write an assistant message with this text, with a little usage (ts-0201-us)
     {"result": {"subtype": "success", "is_error": false, "api_error_status": null, "cost": 0.0041, "text": "..."}}
@@ -195,6 +198,20 @@ def git_env():
 def git_run(args):
     """Runs git with the arguments, with the identity of `git_commit`. Its exit code is not looked at."""
     subprocess.run(["git"] + IDENTITY + args, env=git_env(), capture_output=True, text=True)
+
+
+def run_command(args, words):
+    """Runs a command in the working folder with this process's environment; stops if it exits non-zero."""
+    if not isinstance(args, list) or not args or not all(isinstance(arg, str) for arg in args):
+        stop(EXIT_STEP_UNKNOWN, "run takes a non-empty list of strings, not %s" % json.dumps(args))
+    cmd = [substitute(arg, words) for arg in args]
+    ran = subprocess.run(cmd, capture_output=True, text=True)
+    if ran.returncode != 0:
+        stop(
+            EXIT_STEP_UNKNOWN,
+            "run %s failed (%d): stdout=%s stderr=%s"
+            % (json.dumps(cmd), ran.returncode, ran.stdout.strip(), ran.stderr.strip()),
+        )
 
 
 def make_link(target, link):
@@ -385,6 +402,8 @@ def main():
             git_commit(step["git_commit"])
         elif "git" in step:
             git_run(step["git"])
+        elif "run" in step:
+            run_command(step["run"], words[1:])
         elif "init" in step:
             say_init()
         elif "assistant" in step:
