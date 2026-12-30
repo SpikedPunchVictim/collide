@@ -1,7 +1,7 @@
 ---
 id: ts-0378-hc
 kind: task
-status: ready
+status: active
 title: "Start an agent where its workflow says"
 owners: []
 links:
