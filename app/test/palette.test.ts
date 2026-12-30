@@ -127,5 +127,16 @@ describe('command palette search and availability gating', () => {
     )
     expect(firstRunTask?.enabled).toBe(false)
     expect(firstRunTask?.disabledReason).toBe('Finish opening this folder or choose a board first')
+
+    const unloadedBoard = actionPaletteItems({ ...OPEN_TASKS_CTX, boardLoaded: false, hasCards: false }, true)
+    expect(unloadedBoard.find((a) => a.name === 'filter-search')?.enabled).toBe(false)
+    expect(unloadedBoard.find((a) => a.name === 'filter-search')?.disabledReason).toBe('The board is not loaded yet')
+
+    const emptyBoard = actionPaletteItems({ ...OPEN_TASKS_CTX, boardLoaded: true, boardEmpty: true, hasCards: false }, true)
+    expect(emptyBoard.find((a) => a.name === 'filter-search')?.enabled).toBe(false)
+    expect(emptyBoard.find((a) => a.name === 'filter-search')?.disabledReason).toBe('No tasks on this board yet')
+
+    const settlingBoard = actionPaletteItems({ ...OPEN_TASKS_CTX, boardLoaded: true, boardEmpty: false, hasCards: false }, true)
+    expect(settlingBoard.find((a) => a.name === 'filter-search')?.enabled).toBe(true)
   })
 })

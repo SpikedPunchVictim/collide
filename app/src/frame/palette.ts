@@ -21,6 +21,10 @@ export interface PaletteActionContext {
   readonly boardMissing: boolean
   /** True when `FirstRunPage` ("Open a project") is shown in place of the board's `TasksPage`. */
   readonly firstRunOpen?: boolean
+  /** False when the board's tasks have not loaded (`tasksPage.data === null`, loading or failed initial read). */
+  readonly boardLoaded?: boolean
+  /** True when the board renders `EmptyBoard` (`corpus.length === 0 && !settling`). */
+  readonly boardEmpty?: boolean
   readonly drawerOpen: boolean
   readonly drawerCanBack: boolean
   readonly drawerHasEdge: boolean
@@ -44,6 +48,14 @@ const boardReady = (ctx: PaletteActionContext): Availability =>
       : ctx.firstRunOpen === true
         ? no('Finish opening this folder or choose a board first')
         : YES
+
+const filtersReady = (ctx: PaletteActionContext): Availability => {
+  const ready = boardReady(ctx)
+  if (!ready.enabled) return ready
+  if (ctx.boardLoaded === false) return no('The board is not loaded yet')
+  if (ctx.boardEmpty === true) return no('No tasks on this board yet')
+  return YES
+}
 
 const cardReady = (ctx: PaletteActionContext): Availability => {
   const ready = boardReady(ctx)
@@ -72,7 +84,7 @@ export const PALETTE_ACTION_SPECS: Record<ActionName, PaletteActionSpec> = {
   'show-planning': { group: 'Navigation', availability: always },
   'show-comms': { group: 'Navigation', availability: always },
   'show-events': { group: 'Navigation', availability: always },
-  'filter-search': { group: 'Board', availability: boardReady },
+  'filter-search': { group: 'Board', availability: filtersReady },
   'card-down': { group: 'Board', availability: cardReady },
   'card-up': { group: 'Board', availability: cardReady },
   'card-right': { group: 'Board', availability: cardReady },

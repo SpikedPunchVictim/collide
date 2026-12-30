@@ -218,3 +218,62 @@ test('command palette disables filter-search and task entries while FirstRunPage
   await expect(page.getByRole('dialog', { name: 'Filters panel' })).toHaveCount(0)
   await expect(page.locator('[data-drawer-heading]')).toHaveCount(0)
 })
+
+test('command palette disables filter-search on an empty board and refuses without queuing a request', async ({
+  openFake,
+}) => {
+  const page = await openFake('empty-board')
+  await expect(page.getByLabel('Empty board')).toBeVisible()
+
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Search actions, tasks, and runs' }).fill('Search the board')
+  const filterSearch = dialog.getByRole('option').filter({ hasText: 'Search the board' })
+  await expect(filterSearch).toHaveAttribute('aria-disabled', 'true')
+  await filterSearch.click({ force: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('No tasks on this board yet')
+
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('No tasks on this board yet')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByLabel('Empty board')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Filters panel' })).toHaveCount(0)
+})
+
+test('command palette disables filter-search while a board is loading and does not open Filters after switching to a board with tasks', async ({
+  openFake,
+}) => {
+  const page = await openFake('desk-switch')
+  await expect(page.locator('[data-board-columns] [data-card]').first()).toBeVisible()
+
+  // Switch to beta, whose tasks never finish loading (`tasksPage.data === null`).
+  await page.getByRole('button', { name: /alpha/ }).click()
+  const menu = page.getByRole('dialog', { name: 'Open boards' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('button', { name: /beta/ }).click()
+  await expect(page.locator('[data-list-state="loading"]')).toBeVisible()
+
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Search actions, tasks, and runs' }).fill('Search the board')
+  const filterSearch = dialog.getByRole('option').filter({ hasText: 'Search the board' })
+  await expect(filterSearch).toHaveAttribute('aria-disabled', 'true')
+  await filterSearch.click({ force: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('The board is not loaded yet')
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // Switching back to alpha (which has tasks) must not open the Filters panel.
+  await page.getByRole('button', { name: /beta/ }).click()
+  await expect(menu).toBeVisible()
+  await menu.getByRole('button', { name: /alpha/ }).click()
+  await expect(page.locator('[data-board-columns] [data-card]').first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Filters panel' })).toHaveCount(0)
+})

@@ -305,12 +305,16 @@ function Window({
   const [first, setFirst] = useState<FirstRun | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteLastFocus, setPaletteLastFocus] = useState<HTMLElement | null>(null)
+  const boardLoaded = tasksPage.data !== null
+  const boardEmpty = tasksPage.data !== null && tasksPage.data.corpus.length === 0 && !tasksPage.data.settling
   const [paletteCtx, setPaletteCtx] = useState<PaletteActionContext>({
     tab: 'tasks',
     settingsOpen: false,
     hasBoard: false,
     boardMissing: false,
     firstRunOpen: false,
+    boardLoaded: false,
+    boardEmpty: false,
     drawerOpen: false,
     drawerCanBack: false,
     drawerHasEdge: false,
@@ -344,6 +348,8 @@ function Window({
       hasBoard: board !== undefined,
       boardMissing: missing,
       firstRunOpen: first !== null,
+      boardLoaded,
+      boardEmpty,
       drawerOpen: isUsableButton(closeBtn) || drawerHeading !== null,
       drawerCanBack: isUsableButton(backBtn),
       drawerHasEdge: edge !== null && edge.getAttribute('aria-disabled') !== 'true',
@@ -351,7 +357,7 @@ function Window({
       boardLayout,
     })
     setPaletteOpen(true)
-  }, [paletteOpen, tab, settingsOpen, board, missing, first])
+  }, [paletteOpen, tab, settingsOpen, board, missing, first, boardLoaded, boardEmpty])
   const paletteTasks = useMemo<readonly PaletteTask[]>(() => {
     const data = tasksPage.data
     if (data === null) return []
@@ -387,7 +393,7 @@ function Window({
     }
     if (name === 'open-palette') return true
     if (name === 'filter-search') {
-      if (board === undefined || missing || first !== null) return false
+      if (board === undefined || missing || first !== null || !boardLoaded || boardEmpty) return false
       setSettingsOpen(false)
       setTab('tasks')
       setOpenFiltersRequest(++nextFiltersReq.current)
@@ -595,6 +601,7 @@ function Window({
           onChooseBoard={(id) => {
             setFirst(null)
             setSettingsOpen(false)
+            setOpenFiltersRequest(null)
             loop.chooseBoard(id)
           }}
           onOpenFolder={look}
