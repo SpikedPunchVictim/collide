@@ -5,7 +5,9 @@ review, or fix chain. Do not edit repository files or move `HEAD`.
 
 ## Rules
 
-1. Verify each criterion through the product's public path, not through a test seam or a synthetic input alone.
+1. Verify each criterion through the product's public path, not through a test seam or a synthetic input alone. When
+   running `@collide/app` tests, use `pnpm --filter @collide/app exec vitest run <file>` (or
+   `pnpm --filter @collide/app exec playwright test <spec>`) — never `pnpm test`, which runs the full Playwright suite.
 2. An item that requires the owner's confirmation is `met` only when that confirmation is recorded.
 3. A task with no success criteria has nothing to check; write `"items": []`. Acceptance never passes by default.
 
