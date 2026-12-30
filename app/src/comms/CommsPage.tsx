@@ -6,21 +6,32 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import {
-  type ChatAttachment,
-  estimateInterveneBytes,
-  formatBytes,
-  MAX_RPC_BYTES,
-  readAttachmentBase64,
-} from '../chat/attachments.ts'
+import type { ChatAttachment } from '../chat/attachments.ts'
 import { Chat } from '../chat/Chat.tsx'
 import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
+import { useKeptStore } from '../defaults/mode.ts'
 import { DeskSession } from '../desk/DeskSession.tsx'
 import type { RunSummary } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
+import { runIsOver } from '../runs/runFilter.ts'
 import { markUnreadTurn, nextSeenWrite } from '../runs/seen.ts'
-import { sessionsByDay, transcriptToTurns } from './sessions.ts'
+import type { FoldStore } from '../tasks/folds.ts'
+import { CommsAside } from './CommsAside.tsx'
+import {
+  addPin,
+  clearPins,
+  deskSessionKey,
+  pinOfTurn,
+  readNote,
+  readPins,
+  removePin,
+  removePinByTurn,
+  type SessionNote,
+  type SessionPin,
+  writeNote,
+} from './kept.ts'
+import { sendSessionMessage, sessionsByDay, sessionTitleOf, transcriptToTurns } from './sessions.ts'
 
 const TerminalPane = lazy(() => import('../runs/TerminalPane.tsx'))
 
@@ -29,13 +40,40 @@ export interface CommsPageProps {
   readonly boardId: string | null
   readonly runs?: readonly RunSummary[]
   readonly nowMs?: number
+  /** Controlled session selection (when opened from the dock). */
+  readonly selectedSession?: string | null
+  readonly onSelectSession?: (id: string) => void
+  /** Local store override for tests. */
+  readonly store?: FoldStore | null
   /** Words to put in the Desk's input without sending (ts-0462-ap). */
   readonly say?: string | null
   readonly onSaid?: () => void
 }
 
-export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, onSaid }: CommsPageProps) {
-  const [selected, setSelected] = useState<'desk' | string>('desk')
+function copyReply(text: string): void {
+  if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+    void navigator.clipboard.writeText(text).catch(() => {})
+  }
+}
+
+export function CommsPage({
+  owner,
+  boardId,
+  runs = [],
+  nowMs = Date.now(),
+  selectedSession,
+  onSelectSession,
+  store,
+  say,
+  onSaid,
+}: CommsPageProps) {
+  const keptStore = useKeptStore(store)
+  const [localSelected, setLocalSelected] = useState<'desk' | string>('desk')
+  const selected = selectedSession ?? localSelected
+  const setSelected = (next: 'desk' | string) => {
+    setLocalSelected(next)
+    onSelectSession?.(next)
+  }
   const [view, setView] = useState<'chat' | 'inputs' | 'terminal'>('chat')
   const [draft, setDraft] = useState('')
   const [entries, setEntries] = useState<readonly OutputEntry[]>([])
@@ -50,6 +88,38 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
   const groups = useMemo(() => sessionsByDay(boardRuns, seenTurns, nowMs), [boardRuns, seenTurns, nowMs])
   const activeRun = selected === 'desk' ? null : (boardRuns.find((run) => run.id === selected) ?? null)
   const activePhase = activeRun?.phases.at(-1)?.name ?? 'build'
+  const sessionKey = boardId === null ? null : activeRun === null ? deskSessionKey(boardId) : activeRun.id
+  const sessionTitle = activeRun === null ? 'The Desk' : sessionTitleOf(activeRun)
+  const activeTarget = activeRun === null ? null : `${activeRun.id}\0${activePhase}`
+  const activeTargetRef = useRef(activeTarget)
+  activeTargetRef.current = activeTarget
+  const sessionKeyRef = useRef(sessionKey)
+  sessionKeyRef.current = sessionKey
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const [note, setNote] = useState<SessionNote>(() =>
+    sessionKey === null ? { purpose: '', body: '', savedAt: 0 } : readNote(keptStore, sessionKey),
+  )
+  const [pins, setPins] = useState<readonly SessionPin[]>(() =>
+    sessionKey === null ? [] : readPins(keptStore, sessionKey),
+  )
+
+  useEffect(() => {
+    if (sessionKey === null) {
+      setNote({ purpose: '', body: '', savedAt: 0 })
+      setPins([])
+      return
+    }
+    setNote(readNote(keptStore, sessionKey))
+    setPins(readPins(keptStore, sessionKey))
+  }, [keptStore, sessionKey])
 
   // Load seen turns for visible board sessions.
   useEffect(() => {
@@ -69,23 +139,43 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
     }
   }, [owner, boardId, boardRuns])
 
-  // Load transcript entries for the selected run session.
+  // Load transcript entries for the selected run session and follow live output updates.
   useEffect(() => {
     if (activeRun === null) {
       setEntries([])
       return
     }
     let left = false
-    owner.rpc('run.output', { run: activeRun.id, phase: activePhase, from: 0, limit: 500 }).then(
-      (page) => {
-        if (!left) setEntries(page.entries)
-      },
-      () => {
-        if (!left) setEntries([])
-      },
-    )
+    let stop: (() => void) | null = null
+    const load = () => {
+      owner.rpc('run.output', { run: activeRun.id, phase: activePhase, before: Number.MAX_SAFE_INTEGER }).then(
+        (page) => {
+          if (!left) setEntries(page.entries)
+        },
+        () => {
+          if (!left) setEntries([])
+        },
+      )
+    }
+    load()
+    void owner
+      .subscribe((event) => {
+        if (event.method !== 'run.output' || event.params.run !== activeRun.id || event.params.phase !== activePhase) {
+          return
+        }
+        const incoming = event.params.entry
+        if (incoming.event.type === 'compaction') {
+          load()
+          return
+        }
+        setEntries((prev) =>
+          prev.some((each) => each.index === incoming.index) ? prev : [...prev, incoming],
+        )
+      })
+      .then((unsubscribe) => (left ? unsubscribe() : (stop = unsubscribe)))
     return () => {
       left = true
+      stop?.()
     }
   }, [owner, activeRun, activePhase])
 
@@ -116,34 +206,57 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
 
   const sendMessage = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
     if (activeRun === null || (text.trim() === '' && attachments.length === 0)) return false
+    const targetRunId = activeRun.id
+    const targetPhase = activePhase
+    const target = `${targetRunId}\0${targetPhase}`
     setSendError(null)
-    try {
-      const encoded = await Promise.all(
-        attachments.map(async (attachment) => ({
-          name: attachment.name,
-          mime_type: attachment.mimeType,
-          data_base64: await readAttachmentBase64(attachment),
-        })),
-      )
-      const params = {
-        run: activeRun.id,
-        phase: activePhase,
-        note: text,
-        ...(encoded.length > 0 ? { attachments: encoded } : {}),
-      }
-      const wireBytes = estimateInterveneBytes(params)
-      if (wireBytes > MAX_RPC_BYTES) {
-        setSendError(
-          `This message (${formatBytes(wireBytes)} encoded) is over the ${formatBytes(MAX_RPC_BYTES)} limit. Remove an attachment or shorten the text before sending.`,
-        )
-        return false
-      }
-      await owner.rpc('run.intervene', params)
-      setDraft('')
-      return true
-    } catch (failure: unknown) {
-      setSendError(toOwnerError(failure).message)
+    const result = await sendSessionMessage(owner, targetRunId, targetPhase, text, attachments)
+    if (!result.ok) {
+      if (mountedRef.current && activeTargetRef.current === target) setSendError(result.error)
       return false
+    }
+    if (mountedRef.current && activeTargetRef.current === target) {
+      setDraft('')
+      if (text.trim() === '/compact') {
+        owner.rpc('run.output', { run: targetRunId, phase: targetPhase, before: Number.MAX_SAFE_INTEGER }).then(
+          (page) => {
+            if (mountedRef.current && activeTargetRef.current === target) setEntries(page.entries)
+          },
+          () => {},
+        )
+      }
+    }
+    return true
+  }
+
+  const savePurpose = (purpose: string) => {
+    if (sessionKey === null) return
+    setNote(writeNote(keptStore, sessionKey, { purpose }))
+  }
+
+  const saveBody = (body: string) => {
+    if (sessionKey === null) return
+    setNote(writeNote(keptStore, sessionKey, { body }))
+  }
+
+  const unpin = (pinId: string) => {
+    if (sessionKey === null) return
+    setPins(removePin(keptStore, sessionKey, pinId))
+  }
+
+  const endSession = async (deletePins: boolean): Promise<string | null> => {
+    if (activeRun === null || sessionKey === null) return null
+    const endingRunId = activeRun.id
+    const endingKey = sessionKey
+    try {
+      await owner.rpc('run.stop', { run: endingRunId })
+      if (deletePins) {
+        clearPins(keptStore, endingKey)
+        if (mountedRef.current && sessionKeyRef.current === endingKey) setPins([])
+      }
+      return null
+    } catch (failure: unknown) {
+      return toOwnerError(failure).message
     }
   }
 
@@ -159,7 +272,7 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
   }
 
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[16rem_1fr]">
+    <div className="grid items-start gap-4 md:grid-cols-[16rem_1fr] xl:grid-cols-[16rem_1fr_18rem]">
       <nav aria-label="Sessions" className="flex flex-col gap-3">
         <button
           type="button"
@@ -248,6 +361,35 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
                 draft={draft}
                 onDraft={setDraft}
                 onSend={sendMessage}
+                actions={(turn) => {
+                  if (turn.reply === null || sessionKey === null) return null
+                  const pinned = pinOfTurn(pins, turn.id) !== undefined
+                  return (
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      <Button variant="ghost" size="xs" onClick={() => copyReply(turn.reply!)}>
+                        Copy the reply
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-pressed={pinned}
+                        onClick={() =>
+                          setPins(
+                            pinned
+                              ? removePinByTurn(keptStore, sessionKey, turn.id)
+                              : addPin(keptStore, sessionKey, {
+                                  turnId: turn.id,
+                                  text: turn.reply!,
+                                  ...(turn.at !== undefined ? { turnAt: turn.at } : {}),
+                                }),
+                          )
+                        }
+                      >
+                        {pinned ? 'Unpin the reply' : 'Pin the reply'}
+                      </Button>
+                    </div>
+                  )
+                }}
                 empty={
                   <p className="text-sm text-muted-foreground">No transcript entries recorded for this session yet.</p>
                 }
@@ -272,6 +414,16 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, 
           </Tabs>
         </section>
       )}
+      <CommsAside
+        title={sessionTitle}
+        note={note}
+        pins={pins}
+        canEnd={activeRun !== null && !runIsOver(activeRun)}
+        onSavePurpose={savePurpose}
+        onSaveBody={saveBody}
+        onUnpin={unpin}
+        onEndSession={endSession}
+      />
     </div>
   )
 }

@@ -53,10 +53,14 @@ declare global {
       hostAsk(run: string, host: string): void
       /** Makes every call to `method` fail with these words, or answer again with null (ts-0311-nv). */
       fail(method: string, words: string | null): void
-      /** Delays calls to `method` until `release(method)` is called. */
-      hold(method: string): void
-      /** Releases calls to `method` held by `hold(method)`. */
+      /** Holds matching calls to `method` until `release(method)` is called (`after: true` executes before holding). */
+      hold(method: string, match?: Record<string, unknown>, after?: boolean): void
+      /** Number of currently held calls waiting on `method`. */
+      heldCount(method: string): number
+      /** Releases all held calls to `method` and clears its hold. */
       release(method: string): void
+      /** Appends a new phase to a run and announces `phase.transition`, with optional phase-specific output entries. */
+      advancePhase(run: string, phase: string, entries?: unknown[]): void
       /** Appends a line to the fake daemon log (ts-0431-nc). */
       appendLog(line: string, opts?: { redacted?: number; omittedLines?: number; omittedBytes?: number; cutLines?: number; partialBytes?: number }): void
     }
@@ -146,20 +150,37 @@ world.owner.handle('daemon.log', (params) => {
 })
 // The methods that fail, each with its words. `fail=<method>` on the fragment fails it from the page's first read.
 const failing = new Map<string, string>()
-const held = new Map<string, { promise: Promise<void>; release: () => void }>()
 const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
 if (failsFirst !== null) failing.set(failsFirst, 'the daemon said no')
+const held = new Map<string, { match: Record<string, unknown> | undefined; after: boolean; waiters: (() => void)[] }>()
+const phaseOutputs = new Map<string, unknown[]>()
 const answer = world.owner.rpc.bind(world.owner)
 world.owner.rpc = async (method, ...args) => {
+  const entry = held.get(method)
+  const params = args[0] as Record<string, unknown> | undefined
+  const matches =
+    entry !== undefined &&
+    (entry.match === undefined || Object.entries(entry.match).every(([key, value]) => params?.[key] === value))
+  if (matches && !entry.after) {
+    await new Promise<void>((resolve) => entry.waiters.push(resolve))
+  }
   const words = failing.get(method)
   if (words !== undefined) throw new OwnerError(-32000, words)
-  const gate = held.get(method)
-  if (gate !== undefined) {
-    const result = await answer(method, ...args)
-    await gate.promise
-    return result
+  if (method === 'run.output') {
+    const outParams = args[0] as { run?: string; phase?: string } | undefined
+    const key =
+      outParams?.run !== undefined && outParams?.phase !== undefined ? `${outParams.run}\0${outParams.phase}` : null
+    const entries = key === null ? undefined : phaseOutputs.get(key)
+    if (entries !== undefined) {
+      world.owner.calls.push({ method, params: outParams })
+      return { entries } as never
+    }
   }
-  return answer(method, ...args)
+  const result = await answer(method, ...args)
+  if (matches && entry.after) {
+    await new Promise<void>((resolve) => entry.waiters.push(resolve))
+  }
+  return result
 }
 // `hold-boards` on the fragment keeps the first read of the boards waiting, so a test sees the window first.
 let releaseBoards = () => {}
@@ -173,18 +194,27 @@ window.collideFake = {
     if (words === null) failing.delete(method)
     else failing.set(method, words)
   },
-  hold: (method) => {
-    let release = () => {}
-    const promise = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    held.set(method, { promise, release })
+  hold: (method, match, after = false) => {
+    held.set(method, { match, after, waiters: [] })
   },
+  heldCount: (method) => held.get(method)?.waiters.length ?? 0,
   release: (method) => {
-    const gate = held.get(method)
-    if (gate === undefined) return
+    const entry = held.get(method)
+    if (entry === undefined) return
     held.delete(method)
-    gate.release()
+    for (const waiter of entry.waiters) waiter()
+  },
+  advancePhase: (run, phase, entries) => {
+    const existing = tasksWorld().runs.get(run)
+    if (existing === undefined) throw new Error(`no run named "${run}"`)
+    if (entries !== undefined) phaseOutputs.set(`${run}\0${phase}`, entries)
+    tasksWorld().setRun(run, {
+      phases: [
+        ...existing.phases,
+        { name: phase, kind: 'agent', round: existing.phases.length + 1, instances: [], gate_results: {} },
+      ],
+    })
+    tasksWorld().announceRun(run, 'phase.transition')
   },
   calls: () => world.owner.calls.map((call) => call.method),
   views: () =>

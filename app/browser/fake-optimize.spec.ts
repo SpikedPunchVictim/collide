@@ -142,7 +142,7 @@ test('Optimize handles run.optimize_done arriving before run.optimize resolves',
   await showOverview(page)
 
   const dialog = await openOptimize(page)
-  await page.evaluate(() => window.collideFake.hold('run.optimize'))
+  await page.evaluate(() => window.collideFake.hold('run.optimize', undefined, true))
   await dialog.getByRole('button', { name: 'Start research' }).click()
   await expect(dialog.getByText(/Researching/)).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize').length)).toBe(1)
@@ -176,7 +176,7 @@ test('Optimize cancels a pending run.optimize when closed while starting', async
   await showOverview(page)
 
   const dialog = await openOptimize(page)
-  await page.evaluate(() => window.collideFake.hold('run.optimize'))
+  await page.evaluate(() => window.collideFake.hold('run.optimize', undefined, true))
   await dialog.getByRole('button', { name: 'Start research' }).click()
   await expect(dialog.getByText(/Researching/)).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize').length)).toBe(1)

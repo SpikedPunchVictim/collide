@@ -1,10 +1,18 @@
 // Comms sessions helpers (ts-0411-kt): converts a session's normalized transcript entries into turns for the shared
 // `<Chat>` component, groups sessions by day, and classifies each session's status (live, finished, not seen) with
 // words and non-colour markers.
+import {
+  type ChatAttachment,
+  estimateInterveneBytes,
+  formatBytes,
+  MAX_RPC_BYTES,
+  readAttachmentBase64,
+} from '../chat/attachments.ts'
 import type { ChatTurn } from '../chat/turns.ts'
 import type { OutputEntry } from '../components/types.ts'
 import type { RunSummary } from '../loop/types.ts'
 import { dayWords } from '../lib/format.ts'
+import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { runIsOver } from '../runs/runFilter.ts'
 import { isSessionUnseen } from '../runs/seen.ts'
 
@@ -145,4 +153,71 @@ export function sessionsByDay(
     list.push(item)
   }
   return groups
+}
+
+/** Returns the newest live session on `boardId`, or `null` when no run is currently live. */
+export function newestLiveSession(runs: readonly RunSummary[], boardId: string | null): RunSummary | null {
+  if (boardId === null) return null
+  let best: RunSummary | null = null
+  for (const run of runs) {
+    if (run.board !== boardId || runIsOver(run)) continue
+    if (best === null || run.started_ms > best.started_ms) best = run
+  }
+  return best
+}
+
+/** Returns the board's run sessions for the dock picker: live sessions first, then ended, each newest first. */
+export function dockSessionsForBoard(runs: readonly RunSummary[], boardId: string | null): RunSummary[] {
+  if (boardId === null) return []
+  return runs
+    .filter((run) => run.board === boardId)
+    .sort((a, b) => {
+      const aLive = runIsOver(a) ? 0 : 1
+      const bLive = runIsOver(b) ? 0 : 1
+      if (aLive !== bLive) return bLive - aLive
+      return b.started_ms - a.started_ms
+    })
+}
+
+/** Short human-readable label for a run session. */
+export function sessionTitleOf(run: RunSummary): string {
+  return run.tasks[0]?.key ?? run.task_file ?? run.id
+}
+
+export type SendSessionResult = { readonly ok: true } | { readonly ok: false; readonly error: string }
+
+/** Sends a `run.intervene` message with optional base64-encoded attachments, enforcing `MAX_RPC_BYTES`. */
+export async function sendSessionMessage(
+  owner: OwnerClient,
+  run: string,
+  phase: string,
+  text: string,
+  attachments: readonly ChatAttachment[] = [],
+): Promise<SendSessionResult> {
+  try {
+    const encoded = await Promise.all(
+      attachments.map(async (attachment) => ({
+        name: attachment.name,
+        mime_type: attachment.mimeType,
+        data_base64: await readAttachmentBase64(attachment),
+      })),
+    )
+    const params = {
+      run,
+      phase,
+      note: text,
+      ...(encoded.length > 0 ? { attachments: encoded } : {}),
+    }
+    const wireBytes = estimateInterveneBytes(params)
+    if (wireBytes > MAX_RPC_BYTES) {
+      return {
+        ok: false,
+        error: `This message (${formatBytes(wireBytes)} encoded) is over the ${formatBytes(MAX_RPC_BYTES)} limit. Remove an attachment or shorten the text before sending.`,
+      }
+    }
+    await owner.rpc('run.intervene', params)
+    return { ok: true }
+  } catch (failure: unknown) {
+    return { ok: false, error: toOwnerError(failure).message }
+  }
 }

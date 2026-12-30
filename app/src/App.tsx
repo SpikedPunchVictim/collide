@@ -60,6 +60,7 @@ import { usePhaseModels } from './frame/usePhaseModels.ts'
 import { useUsage } from './frame/useUsage.ts'
 import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
+import { newestLiveSession } from './comms/sessions.ts'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
 import { resolveDiscussBoard } from './desk/discuss.ts'
 import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
@@ -276,6 +277,9 @@ function Window({
   const setDeskFocus = (focus: FocusState) => setFocused({ board: boardId, focus })
   const [tasksScreen, setTasksScreen] = useState<TasksScreen | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
+  const [dockSession, setDockSession] = useState<string>('desk')
+  const [commsSession, setCommsSession] = useState<string>('desk')
+  const newestLive = useMemo(() => newestLiveSession(state.runs, boardId), [state.runs, boardId])
   const [deskSay, setDeskSay] = useState<{ board: string | null; line: string } | null>(null)
   const pendingDeskSay = deskSay !== null && deskSay.board === boardId ? deskSay.line : null
   const clearDeskSay = useCallback(() => setDeskSay(null), [])
@@ -285,6 +289,7 @@ function Window({
       if (target === null) return
       if (target !== state.boardId) loop.chooseBoard(target)
       setDeskSay({ board: target, line })
+      setDockSession('desk')
       setDockOpen(true)
     },
     [boardId, state.boards, state.boardId, loop],
@@ -629,20 +634,49 @@ function Window({
             setSettingsOpen(false)
             setOpenFiltersRequest(null)
             setDeskSay(null)
+            setDockSession('desk')
+            setCommsSession('desk')
             loop.chooseBoard(id)
           }}
           onOpenFolder={look}
           pickFolder={pickFolder}
           onMenuOpen={loop.refreshBoards}
           onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
+          dockButton={
+            board === undefined || missing || newestLive === null || (tab === 'comms' && !settingsOpen) ? null : (
+              <Button
+                variant={dockOpen && dockSession !== 'desk' ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-expanded={dockOpen && dockSession !== 'desk'}
+                title="Open the dock on the newest live session"
+                onClick={() => {
+                  if (dockOpen && dockSession === newestLive.id) {
+                    setDockOpen(false)
+                  } else {
+                    setDeskSay(null)
+                    setDockSession(newestLive.id)
+                    setDockOpen(true)
+                  }
+                }}
+              >
+                <span aria-hidden="true" className="mr-1 text-c-active">●</span>
+                Dock
+              </Button>
+            )
+          }
           ask={
             board === undefined || missing || (tab === 'comms' && !settingsOpen) ? null : (
               <DeskButton
-                open={dockOpen}
+                open={dockOpen && dockSession === 'desk'}
                 ask={ask.state}
                 onToggle={() => {
-                  if (dockOpen) setDeskSay(null)
-                  setDockOpen(!dockOpen)
+                  if (dockOpen && dockSession === 'desk') {
+                    setDeskSay(null)
+                    setDockOpen(false)
+                  } else {
+                    setDockSession('desk')
+                    setDockOpen(true)
+                  }
                 }}
               />
             )
@@ -708,6 +742,12 @@ function Window({
               <DeskDock
                 owner={owner}
                 boardId={board.id}
+                runs={state.runs}
+                session={dockSession}
+                onSelectSession={(next) => {
+                  if (next !== 'desk') setDeskSay(null)
+                  setDockSession(next)
+                }}
                 includeContext={shareDeskContext}
                 onToggleContext={setShareDeskContext}
                 sharedContextSummary={describeSharedContext(screen)}
@@ -723,7 +763,8 @@ function Window({
                     onOpenAgents={openAgents}
                   />
                 }
-                onOpenComms={() => {
+                onOpenComms={(target) => {
+                  setCommsSession(target ?? dockSession)
                   setSettingsOpen(false)
                   setTab('comms')
                 }}
@@ -739,6 +780,8 @@ function Window({
               owner={owner}
               boardId={board === undefined || missing ? null : board.id}
               runs={state.runs}
+              selectedSession={commsSession}
+              onSelectSession={setCommsSession}
               say={pendingDeskSay}
               onSaid={clearDeskSay}
             />
@@ -831,7 +874,10 @@ function Window({
                 tasksPage={tasksPage}
                 onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
-                onOpenDesk={() => setDockOpen(true)}
+                onOpenDesk={() => {
+                  setDockSession('desk')
+                  setDockOpen(true)
+                }}
                 onDiscuss={discuss}
                 onScreen={setTasksScreen}
                 focus={deskFocus}
