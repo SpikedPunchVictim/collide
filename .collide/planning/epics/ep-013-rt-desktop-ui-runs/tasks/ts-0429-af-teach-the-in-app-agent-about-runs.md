@@ -1,7 +1,7 @@
 ---
 id: ts-0429-af
 kind: task
-status: ready
+status: active
 title: "Teach the in-app agent to query and arrange Tracks"
 owners: []
 links:
