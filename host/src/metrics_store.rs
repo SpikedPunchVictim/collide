@@ -170,6 +170,57 @@ pub struct LimitRow {
     pub wall_ms: i64,
 }
 
+/// One compaction event as stored (0.13, ts-0443-yp).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactionRow {
+    pub phase: String,
+    pub turn: Option<i64>,
+    pub wall_ms: i64,
+    pub trigger: Option<String>,
+    pub tokens_before: Option<u64>,
+    pub tokens_after: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub mid_task: bool,
+}
+
+/// One cold return as stored, with the last step context recorded at or before it in the same phase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColdReturnRow {
+    pub phase: String,
+    pub cause: String,
+    pub idle_ms: u64,
+    pub wall_ms: i64,
+    pub context_before: Option<u64>,
+}
+
+/// One stream-level finding (`failed_open` or `missing_tool`) as stored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindingRow {
+    pub phase: String,
+    pub detector: String,
+    pub name: Option<String>,
+    pub event: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub cause: String,
+    pub cost: Option<Money>,
+    pub cost_basis: String,
+}
+
+/// One tool call's shape for the oversized-output and repeated-failure detectors (0.13, ts-0443-yp).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolSignalRow {
+    pub phase: String,
+    pub call_id: String,
+    pub tool: Option<String>,
+    pub command: Option<String>,
+    pub bytes: Option<u64>,
+    pub started_ms: Option<i64>,
+    pub ended_ms: Option<i64>,
+    pub failed: bool,
+    pub refused: bool,
+    pub oversized: bool,
+}
+
 /// An agent event with the wall time it is recorded at, in milliseconds.
 pub type TimedEvent<'a> = (i64, &'a AgentEvent);
 
@@ -581,6 +632,122 @@ impl Store {
         Ok(())
     }
 
+    /// All compactions of a run, in the order they were recorded.
+    pub fn compactions(&self, run: &str) -> Result<Vec<CompactionRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, turn, wall_ms, trigger_kind, tokens_before, tokens_after, duration_ms, mid_task
+                 FROM compactions WHERE run = ?1 ORDER BY id",
+            )
+            .map_err(|e| sql_error("reading compactions", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                let figure = |at: usize| row.get::<_, Option<i64>>(at).map(|v| v.map(|v| v as u64));
+                Ok(CompactionRow {
+                    phase: row.get(0)?,
+                    turn: row.get(1)?,
+                    wall_ms: row.get(2)?,
+                    trigger: row.get(3)?,
+                    tokens_before: figure(4)?,
+                    tokens_after: figure(5)?,
+                    duration_ms: figure(6)?,
+                    mid_task: row.get::<_, i64>(7)? != 0,
+                })
+            })
+            .map_err(|e| sql_error("reading compactions", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading compactions", e))
+    }
+
+    /// All cold returns of a run, in order, each paired with the last `step` context size seen at or before it.
+    pub fn cold_returns(&self, run: &str) -> Result<Vec<ColdReturnRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, cause, idle_ms, wall_ms,
+                        (SELECT u.context_used FROM usage_rows u
+                         WHERE u.run = c.run AND u.phase = c.phase AND u.scope = 'step'
+                           AND u.context_used IS NOT NULL AND u.wall_ms <= c.wall_ms
+                         ORDER BY u.wall_ms DESC, u.id DESC LIMIT 1)
+                 FROM cold_returns c WHERE run = ?1 ORDER BY id",
+            )
+            .map_err(|e| sql_error("reading cold returns", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                Ok(ColdReturnRow {
+                    phase: row.get(0)?,
+                    cause: row.get(1)?,
+                    idle_ms: row.get::<_, i64>(2)?.max(0) as u64,
+                    wall_ms: row.get(3)?,
+                    context_before: row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                })
+            })
+            .map_err(|e| sql_error("reading cold returns", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading cold returns", e))
+    }
+
+    /// All stream-level findings (`failed_open`, `missing_tool`) of a run, in order.
+    pub fn findings(&self, run: &str) -> Result<Vec<FindingRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, detector, name, event, tool_call_id, cause, cost_amount, cost_currency, cost_basis
+                 FROM findings WHERE run = ?1 ORDER BY id",
+            )
+            .map_err(|e| sql_error("reading findings", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                let amount: Option<f64> = row.get(6)?;
+                let currency: Option<String> = row.get(7)?;
+                Ok(FindingRow {
+                    phase: row.get(0)?,
+                    detector: row.get(1)?,
+                    name: row.get(2)?,
+                    event: row.get(3)?,
+                    tool_call_id: row.get(4)?,
+                    cause: row.get(5)?,
+                    cost: amount
+                        .zip(currency)
+                        .map(|(amount, currency)| Money { amount, currency }),
+                    cost_basis: row.get(8)?,
+                })
+            })
+            .map_err(|e| sql_error("reading findings", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading findings", e))
+    }
+
+    /// All tool-call shape rows of a run, in start/insert order, for the oversized-output and repeated-failure detectors.
+    pub fn tool_signals(&self, run: &str) -> Result<Vec<ToolSignalRow>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT phase, call_id, tool, command, bytes, started_wall_ms, ended_wall_ms, failed, refused, oversized
+                 FROM tool_calls WHERE run = ?1 ORDER BY COALESCE(started_wall_ms, ended_wall_ms, 0), rowid",
+            )
+            .map_err(|e| sql_error("reading tool signals", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                Ok(ToolSignalRow {
+                    phase: row.get(0)?,
+                    call_id: row.get(1)?,
+                    tool: row.get(2)?,
+                    command: row.get(3)?,
+                    bytes: row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                    started_ms: row.get(5)?,
+                    ended_ms: row.get(6)?,
+                    failed: row.get::<_, Option<bool>>(7)?.unwrap_or(false),
+                    refused: row.get::<_, Option<String>>(8)?.is_some(),
+                    oversized: row.get::<_, Option<bool>>(9)?.unwrap_or(false),
+                })
+            })
+            .map_err(|e| sql_error("reading tool signals", e))?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| sql_error("reading tool signals", e))
+    }
+
     /// Writes one part of a run's fingerprint, replacing the part it had.
     pub fn set_fingerprint_part(
         &self,
@@ -739,13 +906,23 @@ fn record_event(
             tool_call_id,
             bytes,
             failed,
+            oversized,
         } => {
             tx.execute(
-                "INSERT INTO tool_calls (run, phase, call_id, bytes, ended_wall_ms, failed)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO tool_calls (run, phase, call_id, bytes, ended_wall_ms, failed, oversized)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT (run, phase, call_id) DO UPDATE SET
-                     bytes = excluded.bytes, ended_wall_ms = excluded.ended_wall_ms, failed = excluded.failed",
-                params![run, phase, tool_call_id, *bytes as i64, wall_ms, failed],
+                     bytes = excluded.bytes, ended_wall_ms = excluded.ended_wall_ms, failed = excluded.failed,
+                     oversized = excluded.oversized",
+                params![
+                    run,
+                    phase,
+                    tool_call_id,
+                    *bytes as i64,
+                    wall_ms,
+                    failed,
+                    oversized
+                ],
             )?;
         }
         AgentEvent::ToolRefused { id, cause, .. } => {

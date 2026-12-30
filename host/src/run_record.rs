@@ -17,9 +17,14 @@
 //! line with `partial` quality, whose output, cost and model time are absent.
 
 use crate::metrics::span_times;
-use crate::metrics_store::{PhaseEndRow, Span, SpanKind, UsageRow};
+use crate::metrics_store::{
+    ColdReturnRow, CompactionRow, FindingRow, PhaseEndRow, Span, SpanKind, ToolSignalRow, UsageRow,
+};
 use collide_core::agent::{UsageQuality, UsageScope};
-use collide_core::owner::{RecordedCall, RecordedPhase};
+use collide_core::owner::{
+    RecordedCall, RecordedColdReturn, RecordedCompaction, RecordedFinding, RecordedOversizedOutput,
+    RecordedPhase, RecordedPhaseContext, RecordedRepeatedFailure,
+};
 use std::collections::{HashMap, HashSet};
 
 fn ms(ns: Option<u64>) -> Option<u64> {
@@ -142,9 +147,173 @@ pub fn recorded_phases(
                     && ended
                         .iter()
                         .all(|end| end.cpu_us.is_none() && end.max_rss_bytes.is_none()),
+                context: None,
             }
         })
         .collect()
+}
+
+/// Attaches context metrics and detector inputs (0.13, ts-0443-yp) to each phase in `phases`, adding an entry for any
+/// phase that has context rows without a span or end row. Missing figures stay `None`, never 0.
+pub fn attach_phase_contexts(
+    phases: &mut Vec<RecordedPhase>,
+    usage_rows: &[UsageRow],
+    compactions: &[CompactionRow],
+    cold_returns: &[ColdReturnRow],
+    findings: &[FindingRow],
+    tool_signals: &[ToolSignalRow],
+) {
+    let mut order: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut push = |phase: &str| {
+        if seen.insert(phase.to_string()) {
+            order.push(phase.to_string());
+        }
+    };
+    for p in phases.iter() {
+        push(&p.phase);
+    }
+    for u in usage_rows {
+        push(&u.phase);
+    }
+    for c in compactions {
+        push(&c.phase);
+    }
+    for c in cold_returns {
+        push(&c.phase);
+    }
+    for f in findings {
+        push(&f.phase);
+    }
+    for t in tool_signals {
+        push(&t.phase);
+    }
+
+    // Track compaction usage rows by `(phase, turn)` to match cost in any currency without double-counting.
+    let mut compaction_costs: HashMap<(&str, Option<i64>), Vec<Option<collide_core::agent::Money>>> =
+        HashMap::new();
+    for u in usage_rows {
+        if u.usage.scope == UsageScope::Compaction {
+            compaction_costs
+                .entry((u.phase.as_str(), u.turn))
+                .or_default()
+                .push(u.usage.cost.clone());
+        }
+    }
+
+    let mut by_phase: HashMap<String, RecordedPhaseContext> = HashMap::new();
+    for name in &order {
+        let mut ctx = RecordedPhaseContext::default();
+        // Start weight is the first `step` response's context; peak is the largest reported context in the phase.
+        for u in usage_rows.iter().filter(|u| u.phase == *name) {
+            if let Some(used) = u.usage.context_used {
+                if u.usage.scope == UsageScope::Step && ctx.start_weight.is_none() {
+                    ctx.start_weight = Some(used);
+                }
+                ctx.peak_context = Some(ctx.peak_context.map_or(used, |peak| peak.max(used)));
+            }
+        }
+        let mut used_cost_idx: HashMap<(&str, Option<i64>), usize> = HashMap::new();
+        for c in compactions.iter().filter(|c| c.phase == *name) {
+            let key = (c.phase.as_str(), c.turn);
+            let cost = compaction_costs.get(&key).and_then(|list| {
+                let idx = *used_cost_idx.get(&key).unwrap_or(&0);
+                used_cost_idx.insert(key, idx + 1);
+                if list.len() == 1 {
+                    list[0].clone()
+                } else {
+                    list.get(idx).cloned().flatten()
+                }
+            });
+            ctx.compactions.push(RecordedCompaction {
+                trigger: c.trigger.clone(),
+                tokens_before: c.tokens_before,
+                tokens_after: c.tokens_after,
+                duration_ms: c.duration_ms,
+                mid_task: c.mid_task,
+                wall_ms: c.wall_ms.max(0) as u64,
+                cost,
+            });
+        }
+        for c in cold_returns.iter().filter(|c| c.phase == *name) {
+            ctx.cold_returns.push(RecordedColdReturn {
+                cause: c.cause.clone(),
+                idle_ms: c.idle_ms,
+                wall_ms: c.wall_ms.max(0) as u64,
+                context_before: c.context_before,
+            });
+        }
+        let mut failed_cmds: HashMap<&str, Vec<&ToolSignalRow>> = HashMap::new();
+        let mut failed_cmd_order: Vec<&str> = Vec::new();
+        for t in tool_signals.iter().filter(|t| t.phase == *name) {
+            if t.oversized {
+                let duration_ms = match (t.started_ms, t.ended_ms) {
+                    (Some(s), Some(e)) if e >= s => Some((e - s) as u64),
+                    _ => None,
+                };
+                ctx.oversized_outputs.push(RecordedOversizedOutput {
+                    call_id: t.call_id.clone(),
+                    tool: t.tool.clone(),
+                    bytes: t.bytes,
+                    duration_ms,
+                });
+            }
+            if t.failed
+                && !t.refused
+                && let Some(cmd) = t.command.as_deref()
+            {
+                let bucket = failed_cmds.entry(cmd).or_insert_with(|| {
+                    failed_cmd_order.push(cmd);
+                    Vec::new()
+                });
+                bucket.push(t);
+            }
+        }
+        for cmd in failed_cmd_order {
+            let rows = &failed_cmds[cmd];
+            if rows.len() >= 2 {
+                let repeated_ms = rows[1..]
+                    .iter()
+                    .map(|t| match (t.started_ms, t.ended_ms) {
+                        (Some(s), Some(e)) if e >= s => Some((e - s) as u64),
+                        _ => None,
+                    })
+                    .try_fold(0u64, |acc, d| Some(acc + d?));
+                ctx.repeated_failures.push(RecordedRepeatedFailure {
+                    command: cmd.to_string(),
+                    failures: rows.len() as u64,
+                    repeated_ms,
+                });
+            }
+        }
+        for f in findings.iter().filter(|f| f.phase == *name) {
+            ctx.findings.push(RecordedFinding {
+                detector: f.detector.clone(),
+                name: f.name.clone(),
+                event: f.event.clone(),
+                tool_call_id: f.tool_call_id.clone(),
+                cause: f.cause.clone(),
+                cost: f.cost.clone(),
+                cost_basis: f.cost_basis.clone(),
+            });
+        }
+        by_phase.insert(name.clone(), ctx);
+    }
+
+    for p in phases.iter_mut() {
+        if let Some(ctx) = by_phase.remove(&p.phase) {
+            p.context = Some(ctx);
+        }
+    }
+    for name in order {
+        if let Some(ctx) = by_phase.remove(&name) {
+            phases.push(RecordedPhase {
+                phase: name,
+                context: Some(ctx),
+                ..RecordedPhase::default()
+            });
+        }
+    }
 }
 
 /// The model calls of a run's one phase, in the order they were recorded.
@@ -435,6 +604,7 @@ mod tests {
                 max_rss_bytes: Some(4096),
                 workspace_bytes: Some(20),
                 never_ran: false,
+                context: None,
             }]
         );
     }
@@ -538,5 +708,151 @@ mod tests {
             recorded_phases(&[open], &[], &HashSet::new())[0].wait_ms,
             None
         );
+    }
+
+    #[test]
+    fn phase_contexts_collect_all_seven_detector_inputs_and_skip_refused_errors() {
+        let mut phases = vec![RecordedPhase {
+            phase: "build".to_string(),
+            ..RecordedPhase::default()
+        }];
+        let usage_rows = vec![
+            row(
+                Some(1),
+                Usage {
+                    context_used: Some(31_000),
+                    ..usage(UsageScope::Step, UsageQuality::Partial)
+                },
+            ),
+            row(
+                Some(1),
+                Usage {
+                    context_used: Some(64_000),
+                    ..usage(UsageScope::Step, UsageQuality::Partial)
+                },
+            ),
+            row(
+                Some(1),
+                Usage {
+                    cost: Some(Money {
+                        amount: 0.03,
+                        currency: "USD".into(),
+                    }),
+                    ..usage(UsageScope::Compaction, UsageQuality::Exact)
+                },
+            ),
+        ];
+        let compactions = vec![CompactionRow {
+            phase: "build".into(),
+            turn: Some(1),
+            wall_ms: 500,
+            trigger: Some("auto".into()),
+            tokens_before: Some(60_000),
+            tokens_after: Some(28_000),
+            duration_ms: Some(9_000),
+            mid_task: true,
+        }];
+        let cold_returns = vec![ColdReturnRow {
+            phase: "build".into(),
+            cause: "usage_limit".into(),
+            idle_ms: 3_700_000,
+            wall_ms: 1_000,
+            context_before: Some(55_000),
+        }];
+        let findings = vec![FindingRow {
+            phase: "build".into(),
+            detector: "failed_open".into(),
+            name: Some("PreToolUse:Bash".into()),
+            event: Some("PreToolUse".into()),
+            tool_call_id: Some("t1".into()),
+            cause: "exit_error".into(),
+            cost: Some(Money {
+                amount: 0.1,
+                currency: "USD".into(),
+            }),
+            cost_basis: "turn".into(),
+        }];
+        let tool_signals = vec![
+            ToolSignalRow {
+                phase: "build".into(),
+                call_id: "o1".into(),
+                tool: Some("Bash".into()),
+                command: Some("seq".into()),
+                bytes: Some(2_294),
+                started_ms: Some(100),
+                ended_ms: Some(600),
+                failed: false,
+                refused: false,
+                oversized: true,
+            },
+            ToolSignalRow {
+                phase: "build".into(),
+                call_id: "f1".into(),
+                tool: Some("Bash".into()),
+                command: Some("cargo test".into()),
+                bytes: None,
+                started_ms: Some(1_000),
+                ended_ms: Some(2_000),
+                failed: true,
+                refused: false,
+                oversized: false,
+            },
+            ToolSignalRow {
+                phase: "build".into(),
+                call_id: "f2".into(),
+                tool: Some("Bash".into()),
+                command: Some("cargo test".into()),
+                bytes: None,
+                started_ms: Some(3_000),
+                ended_ms: Some(5_500),
+                failed: true,
+                refused: false,
+                oversized: false,
+            },
+            ToolSignalRow {
+                phase: "build".into(),
+                call_id: "r1".into(),
+                tool: Some("Bash".into()),
+                command: Some("rm".into()),
+                bytes: None,
+                started_ms: Some(6_000),
+                ended_ms: Some(6_100),
+                failed: true,
+                refused: true,
+                oversized: false,
+            },
+            ToolSignalRow {
+                phase: "build".into(),
+                call_id: "r2".into(),
+                tool: Some("Bash".into()),
+                command: Some("rm".into()),
+                bytes: None,
+                started_ms: Some(7_000),
+                ended_ms: Some(7_100),
+                failed: true,
+                refused: true,
+                oversized: false,
+            },
+        ];
+        attach_phase_contexts(
+            &mut phases,
+            &usage_rows,
+            &compactions,
+            &cold_returns,
+            &findings,
+            &tool_signals,
+        );
+        let ctx = phases[0].context.as_ref().expect("context attached");
+        assert_eq!((ctx.start_weight, ctx.peak_context), (Some(31_000), Some(64_000)));
+        assert_eq!(ctx.compactions.len(), 1);
+        assert_eq!(ctx.compactions[0].cost.as_ref().map(|m| m.amount), Some(0.03));
+        assert_eq!(ctx.cold_returns[0].context_before, Some(55_000));
+        assert_eq!(ctx.oversized_outputs.len(), 1);
+        assert_eq!(ctx.oversized_outputs[0].duration_ms, Some(500));
+        assert_eq!(ctx.repeated_failures.len(), 1);
+        assert_eq!(ctx.repeated_failures[0].command, "cargo test");
+        assert_eq!(ctx.repeated_failures[0].failures, 2);
+        assert_eq!(ctx.repeated_failures[0].repeated_ms, Some(2_500));
+        assert_eq!(ctx.findings.len(), 1);
     }
 }

@@ -406,6 +406,7 @@ fn a_tool_call_holds_its_name_kind_and_result_size_and_never_its_input() {
                 tool_call_id: "c1".into(),
                 bytes: 2048,
                 failed: false,
+                oversized: false,
             },
         ],
     );

@@ -80,6 +80,7 @@ export type AgentEvent =
   | {
       bytes: number
       failed?: boolean
+      oversized?: boolean
       tool_call_id: string
       type: 'tool_result_size'
     }
@@ -6013,6 +6014,10 @@ export interface HeldHostRecord {
  */
 export interface RecordedPhase {
   active_ms?: number | null
+  /**
+   * Context metrics and detector inputs for this phase (0.13, ts-0443-yp).
+   */
+  context?: RecordedPhaseContext | null
   cpu_ms?: number | null
   max_rss_bytes?: number | null
   /**
@@ -6022,6 +6027,72 @@ export interface RecordedPhase {
   phase: string
   wait_ms?: number | null
   workspace_bytes?: number | null
+}
+/**
+ * Context metrics and detector inputs recorded for one phase (0.13, ts-0443-yp). Missing figures are absent, never 0.
+ */
+export interface RecordedPhaseContext {
+  cold_returns?: RecordedColdReturn[]
+  compactions?: RecordedCompaction[]
+  findings?: RecordedFinding[]
+  oversized_outputs?: RecordedOversizedOutput[]
+  peak_context?: number | null
+  repeated_failures?: RecordedRepeatedFailure[]
+  start_weight?: number | null
+}
+/**
+ * One cold return recorded in a phase (0.13, ts-0443-yp): the run returned after `idle_ms` past the cache lifetime.
+ */
+export interface RecordedColdReturn {
+  cause: string
+  context_before?: number | null
+  idle_ms: number
+  wall_ms: number
+}
+/**
+ * One compaction event recorded in a phase (0.13, ts-0443-yp). Each figure the line lacked is absent, never zero.
+ * `tokens_after` is the next response's context, not `post_tokens`.
+ */
+export interface RecordedCompaction {
+  cost?: Money | null
+  duration_ms?: number | null
+  mid_task?: boolean
+  tokens_after?: number | null
+  tokens_before?: number | null
+  trigger?: string | null
+  wall_ms: number
+}
+/**
+ * One stream-level finding recorded in the store (`failed_open` or `missing_tool`; 0.13, ts-0443-yp).
+ */
+export interface RecordedFinding {
+  cause: string
+  cost?: Money | null
+  cost_basis: string
+  detector: string
+  event?: string | null
+  name?: string | null
+  tool_call_id?: string | null
+}
+/**
+ * One tool result the agent cut/persisted or dropped as oversized (0.13, ts-0443-yp). Holds shapes only, never content.
+ */
+export interface RecordedOversizedOutput {
+  bytes?: number | null
+  call_id: string
+  duration_ms?: number | null
+  tool?: string | null
+}
+/**
+ * A privacy-reduced command that failed more than once without being refused (0.13, ts-0443-yp).
+ */
+export interface RecordedRepeatedFailure {
+  command: string
+  failures: number
+  /**
+   * Sum of durations of the repeated failed attempts (after the first) when all were timed; absent otherwise.
+   */
+  repeated_ms?: number | null
 }
 /**
  * What a rewind kept. `safety_ref` names the branch as it was, uncommitted work included, and `restore` is the command

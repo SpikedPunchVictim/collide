@@ -118,3 +118,39 @@ fn the_report_recording_gives_the_size_of_each_of_its_two_results() {
     );
     assert!(!sizes(&all).is_empty());
 }
+
+#[test]
+fn bash_persisted_output_and_mcp_max_tokens_mark_oversized_without_keeping_content() {
+    let mut session = session();
+    let bash = line(json!({
+        "type": "user",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "b1", "is_error": false, "content": "<persisted-output>SECRET</persisted-output>"}
+        ]},
+        "tool_use_result": {"persistedOutputPath": "/tmp/tool-results/b1.txt", "persistedOutputSize": 43893}
+    }));
+    let bash_events = events(&session.feed(&bash, 1));
+    assert!(matches!(
+        &bash_events[..],
+        [AgentEvent::ToolResultSize { tool_call_id, oversized: true, failed: false, .. }] if tool_call_id == "b1"
+    ));
+
+    let mcp = line(json!({
+        "type": "user",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "m1", "is_error": null,
+             "content": "Error: result (150,000 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to /tmp/m1.txt"}
+        ]}
+    }));
+    let mcp_events = events(&session.feed(&mcp, 1));
+    assert!(matches!(
+        &mcp_events[..],
+        [AgentEvent::ToolResultSize { tool_call_id, oversized: true, failed: false, .. }] if tool_call_id == "m1"
+    ));
+
+    let normal = events(&session.feed(&result_of("n1", json!("ok")), 1));
+    assert!(matches!(
+        &normal[..],
+        [AgentEvent::ToolResultSize { tool_call_id, oversized: false, .. }] if tool_call_id == "n1"
+    ));
+}

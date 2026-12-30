@@ -451,12 +451,15 @@ pub enum AgentEvent {
     /// The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context
     /// metrics). It is given for every result, a refused call's included. The result's content is untrusted and may be
     /// large, so the event holds the size and nothing else of it. `failed` is true when the agent marked the result as
-    /// an error.
+    /// an error. `oversized` is true when the agent cut or dropped the output (Bash `persistedOutputPath`, or MCP's
+    /// fixed `exceeds maximum allowed tokens` text; S9, 0.13).
     ToolResultSize {
         tool_call_id: String,
         bytes: u64,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         failed: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        oversized: bool,
     },
     /// The agent compacted its context (0.13, the compaction metrics). Each figure the tool's line lacks is absent,
     /// never 0. The tokens after are not here: they are the context the next response reports. `mid_task` is true

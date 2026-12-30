@@ -503,7 +503,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context\nmetrics). It is given for every result, a refused call's included. The result's content is untrusted and may be\nlarge, so the event holds the size and nothing else of it. `failed` is true when the agent marked the result as\nan error.",
+          "description": "The size in bytes of a tool call's result, by the id of the [`AgentEvent::ToolCall`] (0.13, the token and context\nmetrics). It is given for every result, a refused call's included. The result's content is untrusted and may be\nlarge, so the event holds the size and nothing else of it. `failed` is true when the agent marked the result as\nan error. `oversized` is true when the agent cut or dropped the output (Bash `persistedOutputPath`, or MCP's\nfixed `exceeds maximum allowed tokens` text; S9, 0.13).",
           "properties": {
             "bytes": {
               "format": "uint64",
@@ -511,6 +511,9 @@
               "type": "integer"
             },
             "failed": {
+              "type": "boolean"
+            },
+            "oversized": {
               "type": "boolean"
             },
             "tool_call_id": {
@@ -11337,6 +11340,99 @@
       ],
       "type": "object"
     },
+    "RecordedColdReturn": {
+      "additionalProperties": false,
+      "description": "One cold return recorded in a phase (0.13, ts-0443-yp): the run returned after `idle_ms` past the cache lifetime.",
+      "properties": {
+        "cause": {
+          "type": "string"
+        },
+        "context_before": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "idle_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cause",
+        "idle_ms",
+        "wall_ms"
+      ],
+      "type": "object"
+    },
+    "RecordedCompaction": {
+      "additionalProperties": false,
+      "description": "One compaction event recorded in a phase (0.13, ts-0443-yp). Each figure the line lacked is absent, never zero.\n`tokens_after` is the next response's context, not `post_tokens`.",
+      "properties": {
+        "cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mid_task": {
+          "default": false,
+          "type": "boolean"
+        },
+        "tokens_after": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tokens_before": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "trigger": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wall_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mid_task",
+        "wall_ms"
+      ],
+      "type": "object"
+    },
     "RecordedDecision": {
       "additionalProperties": false,
       "description": "One answer Collide gave in a run, from the run's `guard.decision` events and in their order (0.3, The decision\nrecord): the fields of the event but the run. It holds no command text. A call Claude allowed itself is not here:\n`RunRecordResult::tool_calls` counts those beside the decisions.",
@@ -11422,6 +11518,90 @@
       ],
       "type": "object"
     },
+    "RecordedFinding": {
+      "additionalProperties": false,
+      "description": "One stream-level finding recorded in the store (`failed_open` or `missing_tool`; 0.13, ts-0443-yp).",
+      "properties": {
+        "cause": {
+          "type": "string"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_basis": {
+          "type": "string"
+        },
+        "detector": {
+          "type": "string"
+        },
+        "event": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_call_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "detector",
+        "cause",
+        "cost_basis"
+      ],
+      "type": "object"
+    },
+    "RecordedOversizedOutput": {
+      "additionalProperties": false,
+      "description": "One tool result the agent cut/persisted or dropped as oversized (0.13, ts-0443-yp). Holds shapes only, never content.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "call_id"
+      ],
+      "type": "object"
+    },
     "RecordedPhase": {
       "additionalProperties": false,
       "description": "What one phase of a run took (ts-0442-er). Each figure is absent when it was not recorded, which is not zero.\n`active_ms` is the phase's time without its waits and `wait_ms` is those waits, as `pnpm dogfood` counts them.\n`cpu_ms` and `max_rss_bytes` are from the shim's exit totals, and `workspace_bytes` is the workspace's size when\nthe phase last ended.",
@@ -11433,6 +11613,17 @@
             "integer",
             "null"
           ]
+        },
+        "context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordedPhaseContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Context metrics and detector inputs for this phase (0.13, ts-0443-yp)."
         },
         "cpu_ms": {
           "format": "uint64",
@@ -11476,6 +11667,87 @@
       },
       "required": [
         "phase"
+      ],
+      "type": "object"
+    },
+    "RecordedPhaseContext": {
+      "additionalProperties": false,
+      "description": "Context metrics and detector inputs recorded for one phase (0.13, ts-0443-yp). Missing figures are absent, never 0.",
+      "properties": {
+        "cold_returns": {
+          "items": {
+            "$ref": "#/$defs/RecordedColdReturn"
+          },
+          "type": "array"
+        },
+        "compactions": {
+          "items": {
+            "$ref": "#/$defs/RecordedCompaction"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/RecordedFinding"
+          },
+          "type": "array"
+        },
+        "oversized_outputs": {
+          "items": {
+            "$ref": "#/$defs/RecordedOversizedOutput"
+          },
+          "type": "array"
+        },
+        "peak_context": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repeated_failures": {
+          "items": {
+            "$ref": "#/$defs/RecordedRepeatedFailure"
+          },
+          "type": "array"
+        },
+        "start_weight": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RecordedRepeatedFailure": {
+      "additionalProperties": false,
+      "description": "A privacy-reduced command that failed more than once without being refused (0.13, ts-0443-yp).",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "failures": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repeated_ms": {
+          "description": "Sum of durations of the repeated failed attempts (after the first) when all were timed; absent otherwise.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "failures"
       ],
       "type": "object"
     },

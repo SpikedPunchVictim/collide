@@ -14,6 +14,7 @@ import type { OwnerClient } from '../owner/index.ts'
 import type { RunCallsResultOutput } from '../owner/generated.ts'
 import { callParams, NO_FILTERS } from './breakdown.ts'
 import { segmentLabel } from './track.ts'
+import { summarizePhaseContext } from './context.ts'
 import { type CostSummary, type Figure, summarizeCost } from './usage.ts'
 
 export type Command = RunCallsResultOutput['calls'][number]
@@ -44,6 +45,95 @@ const known = (value: number | null, words: (value: number) => string) => (value
 const minutes = (ms: number) => `${(ms / 60_000).toFixed(1)} m`
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 const megabytes = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`
+const tokens = (count: number) => `${countWords(count)} tokens`
+
+/** Context figures (start weight, peak, compactions, cold returns) and the seven 0.13 waste detectors. */
+function ContextSection({
+  phaseName,
+  record,
+}: {
+  phaseName: string
+  record: Parameters<typeof summarizeCost>[0]
+}) {
+  const summary = summarizePhaseContext(record, phaseName)
+  const compactions = summary?.compactions ?? []
+  const midTaskCount = compactions.filter((c) => c.mid_task).length
+  const coldReturns = summary?.coldReturns ?? []
+  const entries: [string, string][] = [
+    ['Start weight', summary === null ? UNKNOWN : known(summary.startWeight, (n) => `${tokens(n)} (measured)`)],
+    ['Peak context', summary === null ? UNKNOWN : known(summary.peakContext, (n) => `${tokens(n)} (measured)`)],
+    [
+      'Compactions',
+      summary === null
+        ? UNKNOWN
+        : `${countWords(compactions.length)}${midTaskCount > 0 ? ` (${countWords(midTaskCount)} mid-task)` : ''}`,
+    ],
+    [
+      'Cold returns',
+      summary === null
+        ? UNKNOWN
+        : `${countWords(coldReturns.length)}${
+            coldReturns.length > 0 ? ` (${[...new Set(coldReturns.map((c) => c.cause))].join(', ')})` : ''
+          }`,
+    ],
+  ]
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 className="text-xs font-medium text-muted-foreground">Phase context</h4>
+      <dl aria-label="Phase context" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {entries.map(([name, value]) => (
+          <div key={name}>
+            <dt className="inline font-medium">{name}: </dt>
+            <dd className="inline">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {compactions.length === 0 ? null : (
+        <ul aria-label="Compactions" className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {compactions.map((c, index) => (
+            <li key={`${c.wall_ms}-${index}`}>
+              {c.trigger ?? 'unknown trigger'}
+              {c.mid_task ? ' (mid-task)' : ''}:{' '}
+              {c.tokens_before == null ? UNKNOWN : tokens(c.tokens_before)} →{' '}
+              {c.tokens_after == null ? UNKNOWN : tokens(c.tokens_after)},{' '}
+              {c.duration_ms == null ? UNKNOWN : seconds(c.duration_ms)}
+              {c.cost?.currency === 'USD' ? `, $${c.cost.amount.toFixed(4)} (measured)` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+      {coldReturns.length === 0 ? null : (
+        <ul aria-label="Cold returns" className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {coldReturns.map((c, index) => (
+            <li key={`${c.wall_ms}-${index}`}>
+              {c.cause}: {minutes(c.idle_ms)} idle,{' '}
+              {c.context_before == null ? 'rewrite context unknown' : `${tokens(c.context_before)} before (measured)`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {summary === null ? null : summary.findings.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No context waste findings.</p>
+      ) : (
+        <ul aria-label="Context findings" className="flex flex-col gap-1.5 text-xs">
+          {summary.findings.map((finding) => (
+            <li key={finding.detector} className="rounded border p-2">
+              <p className="font-medium">{finding.title}</p>
+              <p className="text-muted-foreground">{finding.summary}</p>
+              <p className="text-muted-foreground">
+                Cost ({finding.measuredCost.label}): {finding.measuredCost.text}
+              </p>
+              <p className="text-muted-foreground">
+                Potential saving ({finding.estimatedSaving.label}): {finding.estimatedSaving.text} —{' '}
+                {finding.estimatedSaving.how}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 /** One line of figures. Cost, tokens and the times are written as `pnpm dogfood` writes them. */
 function CostStrip({ label, cost, wallMs }: { label: string; cost: CostSummary; wallMs?: number | null }) {
@@ -88,6 +178,7 @@ export function PhaseDigest({ phase, commands, report, diff, problem, record = n
       <h3 className="font-semibold">{segmentLabel(phase.name, phase.round)}</h3>
       <CostStrip label="Phase cost" cost={summarizeCost(read, phase.name)} wallMs={wallMs} />
       <CostStrip label="Run cost" cost={summarizeCost(read)} />
+      <ContextSection phaseName={phase.name} record={read} />
       {problem === null ? null : <ListState kind="error" title="Some of this could not be read." reason={problem} />}
       {gates.length === 0 ? null : (
         <ul aria-label="Gate verdicts">

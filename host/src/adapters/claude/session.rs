@@ -709,6 +709,12 @@ impl ClaudeSession {
             };
         }
         let metas = value.get("tool_result_meta").and_then(Value::as_array);
+        let bash_persisted = results.len() == 1
+            && value
+                .get("tool_use_result")
+                .and_then(|tur| tur.get("persistedOutputPath"))
+                .and_then(Value::as_str)
+                .is_some_and(|path| !path.is_empty());
         let mut events = Vec::new();
         for result in results {
             let Some(id) = result.get("tool_use_id").and_then(Value::as_str) else {
@@ -724,10 +730,12 @@ impl ClaudeSession {
                     .find(|meta| meta.get("id").and_then(Value::as_str) == Some(id))
             });
             if let Some(bytes) = result_bytes(result) {
+                let oversized = bash_persisted || is_mcp_oversized(result);
                 events.push(AgentEvent::ToolResultSize {
                     tool_call_id: id.into(),
                     bytes,
                     failed: is_error,
+                    oversized,
                 });
             }
             let listed = self
@@ -1414,6 +1422,22 @@ fn block_bytes(block: &Value) -> u64 {
     match text {
         Some(text) => text.len() as u64,
         None => block.to_string().len() as u64,
+    }
+}
+
+/// True when an MCP tool result carries Claude's fixed over-limit error text (S9, 0.13: not tool content).
+fn is_mcp_oversized(result: &Value) -> bool {
+    const MARKER: &str = "exceeds maximum allowed tokens";
+    match result.get("content") {
+        Some(Value::String(text)) => text.contains(MARKER),
+        Some(Value::Array(blocks)) => blocks.iter().any(|block| {
+            block.get("type").and_then(Value::as_str) == Some("text")
+                && block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| text.contains(MARKER))
+        }),
+        _ => false,
     }
 }
 
