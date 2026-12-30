@@ -136,6 +136,8 @@ export interface Loop {
   dismiss(item: string): Promise<void>
   /** Looks at a source that could not be checked, now (`queue.answer` retry). */
   retry(item: string): Promise<void>
+  /** Raises a budget hold's cap by `amountUsd` (`queue.answer` `raise_cap`). */
+  raiseCap(item: string, amountUsd: number): Promise<void>
   reprompt(item: string, words: string): Promise<void>
   /** The first press asks again; the second sends the discard. */
   discard(item: string): Promise<void>
@@ -789,6 +791,10 @@ class LoopController implements Loop {
 
   retry(item: string): Promise<void> {
     return this.answer(item, { type: 'retry' })
+  }
+
+  raiseCap(item: string, amountUsd: number): Promise<void> {
+    return this.answer(item, { type: 'raise_cap', amount: { amount: amountUsd, currency: 'USD' } })
   }
 
   async reprompt(item: string, words: string): Promise<void> {

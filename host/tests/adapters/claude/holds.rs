@@ -558,3 +558,92 @@ fn a_permission_prompt_is_never_listed_as_a_task_question() {
         after.questions
     );
 }
+
+#[test]
+fn concurrent_stop_and_token_answer_on_a_waiting_question_apply_one() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick_with_node(&root);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("next.js"),
+        answers_with("{ status: 'ok', outputs: { token: 'unsure' } }"),
+    )
+    .unwrap();
+    own_pack(&fx, DECIDE);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/decide"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    let paths = fx.paths();
+    let mut stop_client = collide_host::owner_client::OwnerClient::connect(&paths, "stop-1").unwrap();
+    let mut text_client = collide_host::owner_client::OwnerClient::connect(&paths, "text-1").unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let b1 = barrier.clone();
+    let id1 = item.id.clone();
+    let stop_thread = std::thread::spawn(move || {
+        b1.wait();
+        stop_client.call::<_, QueueAnswerResult>(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: id1,
+                answer: QueueAnswer::Stop {},
+            },
+            None,
+        )
+    });
+    let id2 = item.id.clone();
+    let text_thread = std::thread::spawn(move || {
+        barrier.wait();
+        text_client.call::<_, QueueAnswerResult>(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: id2,
+                answer: token("verify"),
+            },
+            None,
+        )
+    });
+    let stop_res = stop_thread.join().unwrap();
+    let text_res = text_thread.join().unwrap();
+    let applied = [&stop_res, &text_res]
+        .iter()
+        .filter(|r| matches!(r, Ok(QueueAnswerResult::Done {})))
+        .count();
+    let rejected = [&stop_res, &text_res]
+        .iter()
+        .filter(|r| matches!(r, Ok(QueueAnswerResult::Refused { .. }) | Err(_)))
+        .count();
+    assert_eq!(
+        applied, 1,
+        "expected exactly one winner: stop={stop_res:?}, text={text_res:?}"
+    );
+    assert_eq!(
+        rejected, 1,
+        "expected exactly one rejected: stop={stop_res:?}, text={text_res:?}"
+    );
+
+    let queue_now: collide_core::owner::QueueListResult = call(
+        &mut fx,
+        "queue.list",
+        &collide_core::owner::QueueListParams {
+            board: None,
+            run: Some(run.clone()),
+            kinds: vec![QueueKind::AskHuman],
+        },
+    );
+    assert!(queue_now.items.is_empty());
+
+    let phases_ran = wait_end(&mut fx, &run);
+    let final_state = run_get(&mut fx, &run).summary.state;
+    if matches!(stop_res, Ok(QueueAnswerResult::Done {})) {
+        assert_eq!(final_state, RunState::Stopped {});
+        assert_eq!(phases_ran, ["make"]);
+    } else {
+        assert_ne!(final_state, RunState::Stopped {});
+        assert_eq!(phases_ran, ["make", "verify"]);
+    }
+}

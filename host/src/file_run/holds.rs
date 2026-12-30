@@ -240,7 +240,8 @@ impl FileRuns {
             answered_by: None,
             answered_ms: None,
         };
-        if let Err(error) = self.config.store.record_question_asked(&question) {
+        let board = live.ctx.quick.as_ref().map(|q| q.board.as_str());
+        if let Err(error) = self.config.store.record_question_asked(&question, board) {
             self.log(&format!(
                 "run {run}: question {} was not stored: {error}",
                 item.id

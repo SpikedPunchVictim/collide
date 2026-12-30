@@ -9,6 +9,7 @@ export type DrawerQuestionAnswer =
   | { readonly type: 'proceed' }
   | { readonly type: 'dismiss' }
   | { readonly type: 'stop' }
+  | { readonly type: 'raise_cap'; readonly amountUsd: number }
 
 /** Whether a Queue item is a run question (`ask_human` or `human_phase`), never a permission prompt. */
 export function isRunQuestionItem(item: QueueItem): boolean {
@@ -39,17 +40,31 @@ export function needsYouTasks(
   return keys.size === 0 ? NONE_NEEDS_YOU : keys
 }
 
-/** The waiting run questions for one task, oldest first. Permission prompts are never included. */
+/**
+ * The waiting run questions for one task on `board`, oldest first. Permission prompts and runs from other boards
+ * are never included (matching `needsYouTasks`).
+ */
 export function waitingQuestionsForTask(
+  board: string | null,
   taskKey: string,
   runs: readonly RunSummary[],
   items: readonly QueueItem[],
 ): QueueItem[] {
+  const runById = new Map(runs.map((run) => [run.id, run]))
+  const onBoard = (run: RunSummary | undefined) =>
+    run === undefined || board === null || run.board == null || run.board === board
   const runIds = new Set(
-    runs.filter((run) => run.tasks.some((task) => task.key === taskKey)).map((run) => run.id),
+    runs
+      .filter((run) => onBoard(run) && run.tasks.some((task) => task.key === taskKey))
+      .map((run) => run.id),
   )
   return items
-    .filter((item) => isRunQuestionItem(item) && (item.task === taskKey || (item.run != null && runIds.has(item.run))))
+    .filter((item) => {
+      if (!isRunQuestionItem(item)) return false
+      const run = item.run != null ? runById.get(item.run) : undefined
+      if (!onBoard(run)) return false
+      return item.task === taskKey || (item.run != null && runIds.has(item.run))
+    })
     .sort((a, b) => a.since_ms - b.since_ms)
 }
 

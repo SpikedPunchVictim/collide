@@ -215,6 +215,9 @@ function Window({
         case 'stop':
           await loop.stopItem(item.id)
           break
+        case 'raise_cap':
+          await loop.raiseCap(item.id, answer.amountUsd)
+          break
       }
       const after = loop.getState()
       return after.refusalItem === item.id ? after.refusal : null

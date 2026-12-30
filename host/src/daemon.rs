@@ -8079,7 +8079,7 @@ fn task_get(
     if let Some(task) = &result.task {
         let mut keys = vec![task.key.clone()];
         keys.extend(former);
-        result.questions = shared.file_runs.task_questions(&keys);
+        result.questions = shared.file_runs.task_questions(&params.board, &keys);
         let rows = runs_of(shared, &params.board, &keys)?;
         result.latest_run = rows.iter().find_map(latest_of);
         result.runs = rows.into_iter().map(|row| row.run).collect();

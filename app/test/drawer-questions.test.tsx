@@ -1,6 +1,7 @@
 // View and reducer tests for showing a run's question first on its task (ts-0391-ep).
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
+import { createDrawerQuestionAnswerer, waitingQuestionsChanged } from '../src/drawer/Drawer.tsx'
 import { DrawerView } from '../src/drawer/DrawerView.tsx'
 import { partsOf } from '../src/drawer/model.ts'
 import { createLoop } from '../src/loop/loop.ts'
@@ -80,10 +81,47 @@ describe('question helpers', () => {
     expect(needsYouTasks('b-alpha', [liveRun], [{ ...askQuestion, kind: 'review' }]).size).toBe(0)
   })
 
-  test('waitingQuestionsForTask matches by task or run and excludes permissions', () => {
+  test('waitingQuestionsForTask matches by task or run, scopes to board, and excludes permissions', () => {
     const withoutTask: QueueItem = { ...askQuestion, id: 'run-1-ask-2', task: undefined, since_ms: TODAY - 10_000 }
-    const found = waitingQuestionsForTask('plan:ts-9016-pp', [liveRun], [withoutTask, permItem, askQuestion])
+    const sameKeyOtherBoardRun: RunSummary = run('run-other-board', 'plan:ts-9016-pp', {
+      board: 'b-beta',
+      state: { state: 'paused', cause: 'ask_human' },
+    })
+    const sameKeyOtherBoardAsk: QueueItem = {
+      ...askQuestion,
+      id: 'run-other-board-ask',
+      run: 'run-other-board',
+      since_ms: TODAY - 5_000,
+    }
+    const found = waitingQuestionsForTask(
+      'b-alpha',
+      'plan:ts-9016-pp',
+      [liveRun, sameKeyOtherBoardRun],
+      [withoutTask, permItem, askQuestion, sameKeyOtherBoardAsk],
+    )
     expect(found.map((item) => item.id)).toEqual(['run-1-ask-unsure', 'run-1-ask-2'])
+  })
+
+  test('waitingQuestionsChanged refreshes only when the same board and task changes', () => {
+    const prev = { boardId: 'b-alpha', key: 'plan:ts-9016-pp', sig: 'run-1-ask-unsure' }
+    expect(waitingQuestionsChanged(null, 'b-alpha', 'plan:ts-9016-pp', 'run-1-ask-unsure')).toBe(false)
+    expect(waitingQuestionsChanged(prev, 'b-alpha', 'plan:ts-9016-pp', 'run-1-ask-unsure')).toBe(false)
+    expect(waitingQuestionsChanged(prev, 'b-alpha', 'plan:ts-9016-pp', '')).toBe(true)
+    expect(waitingQuestionsChanged(prev, 'b-alpha', 'plan:ts-9014-nn', '')).toBe(false)
+    expect(waitingQuestionsChanged(prev, 'b-beta', 'plan:ts-9016-pp', '')).toBe(false)
+  })
+
+  test('createDrawerQuestionAnswerer refreshes task.get even after a refused concurrent answer', async () => {
+    let refreshes = 0
+    const answerer = createDrawerQuestionAnswerer(
+      async () => 'item "run-1-ask-unsure" was answered already',
+      () => {
+        refreshes += 1
+      },
+    )
+    const refused = await answerer(askQuestion, { type: 'text', text: 'verify' })
+    expect(refused).toBe('item "run-1-ask-unsure" was answered already')
+    expect(refreshes).toBe(1)
   })
 })
 
@@ -150,6 +188,50 @@ describe('DrawerView waiting question and Questions and answers', () => {
     expect(html).toContain('Stop run')
     expect(html).toContain('aria-label="Answer the question"')
     expect(html).toContain('Send answer')
+  })
+
+  test('renders a raise_cap control for budget ask_human items', async () => {
+    const world = flowWorld()
+    const data = await loadTasks(world.owner, 'b-alpha', null)
+    const shown = data.tasks.find((each) => each.key === 'plan:ts-9016-pp')!
+    const got = await world.owner.rpc('task.get', { board: 'b-alpha', id: 'plan:ts-9016-pp' })
+    const budgetItem: QueueItem = {
+      id: 'run-1-ask-budget',
+      kind: 'ask_human',
+      run: 'run-1',
+      task: 'plan:ts-9016-pp',
+      phase: 'make-1',
+      title: 'The run used $1.00 of its $1.00 budget; raise the cap to go on or stop.',
+      since_ms: TODAY - 30_000,
+      show: [],
+      tokens: [],
+      answers: ['raise_cap', 'stop'],
+      untrusted_input: false,
+    }
+
+    const html = renderToString(
+      <DrawerView
+        now={TODAY}
+        shown={shown}
+        got={got}
+        problem={null}
+        data={data}
+        board={{ name: 'alpha', line: 'main' }}
+        shut={[]}
+        changes={null}
+        waitingQuestions={[budgetItem]}
+        onAnswerQuestion={async () => null}
+        onFlip={noop}
+        onOpenTask={noop}
+        onOpenFile={noop}
+        onClose={noop}
+      />,
+    )
+
+    expect(html).toContain('raise the cap to go on or stop')
+    expect(html).toContain('aria-label="Raise budget cap (USD)"')
+    expect(html).toContain('Raise the limit')
+    expect(html).toContain('Stop run')
   })
 
   test('lists Questions and answers with run, phase, time, answer and who answered', async () => {
@@ -276,6 +358,47 @@ describe('loop answerText for drawer questions', () => {
     await loop.open()
     const error = await loop.answerText('run-1-ask-unsure', 'verify')
     expect(error).toBe('item "run-1-ask-unsure" was answered already')
+    loop.close()
+  })
+
+  test('raiseCap sends a USD raise_cap answer, clears the Queue item, and resumes the run', async () => {
+    const budgetItem: QueueItem = {
+      id: 'run-1-ask-budget',
+      kind: 'ask_human',
+      run: 'run-1',
+      task: 'plan:ts-9016-pp',
+      phase: 'make-1',
+      title: 'The run used $1.00 of its $1.00 budget; raise the cap to go on or stop.',
+      since_ms: TODAY - 30_000,
+      show: [],
+      tokens: [],
+      answers: ['raise_cap', 'stop'],
+      untrusted_input: false,
+    }
+    const world = new World()
+    world.boards = [board('b-alpha', '/repo')]
+    world.runs.set(liveRun.id, liveRun)
+    world.items = [budgetItem]
+    const sent: unknown[] = []
+    world.owner.handle('queue.answer', async (params) => {
+      sent.push(params)
+      world.items = []
+      const current = world.runs.get('run-1')
+      if (current !== undefined) world.runs.set('run-1', { ...current, state: { state: 'running' } })
+      return { outcome: 'done' }
+    })
+
+    const loop = createLoop(world.owner)
+    await loop.open()
+    await loop.raiseCap('run-1-ask-budget', 10)
+    expect(sent).toEqual([
+      {
+        item: 'run-1-ask-budget',
+        answer: { type: 'raise_cap', amount: { amount: 10, currency: 'USD' } },
+      },
+    ])
+    expect(loop.getState().items).toEqual([])
+    expect(loop.getState().runs[0]?.state).toEqual({ state: 'running' })
     loop.close()
   })
 })

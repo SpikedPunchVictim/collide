@@ -185,6 +185,28 @@ export function DrawerShell({ shown, store, onClose, children }: DrawerShellProp
   )
 }
 
+/** Whether the open drawer should re-read `task.get` because this task's waiting questions changed. */
+export function waitingQuestionsChanged(
+  prev: { readonly boardId: string; readonly key: string; readonly sig: string } | null,
+  boardId: string,
+  key: string,
+  sig: string,
+): boolean {
+  return prev !== null && prev.boardId === boardId && prev.key === key && prev.sig !== sig
+}
+
+/** Sends a drawer answer and always refreshes `task.get`, even on refusal (a concurrent answer may have won). */
+export function createDrawerQuestionAnswerer(
+  onAnswer: (item: QueueItem, answer: DrawerQuestionAnswer) => Promise<string | null>,
+  onRefresh: () => void,
+): (item: QueueItem, answer: DrawerQuestionAnswer) => Promise<string | null> {
+  return async (item, answer) => {
+    const refused = await onAnswer(item, answer)
+    onRefresh()
+    return refused
+  }
+}
+
 export function Drawer({
   owner,
   boardId,
@@ -208,18 +230,24 @@ export function Drawer({
   const [questionRefresh, setQuestionRefresh] = useState(0)
   const { got, problem } = useTaskGet(owner, boardId, shown.key, stamp, questionRefresh)
   const waitingCtx = useContext(WaitingQuestionsContext)
-  const waitingQuestions = waitingQuestionsForTask(shown.key, waitingCtx.runs, waitingCtx.items)
+  const waitingQuestions = waitingQuestionsForTask(boardId, shown.key, waitingCtx.runs, waitingCtx.items)
+  const waitingSig = waitingQuestions.map((item) => item.id).join('\n')
+  const prevWaiting = useRef<{ boardId: string; key: string; sig: string } | null>(null)
+  useEffect(() => {
+    const prev = prevWaiting.current
+    prevWaiting.current = { boardId, key: shown.key, sig: waitingSig }
+    if (waitingQuestionsChanged(prev, boardId, shown.key, waitingSig)) {
+      setQuestionRefresh((count) => count + 1)
+    }
+  }, [boardId, shown.key, waitingSig])
   const answerQuestion =
     waitingCtx.onAnswer === undefined
       ? undefined
-      : async (item: QueueItem, answer: DrawerQuestionAnswer): Promise<string | null> => {
-          const refused = await waitingCtx.onAnswer!(item, answer)
-          if (refused === null) {
-            setQuestionRefresh((count) => count + 1)
-            onReload?.()
-          }
-          return refused
-        }
+      : createDrawerQuestionAnswerer(waitingCtx.onAnswer, () => {
+          // Refresh even on refusal: a concurrent answer may have won and recorded its answer.
+          setQuestionRefresh((count) => count + 1)
+          onReload?.()
+        })
   const shut = readShut(kept)
   // The answers of the decisions are read with one call for the answered ones, and none for a task with no such one.
   const wanted = got === null || shut.includes('decisions') ? [] : decisionsOf(got, data, null, Date.now()).bodyKeys

@@ -506,10 +506,13 @@ function WaitingQuestionCard({
   onAnswer: DrawerViewProps['onAnswerQuestion']
 }) {
   const [draft, setDraft] = useState('')
+  const [raiseDraft, setRaiseDraft] = useState('5')
   const [error, setError] = useState<string | null>(null)
   const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
   const tokens = item.tokens ?? []
   const hasBox = takes('text') || tokens.length > 0 || takes('proceed')
+  const parsedRaise = Number(raiseDraft.trim())
+  const validRaise = raiseDraft.trim() !== '' && Number.isFinite(parsedRaise) && parsedRaise > 0
   const send = async (answer: DrawerQuestionAnswer) => {
     if (onAnswer === undefined) return
     setError(null)
@@ -525,6 +528,11 @@ function WaitingQuestionCard({
     const trimmed = draft.trim()
     if (trimmed === '') return
     void send({ type: 'text', text: trimmed })
+  }
+  const onRaise = (event: FormEvent) => {
+    event.preventDefault()
+    if (!validRaise) return
+    void send({ type: 'raise_cap', amountUsd: parsedRaise })
   }
   const meta = [
     item.kind === 'human_phase' ? 'Human step' : 'Question',
@@ -549,6 +557,30 @@ function WaitingQuestionCard({
       {item.show.length === 0 ? null : (
         <p className="font-mono text-xs text-muted-foreground">{`See: ${item.show.join(', ')}`}</p>
       )}
+      {takes('raise_cap') ? (
+        <form className="flex flex-wrap items-center gap-1.5" onSubmit={onRaise}>
+          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span>+$</span>
+            <input
+              type="number"
+              min="0.01"
+              step="any"
+              aria-label="Raise budget cap (USD)"
+              value={raiseDraft}
+              disabled={sending || onAnswer === undefined}
+              onChange={(event) => setRaiseDraft(event.target.value)}
+              className="w-20 rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+            />
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={sending || onAnswer === undefined || !validRaise}
+          >
+            Raise the limit
+          </Button>
+        </form>
+      ) : null}
       {tokens.length === 0 && !takes('proceed') && !takes('dismiss') && !takes('stop') ? null : (
         <div className="flex flex-wrap gap-1.5">
           {tokens.map((token) => (
@@ -648,7 +680,7 @@ function QuestionsPart({
   )
   return (
     <ul className="flex flex-col gap-2">
-      {rows.map((q) => {
+      {rows.map((q, index) => {
         const phaseLabel =
           q.phase == null
             ? null
@@ -661,7 +693,7 @@ function QuestionsPart({
         const waiting = q.answer == null && waitingIds.has(q.id)
         return (
           <li
-            key={q.id}
+            key={`${q.id}:${q.asked_ms}:${index}`}
             data-question={q.id}
             className="flex flex-col gap-1 rounded-md border px-2.5 py-2 text-sm"
           >
