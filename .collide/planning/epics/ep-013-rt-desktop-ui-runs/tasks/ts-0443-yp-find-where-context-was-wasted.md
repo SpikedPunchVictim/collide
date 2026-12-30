@@ -1,7 +1,7 @@
 ---
 id: ts-0443-yp
 kind: task
-status: review
+status: done
 title: "Find where a phase's context was wasted"
 owners: []
 links:
@@ -25,3 +25,4 @@ Show context per phase with the seven detectors of 0.13.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9c: Metrics, import, compare and export.
+- Dogfooded via `collide/review-agy` (`run-1798641969589-979`, `498b7aae`); c1–c2 both met. Verified: `agent_events` 42/42, `run_record::` 19/19, `metrics_store`+`tool_calls` 31/31, `claude_adapter -- tool_results` 10/10, `names: ok`, `@collide/app` typecheck + `context-detectors`/`phase-digest`/`tracks`/`runs-ui`/`runs-export` 47/47.
