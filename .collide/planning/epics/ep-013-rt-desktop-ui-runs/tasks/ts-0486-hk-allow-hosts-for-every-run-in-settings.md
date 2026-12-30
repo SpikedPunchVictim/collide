@@ -1,7 +1,7 @@
 ---
 id: ts-0486-hk
 kind: task
-status: review
+status: done
 title: "Allow hosts for every run in Settings"
 owners: []
 links: []
@@ -39,5 +39,6 @@ board or for every board. Only `collide config set` and a text editor reach it, 
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b, and 0.7, "Run guardrail keys".
+- Dogfooded via `collide/review-agy` (`run-1798626385901-419`, `161eb686`); c1–c6 all met. Verified: `asked_hosts` 2/2, `config_hosts` 1/1, `claude_adapter -- run_hosts` 15/15, `names: ok`, `@collide/app` typecheck + `hosts-settings`/`overview-model`/`loop-page` 216/216, live Chrome bridge check + daemon restart.
 - `config.set` refuses to write a file that has a comment. Say so in the list, with the file's path.
 - Also seen in that run: a new worktree has no installed packages, so the first `pnpm` command asks for the registry.

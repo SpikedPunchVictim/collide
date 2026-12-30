@@ -1,7 +1,7 @@
 ---
 id: ts-0347-ms
 kind: task
-status: review
+status: done
 title: "Stop a run that retries before its first model answer"
 owners: []
 links:
@@ -27,3 +27,4 @@ retried up to 10 times instead of failing, measured).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 3f: Whole-process containment.
+- Dogfooded via `collide/review-agy` (`run-1798626371224-418`, `db10667a`, passed straight through R1 clean); c1–c3 all met. Verified: `agent_feed::tests` 18/18, `claude_adapter -- retry_stall` 5/5, `names: ok`. Carry (`r1-B-1`, non-blocking): `<synthetic>` assistant line with non-empty text would clear `retrying_before_answer`.
