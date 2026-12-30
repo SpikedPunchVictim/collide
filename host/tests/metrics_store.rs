@@ -625,3 +625,23 @@ fn a_recorded_model_is_known_and_the_first_token_time_reads_back() {
     assert!(!store.model_recorded("claude-unused").unwrap());
     assert_eq!(store.usage_points("r1").unwrap()[0].first_ms, Some(800));
 }
+
+#[test]
+fn tool_signals_preserves_null_failed_for_unanswered_calls() {
+    let root = TempRoot::new();
+    let store = store(&root);
+    record(
+        &store,
+        &[AgentEvent::ToolCall {
+            id: "u1".into(),
+            tool: Some("Bash".into()),
+            kind: ToolKind::Execute,
+            input: Some(json!({ "command": "cargo test" })),
+        }],
+    );
+    let signals = store.tool_signals("r1").unwrap();
+    assert_eq!(signals.len(), 1);
+    assert_eq!(signals[0].call_id, "u1");
+    assert_eq!(signals[0].failed, None);
+    assert_eq!(signals[0].ended_ms, None);
+}

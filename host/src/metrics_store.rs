@@ -218,7 +218,7 @@ pub struct ToolSignalRow {
     pub bytes: Option<u64>,
     pub started_ms: Option<i64>,
     pub ended_ms: Option<i64>,
-    pub failed: bool,
+    pub failed: Option<bool>,
     pub refused: bool,
     pub oversized: bool,
 }
@@ -742,7 +742,7 @@ impl Store {
                     bytes: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
                     started_ms: row.get(6)?,
                     ended_ms: row.get(7)?,
-                    failed: row.get::<_, Option<bool>>(8)?.unwrap_or(false),
+                    failed: row.get(8)?,
                     refused: row.get::<_, Option<String>>(9)?.is_some(),
                     oversized: row.get::<_, Option<bool>>(10)?.unwrap_or(false),
                 })

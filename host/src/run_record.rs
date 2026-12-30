@@ -268,7 +268,11 @@ pub fn attach_phase_contexts(
                     duration_ms,
                 });
             }
-            if !t.refused && matches!(t.kind.as_deref(), Some("edit" | "delete" | "move")) {
+            if !t.refused
+                && t.failed == Some(false)
+                && t.ended_ms.is_some()
+                && matches!(t.kind.as_deref(), Some("edit" | "delete" | "move"))
+            {
                 for cmd in failed_cmd_order.drain(..) {
                     if let Some(rows) = failed_cmds.remove(cmd) {
                         flush_streak(&mut ctx.repeated_failures, cmd, &rows);
@@ -276,13 +280,13 @@ pub fn attach_phase_contexts(
                 }
                 failed_cmds.clear();
             } else if let Some(cmd) = t.command.as_deref() {
-                if t.failed && !t.refused {
+                if t.failed == Some(true) && !t.refused {
                     let bucket = failed_cmds.entry(cmd).or_insert_with(|| {
                         failed_cmd_order.push(cmd);
                         Vec::new()
                     });
                     bucket.push(t);
-                } else if !t.failed && !t.refused {
+                } else if t.failed == Some(false) && !t.refused && t.ended_ms.is_some() {
                     if let Some(rows) = failed_cmds.remove(cmd) {
                         failed_cmd_order.retain(|c| *c != cmd);
                         flush_streak(&mut ctx.repeated_failures, cmd, &rows);
@@ -793,7 +797,7 @@ mod tests {
                 bytes: Some(2_294),
                 started_ms: Some(100),
                 ended_ms: Some(600),
-                failed: false,
+                failed: Some(false),
                 refused: false,
                 oversized: true,
             },
@@ -806,7 +810,7 @@ mod tests {
                 bytes: None,
                 started_ms: Some(1_000),
                 ended_ms: Some(2_000),
-                failed: true,
+                failed: Some(true),
                 refused: false,
                 oversized: false,
             },
@@ -819,7 +823,7 @@ mod tests {
                 bytes: None,
                 started_ms: Some(3_000),
                 ended_ms: Some(5_500),
-                failed: true,
+                failed: Some(true),
                 refused: false,
                 oversized: false,
             },
@@ -832,7 +836,7 @@ mod tests {
                 bytes: None,
                 started_ms: Some(6_000),
                 ended_ms: Some(6_100),
-                failed: true,
+                failed: Some(true),
                 refused: true,
                 oversized: false,
             },
@@ -845,7 +849,7 @@ mod tests {
                 bytes: None,
                 started_ms: Some(7_000),
                 ended_ms: Some(7_100),
-                failed: true,
+                failed: Some(true),
                 refused: true,
                 oversized: false,
             },
@@ -891,7 +895,7 @@ mod tests {
             bytes: None,
             started_ms: Some(started_ms),
             ended_ms: Some(ended_ms),
-            failed,
+            failed: Some(failed),
             refused,
             oversized: false,
         }
@@ -976,6 +980,83 @@ mod tests {
                     repeated_ms: Some(700),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn repeated_failure_ignores_failed_and_unanswered_mutations_and_commands() {
+        // fail -> failed edit/delete/move -> fail still emits repeated_failures (failures: 2)
+        for mutating in ["edit", "delete", "move"] {
+            let mut phases = vec![RecordedPhase {
+                phase: "build".into(),
+                ..RecordedPhase::default()
+            }];
+            let signals = [
+                signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+                signal("e1", None, Some(mutating), 1_100, 1_200, true, false),
+                signal("c2", Some("cargo test"), Some("execute"), 1_500, 3_500, true, false),
+            ];
+            attach_phase_contexts(&mut phases, &[], &[], &[], &[], &signals);
+            assert_eq!(
+                phases[0].context.as_ref().unwrap().repeated_failures,
+                vec![RecordedRepeatedFailure {
+                    command: "cargo test".into(),
+                    failures: 2,
+                    repeated_ms: Some(2_000),
+                }],
+                "expected failed {mutating} not to reset streak"
+            );
+        }
+
+        // fail -> unanswered edit/delete/move (failed: None, ended_ms: None) -> fail still emits
+        for mutating in ["edit", "delete", "move"] {
+            let mut phases = vec![RecordedPhase {
+                phase: "build".into(),
+                ..RecordedPhase::default()
+            }];
+            let signals = [
+                signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+                ToolSignalRow {
+                    ended_ms: None,
+                    failed: None,
+                    ..signal("e1", None, Some(mutating), 1_100, 1_200, false, false)
+                },
+                signal("c2", Some("cargo test"), Some("execute"), 1_500, 3_500, true, false),
+            ];
+            attach_phase_contexts(&mut phases, &[], &[], &[], &[], &signals);
+            assert_eq!(
+                phases[0].context.as_ref().unwrap().repeated_failures,
+                vec![RecordedRepeatedFailure {
+                    command: "cargo test".into(),
+                    failures: 2,
+                    repeated_ms: Some(2_000),
+                }],
+                "expected unanswered {mutating} not to reset streak"
+            );
+        }
+
+        // fail -> unanswered command (failed: None, ended_ms: None) -> fail still emits
+        let mut phases = vec![RecordedPhase {
+            phase: "build".into(),
+            ..RecordedPhase::default()
+        }];
+        let signals = [
+            signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+            ToolSignalRow {
+                ended_ms: None,
+                failed: None,
+                ..signal("c2", Some("cargo test"), Some("execute"), 1_100, 1_200, false, false)
+            },
+            signal("c3", Some("cargo test"), Some("execute"), 1_500, 3_500, true, false),
+        ];
+        attach_phase_contexts(&mut phases, &[], &[], &[], &[], &signals);
+        assert_eq!(
+            phases[0].context.as_ref().unwrap().repeated_failures,
+            vec![RecordedRepeatedFailure {
+                command: "cargo test".into(),
+                failures: 2,
+                repeated_ms: Some(2_000),
+            }]
         );
     }
 
