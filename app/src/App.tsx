@@ -61,6 +61,7 @@ import { useUsage } from './frame/useUsage.ts'
 import { DeskButton } from './desk/DeskButton.tsx'
 import { DeskDock } from './desk/DeskDock.tsx'
 import { buildScreenContext, describeSharedContext } from './desk/context.ts'
+import { resolveDiscussBoard } from './desk/discuss.ts'
 import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
 import { useDeskSync } from './desk/useDeskSync.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
@@ -275,6 +276,19 @@ function Window({
   const setDeskFocus = (focus: FocusState) => setFocused({ board: boardId, focus })
   const [tasksScreen, setTasksScreen] = useState<TasksScreen | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
+  const [deskSay, setDeskSay] = useState<{ board: string | null; line: string } | null>(null)
+  const pendingDeskSay = deskSay !== null && deskSay.board === boardId ? deskSay.line : null
+  const clearDeskSay = useCallback(() => setDeskSay(null), [])
+  const discuss = useCallback(
+    (line: string, targetBoardId?: string | null) => {
+      const target = resolveDiscussBoard(state.boards, boardId, targetBoardId)
+      if (target === null) return
+      if (target !== state.boardId) loop.chooseBoard(target)
+      setDeskSay({ board: target, line })
+      setDockOpen(true)
+    },
+    [boardId, state.boards, state.boardId, loop],
+  )
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
   const showOverview = () => setTab(tabOfAction('show-overview') ?? 'overview')
@@ -614,6 +628,7 @@ function Window({
             setFirst(null)
             setSettingsOpen(false)
             setOpenFiltersRequest(null)
+            setDeskSay(null)
             loop.chooseBoard(id)
           }}
           onOpenFolder={look}
@@ -622,7 +637,14 @@ function Window({
           onRemoveBoard={board === undefined ? undefined : () => setRemoving(true)}
           ask={
             board === undefined || missing || (tab === 'comms' && !settingsOpen) ? null : (
-              <DeskButton open={dockOpen} ask={ask.state} onToggle={() => setDockOpen(!dockOpen)} />
+              <DeskButton
+                open={dockOpen}
+                ask={ask.state}
+                onToggle={() => {
+                  if (dockOpen) setDeskSay(null)
+                  setDockOpen(!dockOpen)
+                }}
+              />
             )
           }
           viewPicker={
@@ -674,6 +696,7 @@ function Window({
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
               onOpenHosts={openHosts}
+              onDiscuss={discuss}
               waitingSignal={waitingSignal}
               openRunRequest={openRunRequest}
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}
@@ -688,6 +711,8 @@ function Window({
                 includeContext={shareDeskContext}
                 onToggleContext={setShareDeskContext}
                 sharedContextSummary={describeSharedContext(screen)}
+                say={pendingDeskSay}
+                onSaid={clearDeskSay}
                 askSlot={
                   <AskButton
                     state={ask.state}
@@ -702,11 +727,22 @@ function Window({
                   setSettingsOpen(false)
                   setTab('comms')
                 }}
-                onClose={() => setDockOpen(false)}
+                onClose={() => {
+                  setDeskSay(null)
+                  setDockOpen(false)
+                }}
               />
             )
           }
-          comms={<CommsPage owner={owner} boardId={board === undefined || missing ? null : board.id} runs={state.runs} />}
+          comms={
+            <CommsPage
+              owner={owner}
+              boardId={board === undefined || missing ? null : board.id}
+              runs={state.runs}
+              say={pendingDeskSay}
+              onSaid={clearDeskSay}
+            />
+          }
           events={<EventsFeed owner={owner} boardId={board === undefined || missing ? null : board.id} />}
           statusBar={
             <StatusBar
@@ -753,6 +789,7 @@ function Window({
               onShowQueue={showOverview}
               request={planRequest}
               onRequestTaken={() => setPlanRequest(null)}
+              onDiscuss={discuss}
             />
           }
           tasks={
@@ -795,6 +832,7 @@ function Window({
                 onShowQueue={showOverview}
                 onLaunchTask={(task) => setLaunching(task)}
                 onOpenDesk={() => setDockOpen(true)}
+                onDiscuss={discuss}
                 onScreen={setTasksScreen}
                 focus={deskFocus}
                 onFocusChange={setDeskFocus}

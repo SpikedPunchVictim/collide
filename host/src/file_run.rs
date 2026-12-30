@@ -85,7 +85,8 @@ use crate::atomic_write::write_atomically;
 use crate::base_env::BaseEnvironment;
 use crate::builtin_roles::{BUILDER_DEFINITION, BUILDER_ROLE_NAME, builder_role};
 use crate::cache_handoff::{
-    HandoffInput, PROMPT_CACHE_TTL_SECS, build_cold_handoff_note, starts_fresh,
+    HandoffInput, PROMPT_CACHE_TTL_SECS, build_cold_handoff_note, build_run_handoff_note,
+    starts_fresh,
 };
 use crate::claude_versions::{ClaudeVersions, Gate};
 use crate::clock::{Clock, Clocks};
@@ -2518,24 +2519,28 @@ impl FileRuns {
         Ok(Some(note))
     }
 
-    /// The note that stands in for the transcript, from the run's record and its worktree. No model call.
-    fn handoff_note(&self, run: &str, ctx: &RunContext, first_turn: &str) -> String {
+    /// Builds the structured input for a run's deterministic handoff note from its record and worktree.
+    fn handoff_input(&self, run: &str, ctx: &RunContext, owner_answer: &str) -> HandoffInput {
         let git = Git::with_env(self.config.git_env.clone());
         let worktree = Path::new(&ctx.workspace_path);
         let base = ctx.base().unwrap_or("HEAD");
-        let diff_summary = [vec!["diff", "--stat", base], vec!["status", "--short"]]
-            .iter()
-            .map(|args| {
-                git.text(worktree, args).unwrap_or_else(|error| {
-                    self.log(&format!(
-                        "run {run}: the handoff note's git read failed: {error}"
-                    ));
-                    format!("`git {}` could not be read.", args.join(" "))
+        let diff_summary = if worktree.exists() {
+            [vec!["diff", "--stat", base], vec!["status", "--short"]]
+                .iter()
+                .map(|args| {
+                    git.text(worktree, args).unwrap_or_else(|error| {
+                        self.log(&format!(
+                            "run {run}: the handoff note's git read failed: {error}"
+                        ));
+                        format!("`git {}` could not be read.", args.join(" "))
+                    })
                 })
-            })
-            .filter(|text| !text.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
+                .filter(|text| !text.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            String::new()
+        };
         // A re-prompt's new run has no phase yet: what happened is in the record of the run it follows.
         let has_phase = matches!(
             self.config.store.phase_record(run, &ctx.phase_id()),
@@ -2559,7 +2564,7 @@ impl FileRuns {
             }
         }
         let goal = ctx.goal();
-        build_cold_handoff_note(&HandoffInput {
+        HandoffInput {
             task_key: ctx
                 .quick
                 .as_ref()
@@ -2572,8 +2577,51 @@ impl FileRuns {
             diff_summary,
             prior_outcomes,
             open_question: None,
-            owner_answer: first_turn.to_string(),
-        })
+            owner_answer: owner_answer.to_string(),
+        }
+    }
+
+    /// The note that stands in for the transcript, from the run's record and its worktree. No model call.
+    fn handoff_note(&self, run: &str, ctx: &RunContext, first_turn: &str) -> String {
+        build_cold_handoff_note(&self.handoff_input(run, ctx, first_turn))
+    }
+
+    /// Writes `<runs_dir>/<run>/handoff.md` when a run reaches a final state so Discuss can pass its path to the Desk
+    /// without putting task text into the Desk's input (ts-0462-ap).
+    fn write_handoff_note(&self, run: &str, ctx: &RunContext, state: &RunState) {
+        if !collide_core::resolve::is_safe_token(run) {
+            return;
+        }
+        let outcome = match state {
+            RunState::Ended { outcome } => outcome.as_str(),
+            RunState::Stopped {} => "stopped",
+            RunState::Failed {} => "failed",
+            _ => return,
+        };
+        let dir = self.config.runs_dir.join(run);
+        if let Err(error) = fs::create_dir_all(&dir) {
+            self.log(&format!(
+                "run {run}: could not create folder for handoff note: {error}"
+            ));
+            return;
+        }
+        let note = build_run_handoff_note(&self.handoff_input(run, ctx, ""), run, outcome);
+        if let Err(error) = write_atomically(&dir, "handoff.md", note.as_bytes(), 0o600, |f| f) {
+            self.log(&format!(
+                "run {run}: could not write handoff note {}: {error}",
+                dir.join("handoff.md").display()
+            ));
+        }
+    }
+
+    /// The path to `<runs_dir>/<run>/handoff.md`, when it exists on disk.
+    pub fn handoff_note_path(&self, run: &str) -> Option<String> {
+        if !collide_core::resolve::is_safe_token(run) {
+            return None;
+        }
+        let path = self.config.runs_dir.join(run).join("handoff.md");
+        path.is_file()
+            .then(|| path.to_string_lossy().into_owned())
     }
 
     /// Starts an attempt. A later one (`ctx.attempt` above `0`) resumes the session or, for `on_cold: fresh` with the
@@ -3914,12 +3962,21 @@ impl FileRuns {
     /// Records the run's move to `to`, from the state the context holds, and keeps `to` in the context.
     fn record_run_state(&self, phases: &Phases, live: &mut Live, to: RunState) {
         let run = live.ctx.run.clone();
-        if matches!(
+        let is_final = matches!(
             to,
             RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
-        ) && let Some(quick) = &live.ctx.quick
-        {
-            self.release_claim(&quick.board, &quick.task, &run);
+        );
+        if is_final {
+            let was_final = matches!(
+                live.ctx.run_state,
+                RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
+            );
+            if !was_final {
+                self.write_handoff_note(&run, &live.ctx, &to);
+            }
+            if let Some(quick) = &live.ctx.quick {
+                self.release_claim(&quick.board, &quick.task, &run);
+            }
         }
         let from = std::mem::replace(&mut live.ctx.run_state, to.clone());
         if let Err(error) = self.record_run(phases, &run, Some(from), to) {

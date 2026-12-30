@@ -11,13 +11,26 @@ export interface DeskSessionProps {
   readonly boardId: string
   /** The height of its terminal. */
   readonly height: string
+  /** Words to type into the Desk, unsent, once its terminal is there. */
+  readonly say?: string | null
+  readonly onSaid?: () => void
 }
 
 type Desk = { readonly run: string; readonly phase: string }
 
-export function DeskSession({ owner, boardId, height }: DeskSessionProps) {
+export function DeskSession({ owner, boardId, height, say, onSaid }: DeskSessionProps) {
   const open = useCallback(() => owner.rpc('desk.open', { board: boardId }), [owner, boardId])
-  return <SessionTerminal owner={owner} open={open} name="The Desk" height={height} />
+  return (
+    <SessionTerminal
+      key={boardId}
+      owner={owner}
+      open={open}
+      name="The Desk"
+      height={height}
+      say={say}
+      onSaid={onSaid}
+    />
+  )
 }
 
 export interface SessionTerminalProps {

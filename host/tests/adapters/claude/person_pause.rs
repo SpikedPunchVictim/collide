@@ -155,6 +155,15 @@ fn a_held_run_can_be_stopped() {
     wait_held(&mut rig, &run);
 
     assert_eq!(rig.stop(&run).state, RunState::Stopped {});
+    let record: collide_core::owner::RunRecordResult =
+        rig.call("run.record", &json!({ "run": run }));
+    let handoff = record
+        .handoff_note_path
+        .expect("stop_unstarted writes handoff.md");
+    assert!(
+        Path::new(&handoff).is_file(),
+        "missing handoff note at {handoff}"
+    );
     assert_eq!(refused(&mut rig, "run.resume", &run).code, UNAVAILABLE);
 }
 

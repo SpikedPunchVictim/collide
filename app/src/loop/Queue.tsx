@@ -38,6 +38,7 @@ import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
 import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
+import { DiscussButton } from '../desk/DiscussButton.tsx'
 import { unkept } from './follow-ups.ts'
 import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import { FLAG_STAYS_WORDS, refFindingPieces } from './ref-findings.ts'
@@ -103,6 +104,8 @@ export interface QueueProps {
   readonly budget: Budget
   /** The record of the run on the card, whose cost the review shows. */
   readonly record: RunRecord | null
+  /** Puts a Discuss reference line in the Desk without sending (ts-0462-ap). */
+  readonly onDiscuss?: (line: string) => void
   readonly actions: QueueActions
   /**
    * Which of the four list states the Queue is in (ts-0309-ga; note 106). Left out, the Queue is read and shows its
@@ -558,6 +561,9 @@ function FollowUps({
   problem,
   unlisted,
   sending,
+  runId,
+  handoffPath,
+  onDiscuss,
   actions,
 }: {
   readonly followUps: readonly FollowUp[]
@@ -565,6 +571,9 @@ function FollowUps({
   /** Said when the diff left files out: plan items among them are not shown. */
   readonly unlisted: string | null
   readonly sending: boolean
+  readonly runId: string | null
+  readonly handoffPath: string | null
+  readonly onDiscuss?: (line: string) => void
   readonly actions: QueueActions
 }) {
   if (followUps.length === 0 && problem === null && unlisted === null) return null
@@ -587,16 +596,25 @@ function FollowUps({
                   {each.brief === null ? null : <span>{each.brief}</span>}
                   <span className="text-muted-foreground">{followUpWhere(each)}</span>
                 </span>
-                {each.where === 'private' ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={sending}
-                    onClick={() => void actions.keepFollowUp(each.key)}
-                  >
-                    Keep in the plan
-                  </Button>
-                ) : null}
+                <span className="flex flex-wrap items-center gap-2">
+                  {onDiscuss === undefined ? null : (
+                    <DiscussButton
+                      target={{ kind: 'follow_up', taskId: each.key, runId, handoffPath }}
+                      onDiscuss={onDiscuss}
+                      label={`Discuss follow-up ${each.id}`}
+                    />
+                  )}
+                  {each.where === 'private' ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={sending}
+                      onClick={() => void actions.keepFollowUp(each.key)}
+                    >
+                      Keep in the plan
+                    </Button>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>
@@ -858,6 +876,9 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
           problem={followUpsProblem}
           unlisted={diff === null ? null : unlistedPlanItemsWords(diff.more)}
           sending={sending}
+          runId={item.run ?? null}
+          handoffPath={record?.run === item.run ? (record?.handoff_note_path ?? null) : null}
+          onDiscuss={props.onDiscuss}
           actions={actions}
         />
         <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t bg-card py-2.5">

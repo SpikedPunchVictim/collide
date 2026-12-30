@@ -28,6 +28,8 @@ export interface PlanningPageProps {
   /** A Plan… asked for on another tab. The page takes it once. */
   readonly request?: PlanTarget | null
   readonly onRequestTaken?: () => void
+  /** Discuss with the Desk on the task shown in the drawer (ts-0462-ap). */
+  readonly onDiscuss?: (line: string) => void
 }
 
 /** What one board's plans hold is the board's own: another board starts again. */
@@ -36,7 +38,7 @@ export function PlanningPage(props: PlanningPageProps) {
 }
 
 function BoardPlanning(props: PlanningPageProps) {
-  const { owner, boardId, board = null, tasksPage, store, onShowQueue, request = null, onRequestTaken } = props
+  const { owner, boardId, board = null, tasksPage, store, onShowQueue, request = null, onRequestTaken, onDiscuss } = props
   const sections = useSections(owner, boardId, tasksPage.updatedAt)
   const [shown, setShown] = useState<Shown>('new')
   const [selected, setSelected] = useState<string | null>(null)
@@ -164,6 +166,7 @@ function BoardPlanning(props: PlanningPageProps) {
             if (target.kind === 'proposal') setShown(target.key)
             start(target)
           }}
+          onDiscuss={onDiscuss}
           onOpenTask={setSelected}
           onClose={() => setSelected(null)}
           onReload={reload}

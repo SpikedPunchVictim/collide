@@ -25,7 +25,13 @@ import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
 import { RunRow } from './RunRow.tsx'
-import { type OverviewSection, hostSettingsBoard, longestWaiting, overviewSections } from './model.ts'
+import {
+  type OverviewSection,
+  discussItemBoard,
+  hostSettingsBoard,
+  longestWaiting,
+  overviewSections,
+} from './model.ts'
 import { useTitles } from './useTitles.ts'
 
 export interface OverviewPageProps {
@@ -58,6 +64,8 @@ export interface OverviewPageProps {
   readonly onShowTasks: () => void
   /** Opens Settings on the Hosts tab for the host card's run's board (`run.hosts`, ts-0486-hk). */
   readonly onOpenHosts?: (boardId: string | null) => void
+  /** Puts a Discuss reference line in the Desk without sending (ts-0462-ap). */
+  readonly onDiscuss?: (line: string, boardId?: string | null) => void
   /** What the task's panel reads. It is of the board of the run picked, which picking a run shows. */
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
@@ -82,6 +90,7 @@ export function OverviewPage(props: OverviewPageProps) {
     onTrust = null,
     onShowTasks,
     onOpenHosts,
+    onDiscuss,
     drawer,
     waitingSignal = 0,
     openRunRequest = null,
@@ -297,6 +306,9 @@ export function OverviewPage(props: OverviewPageProps) {
       confirmingDiscard={state.confirmingDiscard}
       budget={parseBudget(state.budget)}
       record={state.record}
+      onDiscuss={
+        onDiscuss === undefined ? undefined : (line) => onDiscuss(line, discussItemBoard(runs, open, state.followed))
+      }
       actions={actions}
       listState={listState}
       loadingDelayMs={loadingDelayMs}
@@ -519,6 +531,7 @@ export function OverviewPage(props: OverviewPageProps) {
                                 full={full}
                                 onFull={setFull}
                                 onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
+                                onDiscuss={onDiscuss}
                                 focusNeedsSignal={waitingSignal}
                                 actions={actions}
                               />
@@ -539,7 +552,14 @@ export function OverviewPage(props: OverviewPageProps) {
           })}
         </div>
         {!taskOpen || drawer === null || task === undefined ? null : (
-          <Drawer {...drawer} owner={owner} shown={task} onOpenTask={() => {}} onClose={() => setTaskOpen(false)} />
+          <Drawer
+            {...drawer}
+            owner={owner}
+            shown={task}
+            onDiscuss={onDiscuss}
+            onOpenTask={() => {}}
+            onClose={() => setTaskOpen(false)}
+          />
         )}
       </section>
     </TooltipProvider>

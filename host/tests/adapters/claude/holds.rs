@@ -4,8 +4,8 @@
 use super::common::{TempRoot, wait_until};
 use super::file_run::{Fixture, Setup};
 use super::quick_run::{
-    call, own_pack, quick_in, report_with, run_get, start, start_params, trust_the_line, wait_item,
-    write_file,
+    call, own_pack, quick_in, record_of, report_with, run_get, start, start_params, trust_the_line,
+    wait_item, write_file,
 };
 use collide_core::events::EventBody;
 use collide_core::owner::{
@@ -195,6 +195,13 @@ fn a_human_token_can_end_the_run() {
     );
 
     assert_eq!(wait_end(&mut fx, &run), ["make"]);
+    let handoff = record_of(&mut fx, &run)
+        .handoff_note_path
+        .expect("end_held_state writes handoff.md on Ended");
+    assert!(
+        std::path::Path::new(&handoff).is_file(),
+        "missing handoff note at {handoff}"
+    );
 }
 
 #[test]
@@ -209,6 +216,13 @@ fn an_answer_that_leads_to_a_phase_that_cannot_start_sends_the_run_to_its_review
     );
 
     assert_eq!(wait_end(&mut fx, &run), ["make"]);
+    let handoff = record_of(&mut fx, &run)
+        .handoff_note_path
+        .expect("end_held_state writes handoff.md on Failed");
+    assert!(
+        std::path::Path::new(&handoff).is_file(),
+        "missing handoff note at {handoff}"
+    );
 }
 
 #[test]

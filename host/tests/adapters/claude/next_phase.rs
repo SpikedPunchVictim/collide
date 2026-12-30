@@ -1082,3 +1082,63 @@ roles:
     });
     assert_eq!(context(&fx, &run)["review_budget_rounds"], json!(8));
 }
+
+#[test]
+fn dismissing_ask_acceptance_writes_handoff_note() {
+    use super::file_run::Setup;
+    use super::quick_run::quick_in;
+
+    const REV: &str = "  rev_accept:
+    phases:
+      review: { role: reviewer, prompt: review, outputs: [findings.md], required_sections: [verdict] }
+      fix: { role: collide/builder, prompt: fix }
+      acceptance: { role: collide/builder, prompt: acceptance }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+
+    let root = TempRoot::new();
+    let first = report_with_result(&root, "first.jsonl", "", 0.0041);
+    let second = report_with_result(&root, "second.jsonl", "", 0.0041);
+    let setup = Setup {
+        resumed: Some(second),
+        ..Setup::default()
+    };
+    let (mut fx, board, key) = quick_in(Fixture::new(&first, setup));
+    own_pack_with_role(&fx, "reviewer", REV);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/rev_accept"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+
+    let _item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    fx.stop_daemon();
+    edit_context(&fx, &run, |ctx| {
+        ctx["ask_token"] = json!("ask_acceptance");
+    });
+    fx.start_daemon();
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(
+        answer(&mut fx, &item, QueueAnswer::Dismiss {}),
+        QueueAnswerResult::Done {}
+    );
+    wait_until("run ends closed", Duration::from_secs(30), || {
+        matches!(
+            run_get(&mut fx, &run).summary.state,
+            RunState::Ended { ref outcome } if outcome.as_str() == "closed"
+        )
+    });
+    let record = super::quick_run::record_of(&mut fx, &run);
+    let handoff = record
+        .handoff_note_path
+        .expect("dismiss_ask_human writes handoff.md");
+    assert!(
+        std::path::Path::new(&handoff).is_file(),
+        "missing handoff note at {handoff}"
+    );
+}

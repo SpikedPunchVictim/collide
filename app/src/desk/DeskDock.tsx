@@ -13,6 +13,9 @@ export interface DeskDockProps {
   readonly sharedContextSummary?: string | null
   readonly includeContext?: boolean
   readonly onToggleContext?: (next: boolean) => void
+  /** Words to put in the Desk's input without sending (ts-0462-ap). */
+  readonly say?: string | null
+  readonly onSaid?: () => void
   readonly onOpenComms: () => void
   readonly onClose: () => void
 }
@@ -24,6 +27,8 @@ export function DeskDock({
   sharedContextSummary,
   includeContext = true,
   onToggleContext,
+  say,
+  onSaid,
   onOpenComms,
   onClose,
 }: DeskDockProps) {
@@ -54,7 +59,7 @@ export function DeskDock({
           Close the dock
         </Button>
       </div>
-      <DeskSession owner={owner} boardId={boardId} height="h-[min(18rem,40vh)]" />
+      <DeskSession owner={owner} boardId={boardId} height="h-[min(18rem,40vh)]" say={say} onSaid={onSaid} />
     </aside>
   )
 }

@@ -105,3 +105,29 @@ export function hostSettingsBoard(
   if (item.run == null) return activeBoardId
   return runs.find((each) => each.id === item.run)?.board ?? activeBoardId
 }
+
+/**
+ * The board whose Desk a Discuss line for a finished run should target: prefers `run.board`, falling back to
+ * `followed.board` only when `followed` is tracking that same run. Never falls back to an unrelated active board.
+ */
+export function discussRunBoard(
+  run: Pick<RunSummary, 'id' | 'board'>,
+  followed: { readonly run: string; readonly board: string | null } | null,
+): string | null {
+  return run.board ?? (followed?.run === run.id ? followed.board : null)
+}
+
+/**
+ * The board whose Desk a Discuss line for a review item's follow-up should target: prefers the matching run's `board`,
+ * falling back to `followed.board` only when `followed` is tracking that same run.
+ */
+export function discussItemBoard(
+  runs: readonly Pick<RunSummary, 'id' | 'board'>[],
+  item: Pick<QueueItem, 'run'> | null,
+  followed: { readonly run: string; readonly board: string | null } | null,
+): string | null {
+  if (item?.run == null) return null
+  const matched = runs.find((each) => each.id === item.run)
+  if (matched !== undefined) return discussRunBoard(matched, followed)
+  return followed?.run === item.run ? followed.board : null
+}

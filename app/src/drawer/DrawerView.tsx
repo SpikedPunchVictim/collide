@@ -4,6 +4,7 @@
 // Everything it shows from a task is text: the description goes through `Markdown`, and the rest is React text.
 import { openIncludedQuestionsOf } from '../planning/model.ts'
 import { type PlanTarget, planTargetOf } from '../planning/session.ts'
+import { DiscussButton } from '../desk/DiscussButton.tsx'
 import { ListState } from '../components/list-state.tsx'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { Callout } from '@/components/callout'
@@ -78,6 +79,8 @@ export interface DrawerViewProps {
   /** The path back through the drawer (`Crumbs`), drawn at the top of the header. With none, no bar. */
   readonly crumbs?: ReactNode
   readonly onPlan?: (target: PlanTarget) => void
+  /** Puts a Discuss reference line for this task in the Desk without sending (ts-0462-ap). */
+  readonly onDiscuss?: (line: string) => void
   /** The source's operations and Record (`Operations`), drawn above the parts. */
   readonly operations?: ReactNode
   /** Inline answer handler for open questions beside a planning chat (ts-0433-fz). */
@@ -140,6 +143,9 @@ export function DrawerView(props: DrawerViewProps) {
           {untrusted === null ? null : <UntrustedMark why={untrusted} />}
           <span className="flex-1" />
           <span className="font-mono text-xs text-muted-foreground">{tailOf(shown.key)}</span>
+          {props.onDiscuss === undefined ? null : (
+            <DiscussButton target={{ kind: 'task', taskId: shown.key }} onDiscuss={props.onDiscuss} />
+          )}
           {props.onPlan !== undefined && planTarget !== null ? (
             <Button variant="outline" size="sm" onClick={() => props.onPlan!(planTarget)}>
               Plan…

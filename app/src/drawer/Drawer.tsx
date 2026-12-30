@@ -70,6 +70,8 @@ export interface DrawerProps {
   readonly crumbs?: ReactNode
   /** Plan… on the task or proposal shown (ts-0433-fz). */
   readonly onPlan?: (target: PlanTarget) => void
+  /** Discuss with the Desk on the task shown (ts-0462-ap). */
+  readonly onDiscuss?: (line: string) => void
   /** Drawn in the page's own column, with no overlay. */
   readonly inline?: boolean
   /** Reloads board tasks after an inline decision or proposal accept. */
@@ -221,6 +223,7 @@ export function Drawer({
   onClose,
   crumbs,
   onPlan,
+  onDiscuss,
   inline = false,
   onReload,
 }: DrawerProps) {
@@ -326,6 +329,7 @@ export function Drawer({
         onShowQueue={onShowQueue}
         onLaunch={onLaunch}
         onPlan={onPlan}
+        onDiscuss={onDiscuss}
         operations={
           got?.task == null ? null : (
             <Operations
