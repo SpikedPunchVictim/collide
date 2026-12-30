@@ -1,20 +1,23 @@
 // Export tests for runs as JSONL and CSV (ts-0446-jf): filtered sets, unit and measured/reported provenance,
 // JSONL round-trip, CSV formula-cell neutralization, and seeded prompt/reply/tool text exclusion.
 import { renderToString } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { initialLoopState } from '../src/loop/state.ts'
 import type { RunSummary } from '../src/loop/types.ts'
 import { FakeOwner } from '../src/owner/fake.ts'
 import type * as G from '../src/owner/generated.ts'
 import { OverviewPage } from '../src/overview/OverviewPage.tsx'
 import {
+  BLOB_REVOKE_DELAY_MS,
   EXPORT_METRICS,
   buildExportRows,
+  downloadExport,
   exportRuns,
   parseRunsJsonl,
   runsToCsv,
   runsToJsonl,
   safeCsvCell,
+  saveExport,
 } from '../src/runs/export.ts'
 import { runsShown } from '../src/runs/runFilter.ts'
 import type { RunActions } from './support/run-pages.tsx'
@@ -347,5 +350,98 @@ describe('runs export', () => {
     )
     expect(empty).toMatch(/<button[^>]*disabled=""[^>]*>Export JSONL/)
     expect(empty).toMatch(/<button[^>]*disabled=""[^>]*>Export CSV/)
+  })
+
+  test('saveExport uses shell.save_file in the desktop shell, handles cancel, and propagates errors', async () => {
+    const sample = {
+      filename: 'collide-runs-all.jsonl',
+      mimeType: 'application/x-ndjson;charset=utf-8',
+      content: '{"run":"run-1"}\n',
+    }
+    const calls: Array<{ filename: string; content: string }> = []
+    const owner = new FakeOwner()
+    owner.handle('shell.save_file', (params) => {
+      calls.push(params)
+      return { path: '/tmp/collide-runs-all.jsonl' }
+    })
+
+    await expect(saveExport(sample, owner, { shell: true })).resolves.toEqual({
+      path: '/tmp/collide-runs-all.jsonl',
+    })
+    expect(calls).toEqual([{ filename: sample.filename, content: sample.content }])
+
+    // Cancel resolves cleanly with null path.
+    owner.handle('shell.save_file', () => ({ path: null }))
+    await expect(saveExport(sample, owner, { shell: true })).resolves.toEqual({ path: null })
+
+    // Failure propagates so OverviewPage can surface the error.
+    owner.handle('shell.save_file', () => {
+      throw new Error('disk full')
+    })
+    await expect(saveExport(sample, owner, { shell: true })).rejects.toThrow('disk full')
+
+    // Missing owner in shell mode rejects explicitly.
+    await expect(saveExport(sample, undefined, { shell: true })).rejects.toThrow(/owner client/)
+
+    // Auto-detection via __TAURI_INTERNALS__ routes through shell.save_file.
+    owner.handle('shell.save_file', () => ({ path: '/tmp/auto.jsonl' }))
+    const prevWindow = (globalThis as { window?: unknown }).window
+    try {
+      ;(globalThis as { window?: unknown }).window = { __TAURI_INTERNALS__: {} }
+      await expect(saveExport(sample, owner)).resolves.toEqual({ path: '/tmp/auto.jsonl' })
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window
+      else (globalThis as { window?: unknown }).window = prevWindow
+    }
+  })
+
+  test('downloadExport defers URL.revokeObjectURL instead of revoking synchronously after click', () => {
+    vi.useFakeTimers()
+    const events: string[] = []
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      events.push('createObjectURL')
+      return 'blob:collide-test'
+    })
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      events.push(`revokeObjectURL:${url}`)
+    })
+    const fakeLink = {
+      href: '',
+      download: '',
+      click: vi.fn(() => {
+        events.push('click')
+      }),
+      remove: vi.fn(() => {
+        events.push('remove')
+      }),
+    }
+    const prevDocument = (globalThis as { document?: unknown }).document
+    ;(globalThis as { document?: unknown }).document = {
+      createElement: () => fakeLink,
+      body: { append: vi.fn(() => events.push('append')) },
+    }
+    try {
+      downloadExport({
+        filename: 'collide-runs-all.csv',
+        mimeType: 'text/csv;charset=utf-8',
+        content: 'scope,run\n',
+      })
+      expect(fakeLink.href).toBe('blob:collide-test')
+      expect(fakeLink.download).toBe('collide-runs-all.csv')
+      expect(events).toEqual(['createObjectURL', 'append', 'click', 'remove'])
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(BLOB_REVOKE_DELAY_MS - 1)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(1)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:collide-test')
+    } finally {
+      if (prevDocument === undefined) delete (globalThis as { document?: unknown }).document
+      else (globalThis as { document?: unknown }).document = prevDocument
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })

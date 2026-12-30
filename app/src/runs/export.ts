@@ -257,7 +257,32 @@ export async function exportRuns(
   }
 }
 
-/** Saves an export result through a browser blob download. */
+/** Delay before revoking a browser download blob URL so the browser can finish reading it. */
+export const BLOB_REVOKE_DELAY_MS = 60_000
+
+function inTauriShell(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+/**
+ * Saves an export result using the shell's native save dialog inside the Tauri desktop app (where `<a download>` is
+ * cancelled by WKWebView), or falls back to a browser blob download otherwise.
+ */
+export async function saveExport(
+  result: Pick<ExportResult, 'content' | 'filename' | 'mimeType'>,
+  owner?: OwnerClient,
+  options?: { readonly shell?: boolean },
+): Promise<{ readonly path: string | null } | null> {
+  const useShell = options?.shell ?? (owner !== undefined && inTauriShell())
+  if (useShell) {
+    if (owner === undefined) throw new Error('cannot save in desktop shell without an owner client')
+    return owner.rpc('shell.save_file', { filename: result.filename, content: result.content })
+  }
+  downloadExport(result)
+  return null
+}
+
+/** Saves an export result through a browser blob download, deferring URL revocation so reads complete. */
 export function downloadExport(result: Pick<ExportResult, 'content' | 'filename' | 'mimeType'>): void {
   const blob = new Blob([result.content], { type: result.mimeType })
   const url = URL.createObjectURL(blob)
@@ -267,5 +292,5 @@ export function downloadExport(result: Pick<ExportResult, 'content' | 'filename'
   document.body.append(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), BLOB_REVOKE_DELAY_MS)
 }

@@ -7,7 +7,7 @@ mod common;
 
 use collide_app::shell::{
     AskConnector, AskRelay, Begun, ChannelEvent, ChannelWindow, DaemonLink, EventChannel,
-    RecordingOpener, RecordingPicker, Shell, ShellHandle,
+    RecordingOpener, RecordingPicker, RecordingSaver, Shell, ShellHandle,
 };
 use collide_core::agent::{AgentEvent, UsageQuality};
 use collide_core::ask::{
@@ -154,6 +154,12 @@ fn shell_with_opener(opener: RecordingOpener) -> (Shell, FakeLink, FakeChannel) 
 fn shell_with_picker(picker: RecordingPicker) -> (Shell, FakeLink) {
     let (shell, link, _) = shell();
     (shell.with_picker(Box::new(picker)), link)
+}
+
+/// A shell whose file saver is `saver`, which opens no window and writes nothing.
+fn shell_with_saver(saver: RecordingSaver) -> (Shell, FakeLink) {
+    let (shell, link, _) = shell();
+    (shell.with_saver(Box::new(saver)), link)
 }
 
 fn failure(result: Result<Value, RpcError>) -> RpcError {
@@ -306,6 +312,83 @@ fn a_shell_with_no_picker_says_so_and_does_not_forward_the_call() {
         "{}",
         error.message
     );
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn shell_save_file_answers_the_saved_path_and_does_not_forward_it() {
+    let saver = RecordingSaver::choosing("/work/collide-runs-all.jsonl");
+    let (mut shell, link) = shell_with_saver(saver.clone());
+    let result = shell.rpc(
+        "shell.save_file",
+        Some(json!({ "filename": "collide-runs-all.jsonl", "content": "{\"ok\":true}\n" })),
+    );
+    assert_eq!(result, Ok(json!({ "path": "/work/collide-runs-all.jsonl" })));
+    assert_eq!(
+        saver.saved(),
+        vec![(
+            "collide-runs-all.jsonl".to_string(),
+            "{\"ok\":true}\n".to_string()
+        )]
+    );
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn shell_save_file_answers_no_path_when_the_person_cancels() {
+    let saver = RecordingSaver::cancelling();
+    let (mut shell, link) = shell_with_saver(saver.clone());
+    let result = shell.rpc(
+        "shell.save_file",
+        Some(json!({ "filename": "collide-runs-all.csv", "content": "a,b\n" })),
+    );
+    assert_eq!(result, Ok(json!({ "path": null })));
+    assert_eq!(saver.saved().len(), 1);
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn shell_save_file_refuses_bad_filenames_and_unknown_fields() {
+    let saver = RecordingSaver::choosing("/work/out.csv");
+    let (mut shell, link) = shell_with_saver(saver.clone());
+    for params in [
+        json!({ "filename": "", "content": "x" }),
+        json!({ "filename": ".", "content": "x" }),
+        json!({ "filename": "..", "content": "x" }),
+        json!({ "filename": "../out.csv", "content": "x" }),
+        json!({ "filename": "a/out.csv", "content": "x" }),
+        json!({ "filename": "a\\out.csv", "content": "x" }),
+        json!({ "filename": "out\ncsv", "content": "x" }),
+        json!({ "filename": "out.csv", "content": "x", "extra": true }),
+    ] {
+        let error = failure(shell.rpc("shell.save_file", Some(params.clone())));
+        assert_eq!(error.code, code::INVALID_PARAMS, "{params}");
+    }
+    assert!(saver.saved().is_empty());
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn shell_save_file_says_why_when_the_saver_fails() {
+    let (mut shell, link) = shell_with_saver(RecordingSaver::failing("disk full"));
+    let error = failure(shell.rpc(
+        "shell.save_file",
+        Some(json!({ "filename": "out.csv", "content": "x" })),
+    ));
+    assert_eq!(error.code, code::INTERNAL_ERROR);
+    assert!(error.message.contains("disk full"), "{}", error.message);
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn a_shell_with_no_saver_says_so_and_does_not_forward_the_call() {
+    let (mut shell, link, _) = shell();
+    let error = failure(shell.rpc(
+        "shell.save_file",
+        Some(json!({ "filename": "out.csv", "content": "x" })),
+    ));
+    assert_eq!(error.code, code::INTERNAL_ERROR);
+    assert!(error.message.contains("no file saver"), "{}", error.message);
     assert!(link.calls().is_empty(), "{:?}", link.calls());
 }
 

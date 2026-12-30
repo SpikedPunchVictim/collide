@@ -13,11 +13,13 @@
 //! 1. `initialize` is the shell's: it carries the per-client token, so the window cannot send it. The link makes the
 //!    handshake when it connects, with the token it read itself.
 //! 2. A `ui_tools.*` method goes to [`UiToolsEndpoint::rpc`] and is never forwarded, whatever it answers.
-//! 3. A `shell.*` method is the shell's own and is never forwarded, whatever it answers. There are three.
+//! 3. A `shell.*` method is the shell's own and is never forwarded, whatever it answers. There are four.
 //!    [`OPEN_EXTERNAL`] opens a link in the person's browser after the shell has checked its scheme
 //!    ([`open_external`]). The opener is given to [`Shell::new`], so a test never opens a real link. [`PICK_FOLDER`]
 //!    asks the person for a folder ([`pick_folder`]). The picker is given to [`Shell::with_picker`], so a test never
-//!    opens a real window. [`SET_DEFAULTS`] tells the link that the window started with defaults (ts-0215-gt), so its
+//!    opens a real window. [`SAVE_FILE`] asks the person where to save a file and writes its text ([`save_file`]).
+//!    The saver is given to [`Shell::with_saver`], so a test never opens a real window or writes to disk.
+//!    [`SET_DEFAULTS`] tells the link that the window started with defaults (ts-0215-gt), so its
 //!    connection to the daemon is made with the flag on `initialize` ([`set_defaults`]).
 //! 4. `ask.start` and `ask.test` are read in the window's shape ([`collide_core::ask::AskStartParams`]), which has no
 //!    token field, so a window that sends one is refused. The shell then makes the daemon's shape: a token of 32 random
@@ -775,6 +777,88 @@ impl FolderPicker for RecordingPicker {
     }
 }
 
+/// The method that asks the person where to save a file and writes its text (ts-0446-jf). It answers
+/// `{ "path": "<absolute path>" }`, or `{ "path": null }` when they cancel. `app/src/owner/` has the same name
+/// (`SHELL_METHODS`); a test keeps the two equal.
+pub const SAVE_FILE: &str = "shell.save_file";
+
+/// Asks the person where to save a file and writes its content. The app's wiring gives the system's dialog
+/// (`DialogSaver` in `lib.rs`); a test gives [`RecordingSaver`], so nothing a test does opens a window or writes to
+/// disk. The saver is the shell's and the webview has no way to it but [`SAVE_FILE`]: the dialog plugin has no
+/// permission in the window's capability.
+pub trait FileSaver {
+    /// Asks where to save `filename` and writes `content` there. `Ok(None)` when the person cancels. The returned path
+    /// is absolute.
+    fn save(&mut self, filename: &str, content: &str) -> Result<Option<PathBuf>, String>;
+}
+
+/// The saver of a shell that was given none, as the test bridge's: it says so and asks nothing.
+pub struct NoSaver;
+
+impl FileSaver for NoSaver {
+    fn save(&mut self, _filename: &str, _content: &str) -> Result<Option<PathBuf>, String> {
+        Err("this shell has no file saver".to_string())
+    }
+}
+
+/// What a [`RecordingSaver`] does when it is asked.
+#[derive(Clone)]
+enum SaveChoice {
+    Path(PathBuf),
+    Cancel,
+    Fail(String),
+}
+
+/// A saver that records every call and opens nothing. Clones share the record.
+#[derive(Clone)]
+pub struct RecordingSaver {
+    choice: SaveChoice,
+    saved: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl RecordingSaver {
+    fn with(choice: SaveChoice) -> Self {
+        RecordingSaver {
+            choice,
+            saved: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// A person who saves to `path`.
+    pub fn choosing(path: &str) -> Self {
+        Self::with(SaveChoice::Path(PathBuf::from(path)))
+    }
+
+    /// A person who cancels.
+    pub fn cancelling() -> Self {
+        Self::with(SaveChoice::Cancel)
+    }
+
+    /// A saver that fails with `reason`.
+    pub fn failing(reason: &str) -> Self {
+        Self::with(SaveChoice::Fail(reason.to_string()))
+    }
+
+    /// The `(filename, content)` pairs passed to `save`, in order.
+    pub fn saved(&self) -> Vec<(String, String)> {
+        self.saved.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl FileSaver for RecordingSaver {
+    fn save(&mut self, filename: &str, content: &str) -> Result<Option<PathBuf>, String> {
+        self.saved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((filename.to_string(), content.to_string()));
+        match &self.choice {
+            SaveChoice::Path(path) => Ok(Some(path.clone())),
+            SaveChoice::Cancel => Ok(None),
+            SaveChoice::Fail(reason) => Err(reason.clone()),
+        }
+    }
+}
+
 /// The most a link may be, in bytes.
 const MAX_LINK: usize = 2048;
 
@@ -869,6 +953,74 @@ pub fn pick_folder(
         RpcError::new(
             code::INTERNAL_ERROR,
             "the folder's path is not text, so the window cannot be given it",
+        )
+    })?;
+    Ok(serde_json::json!({ "path": path }))
+}
+
+/// The most a suggested export file name may be, in bytes.
+const MAX_FILENAME: usize = 255;
+
+/// Whether `filename` is a safe single file name (no path separators, traversal, or control characters).
+fn check_filename(filename: &str) -> Result<(), String> {
+    if filename.is_empty() {
+        return Err("the file name is empty".to_string());
+    }
+    if filename.len() > MAX_FILENAME {
+        return Err(format!(
+            "the file name is {} bytes and the most is {MAX_FILENAME}",
+            filename.len()
+        ));
+    }
+    if filename == "." || filename == ".." {
+        return Err("the file name must not be `.` or `..`".to_string());
+    }
+    if filename.contains('/') || filename.contains('\\') {
+        return Err("the file name must not contain a path separator".to_string());
+    }
+    if filename.chars().any(|c| c.is_control()) {
+        return Err("the file name holds a control character".to_string());
+    }
+    Ok(())
+}
+
+/// `shell.save_file`'s params: the suggested file name and the UTF-8 text to write.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveFileParams {
+    filename: String,
+    content: String,
+}
+
+/// `shell.save_file`: validates the suggested file name, asks where to save it, and writes `content` with `saver`.
+/// It never reaches the daemon.
+pub fn save_file(saver: &mut dyn FileSaver, params: Option<Value>) -> Result<Value, RpcError> {
+    let params: SaveFileParams = serde_json::from_value(params.unwrap_or(Value::Null))
+        .map_err(|error| {
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("invalid params for `{SAVE_FILE}`: {error}"),
+            )
+        })?;
+    check_filename(&params.filename).map_err(|why| {
+        RpcError::new(
+            code::INVALID_PARAMS,
+            format!("`{SAVE_FILE}` refused the file name: {why}"),
+        )
+    })?;
+    let saved = saver.save(&params.filename, &params.content).map_err(|why| {
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("could not save the file: {why}"),
+        )
+    })?;
+    let Some(file) = saved else {
+        return Ok(serde_json::json!({ "path": null }));
+    };
+    let path = file.to_str().ok_or_else(|| {
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            "the saved file's path is not text, so the window cannot be given it",
         )
     })?;
     Ok(serde_json::json!({ "path": path }))
@@ -1080,6 +1232,7 @@ pub struct Shell {
     link: Box<dyn DaemonLink>,
     opener: Box<dyn Opener>,
     picker: Box<dyn FolderPicker>,
+    saver: Box<dyn FileSaver>,
     next_id: i64,
     completed: Vec<Completed>,
     /// The HTTP clients whose `tools/call` is waiting on the window, by `requestId`.
@@ -1106,6 +1259,7 @@ impl Shell {
             link,
             opener,
             picker: Box::new(NoPicker),
+            saver: Box::new(NoSaver),
             next_id: 0,
             completed: Vec::new(),
             waiting: BTreeMap::new(),
@@ -1138,6 +1292,13 @@ impl Shell {
     /// The shell with `picker` to ask the person for a folder. Without one, `shell.pick_folder` says there is none.
     pub fn with_picker(mut self, picker: Box<dyn FolderPicker>) -> Self {
         self.picker = picker;
+        self
+    }
+
+    /// The shell with `saver` to save a file where the person chooses. Without one, `shell.save_file` says there is
+    /// none.
+    pub fn with_saver(mut self, saver: Box<dyn FileSaver>) -> Self {
+        self.saver = saver;
         self
     }
 
@@ -1260,6 +1421,7 @@ impl Shell {
                 return Ok(Begun::Answered(open_external(self.opener.as_mut(), params)));
             }
             PICK_FOLDER => return Ok(Begun::Answered(pick_folder(self.picker.as_mut(), params))),
+            SAVE_FILE => return Ok(Begun::Answered(save_file(self.saver.as_mut(), params))),
             SET_DEFAULTS => {
                 let answer = set_defaults(self.link.as_mut(), params.clone());
                 if let (Some(terminals), Ok(_), Some(params)) =

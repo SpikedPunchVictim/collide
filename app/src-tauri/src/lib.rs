@@ -21,8 +21,9 @@ use menu::{
 };
 use serde_json::Value;
 use shell::{
-    ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, FolderPicker, LaunchStarter, Shell,
-    ShellHandle, SocketAskConnector, SocketLink, UsrBinOpen, pump_daemon_events,
+    ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, FileSaver, FolderPicker,
+    LaunchStarter, Shell, ShellHandle, SocketAskConnector, SocketLink, UsrBinOpen,
+    pump_daemon_events,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -130,6 +131,48 @@ impl FolderPicker for DialogPicker {
     }
 }
 
+/// The system's save dialog (ts-0446-jf). Called only from the shell's thread, never the main one, so a blocking
+/// dialog cannot deadlock the UI. The window cannot reach the dialog plugin directly; its only path is
+/// `shell.save_file`.
+struct DialogSaver {
+    app: tauri::AppHandle,
+}
+
+impl FileSaver for DialogSaver {
+    fn save(&mut self, filename: &str, content: &str) -> Result<Option<PathBuf>, String> {
+        let mut dialog = self.app.dialog().file().set_file_name(filename);
+        if let Some(ext) = std::path::Path::new(filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| !e.is_empty())
+        {
+            dialog = dialog.add_filter(ext.to_ascii_uppercase(), &[ext]);
+        }
+        let Some(chosen) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|error| format!("the chosen file has no path: {error}"))?;
+        let dir = path
+            .parent()
+            .ok_or_else(|| "the chosen file has no parent folder".to_string())?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "the chosen file has no valid name".to_string())?;
+        collide_host::atomic_write::write_atomically(
+            dir,
+            name,
+            content.as_bytes(),
+            0o644,
+            |file| file,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(Some(path))
+    }
+}
+
 /// The window's reload (ts-0215-gt): [`reload_script`] run in the main window. The menu's handler asks for it.
 pub(crate) struct WebviewReloader(pub(crate) tauri::AppHandle);
 
@@ -197,6 +240,7 @@ fn build_shell(
     channel: Arc<dyn EventChannel>,
     access: Arc<DaemonAccess>,
     picker: Box<dyn FolderPicker>,
+    saver: Box<dyn FileSaver>,
     secrets: Arc<dyn SecretStore>,
     log: Log,
 ) -> Shell {
@@ -216,6 +260,7 @@ fn build_shell(
         Box::new(UsrBinOpen),
     )
     .with_picker(picker)
+    .with_saver(saver)
     .with_terminals(Terminals::new(
         Arc::clone(&access),
         Arc::clone(&asks_channel),
@@ -296,6 +341,9 @@ pub fn run() {
                 app: app.handle().clone(),
                 distro,
             };
+            let saver = DialogSaver {
+                app: app.handle().clone(),
+            };
             // The only place the keychain is chosen: a daemon root that is overridden gets a store in memory.
             let secrets = secret_store_for_root(std::env::var(ROOT_ENV).ok().as_deref());
             let shell = Arc::new(ShellHandle::spawn(move || {
@@ -303,6 +351,7 @@ pub fn run() {
                     shell_channel,
                     shell_access,
                     Box::new(picker),
+                    Box::new(saver),
                     secrets,
                     stderr_log(),
                 )

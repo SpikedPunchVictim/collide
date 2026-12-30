@@ -20,7 +20,7 @@ import type { LoopState } from '../loop/state.ts'
 import type { QueueItem } from '../loop/types.ts'
 import { versionChips } from '../loop/words.ts'
 import type { OwnerClient } from '../owner/index.ts'
-import { type ExportFormat, downloadExport, exportRuns } from '../runs/export.ts'
+import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
@@ -110,7 +110,7 @@ export function OverviewPage(props: OverviewPageProps) {
     setExportError(null)
     try {
       const result = await exportRuns(owner, filtered, filter, format)
-      downloadExport(result)
+      await saveExport(result, owner)
     } catch (error) {
       setExportError(error instanceof Error ? error.message : String(error))
     } finally {
