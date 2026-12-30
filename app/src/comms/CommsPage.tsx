@@ -90,6 +90,19 @@ export function CommsPage({
   const activePhase = activeRun?.phases.at(-1)?.name ?? 'build'
   const sessionKey = boardId === null ? null : activeRun === null ? deskSessionKey(boardId) : activeRun.id
   const sessionTitle = activeRun === null ? 'The Desk' : sessionTitleOf(activeRun)
+  const activeTarget = activeRun === null ? null : `${activeRun.id}\0${activePhase}`
+  const activeTargetRef = useRef(activeTarget)
+  activeTargetRef.current = activeTarget
+  const sessionKeyRef = useRef(sessionKey)
+  sessionKeyRef.current = sessionKey
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const [note, setNote] = useState<SessionNote>(() =>
     sessionKey === null ? { purpose: '', body: '', savedAt: 0 } : readNote(keptStore, sessionKey),
@@ -193,18 +206,25 @@ export function CommsPage({
 
   const sendMessage = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
     if (activeRun === null || (text.trim() === '' && attachments.length === 0)) return false
+    const targetRunId = activeRun.id
+    const targetPhase = activePhase
+    const target = `${targetRunId}\0${targetPhase}`
     setSendError(null)
-    const result = await sendSessionMessage(owner, activeRun.id, activePhase, text, attachments)
+    const result = await sendSessionMessage(owner, targetRunId, targetPhase, text, attachments)
     if (!result.ok) {
-      setSendError(result.error)
+      if (mountedRef.current && activeTargetRef.current === target) setSendError(result.error)
       return false
     }
-    setDraft('')
-    if (text.trim() === '/compact') {
-      owner.rpc('run.output', { run: activeRun.id, phase: activePhase, before: Number.MAX_SAFE_INTEGER }).then(
-        (page) => setEntries(page.entries),
-        () => {},
-      )
+    if (mountedRef.current && activeTargetRef.current === target) {
+      setDraft('')
+      if (text.trim() === '/compact') {
+        owner.rpc('run.output', { run: targetRunId, phase: targetPhase, before: Number.MAX_SAFE_INTEGER }).then(
+          (page) => {
+            if (mountedRef.current && activeTargetRef.current === target) setEntries(page.entries)
+          },
+          () => {},
+        )
+      }
     }
     return true
   }
@@ -226,11 +246,13 @@ export function CommsPage({
 
   const endSession = async (deletePins: boolean): Promise<string | null> => {
     if (activeRun === null || sessionKey === null) return null
+    const endingRunId = activeRun.id
+    const endingKey = sessionKey
     try {
-      await owner.rpc('run.stop', { run: activeRun.id })
+      await owner.rpc('run.stop', { run: endingRunId })
       if (deletePins) {
-        clearPins(keptStore, sessionKey)
-        setPins([])
+        clearPins(keptStore, endingKey)
+        if (mountedRef.current && sessionKeyRef.current === endingKey) setPins([])
       }
       return null
     } catch (failure: unknown) {

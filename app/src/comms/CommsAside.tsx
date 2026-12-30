@@ -305,7 +305,15 @@ function EndSessionDialog({
   }
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} onClose={onClosed} className={WINDOW}>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        if (busy) event.preventDefault()
+      }}
+      onClose={onClosed}
+      className={WINDOW}
+    >
       <div className="flex flex-col gap-3">
         <h2 id={titleId} className="text-base font-semibold">
           {`End "${title}"?`}

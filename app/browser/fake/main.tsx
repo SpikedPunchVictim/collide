@@ -53,6 +53,12 @@ declare global {
       hostAsk(run: string, host: string): void
       /** Makes every call to `method` fail with these words, or answer again with null (ts-0311-nv). */
       fail(method: string, words: string | null): void
+      /** Holds matching calls to `method` until `release(method)` is called. */
+      hold(method: string, match?: Record<string, unknown>): void
+      /** Number of currently held calls waiting on `method`. */
+      heldCount(method: string): number
+      /** Releases all held calls to `method` and clears its hold. */
+      release(method: string): void
       /** Appends a line to the fake daemon log (ts-0431-nc). */
       appendLog(line: string, opts?: { redacted?: number; omittedLines?: number; omittedBytes?: number; cutLines?: number; partialBytes?: number }): void
     }
@@ -144,8 +150,18 @@ world.owner.handle('daemon.log', (params) => {
 const failing = new Map<string, string>()
 const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
 if (failsFirst !== null) failing.set(failsFirst, 'the daemon said no')
+const held = new Map<string, { match: Record<string, unknown> | undefined; waiters: (() => void)[] }>()
 const answer = world.owner.rpc.bind(world.owner)
 world.owner.rpc = async (method, ...args) => {
+  const entry = held.get(method)
+  if (entry !== undefined) {
+    const params = args[0] as Record<string, unknown> | undefined
+    const matches =
+      entry.match === undefined || Object.entries(entry.match).every(([key, value]) => params?.[key] === value)
+    if (matches) {
+      await new Promise<void>((resolve) => entry.waiters.push(resolve))
+    }
+  }
   const words = failing.get(method)
   if (words !== undefined) throw new OwnerError(-32000, words)
   return answer(method, ...args)
@@ -161,6 +177,16 @@ window.collideFake = {
   fail: (method, words) => {
     if (words === null) failing.delete(method)
     else failing.set(method, words)
+  },
+  hold: (method, match) => {
+    held.set(method, { match, waiters: [] })
+  },
+  heldCount: (method) => held.get(method)?.waiters.length ?? 0,
+  release: (method) => {
+    const entry = held.get(method)
+    if (entry === undefined) return
+    held.delete(method)
+    for (const waiter of entry.waiters) waiter()
   },
   calls: () => world.owner.calls.map((call) => call.method),
   views: () =>

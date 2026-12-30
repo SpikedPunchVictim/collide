@@ -174,3 +174,112 @@ test('dock and comms cover attachments, newest output page, paused/integrating e
   await expect(notesDialog).toBeHidden()
   expect(await aside.locator('button button').count()).toBe(0)
 })
+
+test('switching sessions ignores stale /compact refetch and end-session blocks Escape while busy and guards visible pins', async ({
+  openFake,
+}) => {
+  const page = await openFake('comms-sessions')
+  await page.getByRole('tab', { name: /^Comms/ }).click()
+  const sessionsNav = page.getByRole('navigation', { name: 'Sessions' })
+  const commsLog = page.getByRole('log', { name: 'Session chat' })
+  const aside = page.getByRole('complementary', { name: 'Kept from this session' })
+
+  // Pin a reply on both sessions so F9 can prove r-old's visible pin is not wiped by r-new finishing stop.
+  await sessionsNav.getByRole('button', { name: /scratch:old/ }).click()
+  await expect(commsLog).toContainText('Older branch looks clean.')
+  await page.getByRole('button', { name: 'Pin the reply' }).click()
+  await expect(aside).toContainText('Older branch looks clean.')
+
+  await sessionsNav.getByRole('button', { name: /scratch:new/ }).click()
+  await expect(commsLog).toContainText('The backoff resets on timeout before checking attempts.')
+  await page.getByRole('button', { name: 'Pin the reply' }).click()
+  await expect(aside).toContainText('The backoff resets on timeout before checking attempts.')
+
+  // F8a: Hold run.intervene for /compact, switch to r-old, release: no post-/compact run.output refetch for r-new,
+  // and r-old's draft and transcript stay intact.
+  const newOutputBefore = await page.evaluate(
+    () => window.collideFake.callsTo('run.output').filter((c) => (c as { run?: string }).run === 'r-new').length,
+  )
+  await page.evaluate(() => window.collideFake.hold('run.intervene'))
+  const chatBox = page.getByRole('textbox', { name: 'Session chat' })
+  await chatBox.fill('/compact')
+  await chatBox.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.intervene'))).toBe(1)
+
+  await sessionsNav.getByRole('button', { name: /scratch:old/ }).click()
+  await expect(commsLog).toContainText('Older branch looks clean.')
+  await page.getByRole('textbox', { name: 'Session chat' }).fill('Keep this draft on r-old')
+  await page.evaluate(() => window.collideFake.release('run.intervene'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+  await expect(commsLog).toContainText('Older branch looks clean.')
+  await expect(commsLog).not.toContainText('Compacted summary only.')
+  await expect(page.getByRole('textbox', { name: 'Session chat' })).toHaveValue('Keep this draft on r-old')
+  const newOutputAfter = await page.evaluate(
+    () => window.collideFake.callsTo('run.output').filter((c) => (c as { run?: string }).run === 'r-new').length,
+  )
+  expect(newOutputAfter).toBe(newOutputBefore)
+
+  // F8b: Hold post-/compact run.output for r-new, let run.intervene finish on r-new, switch to r-old, then release.
+  await sessionsNav.getByRole('button', { name: /scratch:new/ }).click()
+  await expect(commsLog).toContainText('Compacted summary only.')
+  await page.evaluate(() => window.collideFake.hold('run.output', { run: 'r-new' }))
+  await page.getByRole('textbox', { name: 'Session chat' }).fill('/compact')
+  await page.getByRole('textbox', { name: 'Session chat' }).press('Enter')
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.collideFake.callsTo('run.intervene').length),
+    )
+    .toBe(2)
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.output'))).toBeGreaterThanOrEqual(1)
+
+  await sessionsNav.getByRole('button', { name: /scratch:old/ }).click()
+  await expect(commsLog).toContainText('Older branch looks clean.')
+  await page.evaluate(() => window.collideFake.release('run.output'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  await expect(commsLog).toContainText('Older branch looks clean.')
+  await expect(commsLog).not.toContainText('Compacted summary only.')
+
+  // F8c: Hold failing run.intervene on r-new, switch to r-old, release: no error alert leaks onto r-old.
+  await sessionsNav.getByRole('button', { name: /scratch:new/ }).click()
+  await page.evaluate(() => {
+    window.collideFake.fail('run.intervene', 'Stale failure from r-new')
+    window.collideFake.hold('run.intervene')
+  })
+  await page.getByRole('textbox', { name: 'Session chat' }).fill('Will fail later')
+  await page.getByRole('textbox', { name: 'Session chat' }).press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.intervene'))).toBe(1)
+  await sessionsNav.getByRole('button', { name: /scratch:old/ }).click()
+  await page.evaluate(() => window.collideFake.release('run.intervene'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.evaluate(() => window.collideFake.fail('run.intervene', null))
+
+  // F9: Escape cannot dismiss EndSessionDialog while run.stop is in flight, and if closed another way before
+  // run.stop resolves, r-old's visible pins are NOT wiped while r-new's stored pins are still deleted.
+  await sessionsNav.getByRole('button', { name: /scratch:new/ }).click()
+  await expect(aside).toContainText('The backoff resets on timeout before checking attempts.')
+  await page.evaluate(() => window.collideFake.hold('run.stop'))
+  await aside.getByRole('button', { name: 'End this session…' }).click()
+  const endDialog = page.getByRole('dialog', { name: /End "scratch:new"\?/ })
+  await expect(endDialog).toBeVisible()
+  await endDialog.getByRole('button', { name: 'End the session' }).click()
+  await expect(endDialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await expect(endDialog.getByRole('button', { name: 'End the session' })).toBeDisabled()
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.stop'))).toBe(1)
+
+  await page.keyboard.press('Escape')
+  await expect(endDialog).toBeVisible()
+
+  // Simulate closing through another path before run.stop resolves, switch to r-old, then release run.stop.
+  await endDialog.evaluate((el) => (el as HTMLDialogElement).close())
+  await expect(endDialog).toBeHidden()
+  await sessionsNav.getByRole('button', { name: /scratch:old/ }).click()
+  await expect(aside).toContainText('Older branch looks clean.')
+  await page.evaluate(() => window.collideFake.release('run.stop'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+  await expect(aside).toContainText('Older branch looks clean.')
+  const newPins = await page.evaluate(() => window.localStorage.getItem('collide.comms.pins:r-new'))
+  expect(newPins === null || JSON.parse(newPins).length === 0).toBe(true)
+})
