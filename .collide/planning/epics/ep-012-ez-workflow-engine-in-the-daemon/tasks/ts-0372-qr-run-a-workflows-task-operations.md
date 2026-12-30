@@ -1,7 +1,7 @@
 ---
 id: ts-0372-qr
 kind: task
-status: ready
+status: done
 title: "Run `on_start` and `on_end` through the source, and check `accepts`"
 owners: []
 links:
@@ -27,3 +27,8 @@ Move tasks by category through the provider's `apply`, then `record`, for any wo
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 8: Workflow engine (driven by fakes).
+- Merged from `collide/review-agy` run `run-1798585421873-910` (`3ab3f345`, `build` Helium -> `r1a` Neon + `r1b` Helium ->
+  2 Helium review rounds -> `acc` Helium; all 4 criteria `met`).
+- Verified outside sandbox: `workflow_engine` 17/17, `quick_sequence` + `workflow_templates` 4/4, `claude_adapter --
+  quick_run` 41/41, `names: ok`. Carry (`r2-H-1`, non-blocking): `args.status` branch in `check_task_accepts` does not
+  consult `decl.args.properties.status.enum` (built-in workflows use `args.category`).

@@ -1,7 +1,7 @@
 ---
 id: ts-0547-lp
 kind: task
-status: ready
+status: done
 title: "Fold a long paste in a chat message"
 owners: []
 links:
@@ -26,3 +26,7 @@ A pasted log should not bury the words around it.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. Agreed by the owner on 2026-12-23 as a later addition to the shared chat.
+- Merged from `collide/review-agy` run `run-1798585427201-911` (`a9e8daad`, 25 min, `build` Helium -> `r1a` Neon + `r1b`
+  Helium -> `fix` -> `review` Helium -> `acc` Helium; all 3 criteria `met`, including real Chrome clipboard `Meta+V`).
+- Verified: `@collide/app` typecheck ok, `chat-paste` 7/7, `chat-turns` 12/12, `fake-chat.spec.ts` 27/27,
+  `fake-output.spec.ts` 4/4.
