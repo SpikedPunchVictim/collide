@@ -167,6 +167,18 @@ mod tests {
     }
 
     #[test]
+    fn a_window_method_is_refused_before_the_daemon_is_asked() {
+        let args = vec!["shell.save_file".to_string(), "{}".to_string()];
+        let (code, message) = parse(&args, &mut "".as_bytes()).unwrap_err();
+        assert_eq!(code, exit::REFUSED);
+        assert!(
+            message.starts_with("shell.save_file is not for a command: "),
+            "{message}"
+        );
+        assert!(!list().contains("shell.save_file"));
+    }
+
+    #[test]
     fn a_wrong_line_is_refused() {
         for words in [
             &[][..],

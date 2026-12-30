@@ -182,6 +182,10 @@ pub const ACTIONS: &[(&str, By)] = &[
         By::Window("a terminal opens a link itself"),
     ),
     ("shell.pick_folder", By::Window("a command takes the path")),
+    (
+        "shell.save_file",
+        By::Window("a command writes its own file or redirects its output"),
+    ),
     ("shell.set_defaults", ENDPOINT),
 ];
 
