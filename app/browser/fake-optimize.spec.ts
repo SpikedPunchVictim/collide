@@ -75,7 +75,16 @@ test('Optimize checkboxes reset to off on every opening, and show valid options,
   await expect(dialog.getByText('Saves 2 to 3 min a phase')).toBeVisible()
   await expect(dialog.getByText('Effort: Medium')).toBeVisible()
   await expect(dialog.getByText('Risk: Tests sharing temp paths fail.')).toBeVisible()
-  await expect(dialog.getByRole('link', { name: 'nexte.st' }).first()).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'nexte.st' })).toHaveCount(0)
+  const sourceButton = dialog.getByRole('button', { name: 'nexte.st' }).first()
+  await expect(sourceButton).toBeVisible()
+  await sourceButton.click()
+  const linkDialog = page.getByRole('dialog', { name: 'Open this link in your browser?' })
+  await expect(linkDialog).toBeVisible()
+  await expect(linkDialog.getByText('https://nexte.st/')).toBeVisible()
+  await linkDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(linkDialog).toBeHidden()
+  expect(await page.evaluate(() => window.collideFake.opened())).toEqual([])
 
   // 3. Invalid answer is shown explicitly as not fitting the expected shape.
   await dialog.getByRole('button', { name: 'Run again' }).click()
@@ -126,4 +135,38 @@ test('Optimize checkboxes reset to off on every opening, and show valid options,
     })
   })
   await expect(dialog.getByText("Stopped at the repo's budget of $0.25.")).toBeVisible()
+})
+
+test('Optimize handles run.optimize_done arriving before run.optimize resolves', async ({ openFake }) => {
+  const page = await openFake('run-calls')
+  await showOverview(page)
+
+  const dialog = await openOptimize(page)
+  await page.evaluate(() => window.collideFake.hold('run.optimize'))
+  await dialog.getByRole('button', { name: 'Start research' }).click()
+  await expect(dialog.getByText(/Researching/)).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize').length)).toBe(1)
+
+  await page.evaluate(() => {
+    window.collideFake.push('run.optimize_done', {
+      optimize_id: 'opt-1',
+      run: 'r-1',
+      step: 'Bash · cargo',
+      end: {
+        type: 'failed',
+        text: 'claude was not found on PATH',
+      },
+      cost: { type: 'not_reported' },
+      quality: 'unreported',
+      duration_ms: 5,
+      files_read: 0,
+      web_searches: 0,
+    })
+  })
+  // Still awaiting run.optimize response.
+  await expect(dialog.getByText(/Researching/)).toBeVisible()
+
+  await page.evaluate(() => window.collideFake.release('run.optimize'))
+  await expect(dialog.getByText('claude was not found on PATH')).toBeVisible()
+  await expect(dialog.getByText(/Researching/)).toHaveCount(0)
 })

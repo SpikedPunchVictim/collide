@@ -210,6 +210,8 @@ fn fake_agent_returns_checked_options_without_modifying_repo_or_store() {
     assert!(argv.iter().any(|a| a == "--restricted"));
     assert!(argv.iter().any(|a| a == "--no-session-persistence"));
     assert_eq!(value_after(&argv, "--max-budget-usd").as_deref(), Some("0.5"));
+    assert!(argv.iter().any(|a| a == "--strict-mcp-config"));
+    assert!(value_after(&argv, "--mcp-config").is_some_and(|p| p.ends_with("/mcp.json")));
     let tools = value_after(&argv, "--tools").unwrap();
     for forbidden in ["Bash", "Edit", "Write", "NotebookEdit"] {
         assert!(!tools.contains(forbidden), "{forbidden} leaked into --tools: {tools}");
@@ -340,4 +342,38 @@ fn cancel_stops_a_running_agent_and_no_time_limit_bypasses_timeout() {
     let outcome = run_optimize(&host, &live, &plan);
     assert!(matches!(outcome.end, OptimizeEnd::Cancelled {}));
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn build_step_facts_keeps_specific_bash_row_isolated_from_other_bash_rows() {
+    let calls = vec![
+        ToolCallRow {
+            phase: "implement".into(),
+            call_id: "c1".into(),
+            tool: Some("Bash".into()),
+            command: Some("cargo test".into()),
+            started_ms: 1000,
+            ended_ms: Some(11_000),
+            failed: false,
+            refused: false,
+        },
+        ToolCallRow {
+            phase: "implement".into(),
+            call_id: "c2".into(),
+            tool: Some("Bash".into()),
+            command: Some("pnpm test".into()),
+            started_ms: 12_000,
+            ended_ms: Some(15_000),
+            failed: true,
+            refused: false,
+        },
+    ];
+    let (facts, prompt) =
+        build_step_facts("r-1", Some("implement"), "Bash · cargo", Some("Bash"), &calls, &[]);
+    assert!(
+        facts.contains("1 call in r-1's phase implement, 10.0 s in all (76% of tool time), slowest 10.0 s, 0 errors."),
+        "unexpected facts: {facts}"
+    );
+    assert!(prompt.contains("- cargo test"), "missing cargo command: {prompt}");
+    assert!(!prompt.contains("pnpm"), "pnpm row leaked into cargo prompt: {prompt}");
 }

@@ -1,10 +1,11 @@
 // The Optimize… dialog (ts-0448-az; 0.11; notes 24, 27 and 28).
 // Asks the board's Claude agent (read-only, no write tools, no Bash) for checked options to speed up a breakdown row.
 // "No spend cap" and "No time limit" reset to off every time this dialog mounts/opens.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { useAskToOpen } from '../markdown/ExternalLinks.tsx'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import type { BreakdownRow } from './breakdown.ts'
 import {
@@ -35,10 +36,17 @@ export interface OptimizeDialogProps {
 
 export function OptimizeDialog({ owner, board, run, phase, row, onClose }: OptimizeDialogProps) {
   const [state, setState] = useState<OptimizePhase>(initialOptimizePhase)
+  const phaseRef = useRef<OptimizePhase>(state)
+  phaseRef.current = state
+  // Buffer outcomes that arrive while run.optimize is still awaiting its RPC response.
+  const earlyOutcomes = useRef<Map<string, OptimizeOutcome>>(new Map())
 
   useEffect(() => {
     // Always reset the two lift checkboxes when opened for a new step/run.
-    setState(initialOptimizePhase())
+    earlyOutcomes.current.clear()
+    const next = initialOptimizePhase()
+    phaseRef.current = next
+    setState(next)
   }, [board, run, phase, row.name])
 
   useEffect(() => {
@@ -48,6 +56,10 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
       .subscribe((event) => {
         if (event.method !== 'run.optimize_done') return
         const outcome = event.params
+        if (phaseRef.current.kind === 'starting') {
+          earlyOutcomes.current.set(outcome.optimize_id, outcome)
+          return
+        }
         setState((current) => {
           if (current.kind !== 'running' || current.started.optimize_id !== outcome.optimize_id) {
             return current
@@ -61,6 +73,7 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
       })
     return () => {
       gone = true
+      earlyOutcomes.current.clear()
       stop?.()
     }
   }, [owner])
@@ -68,7 +81,10 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   const start = async () => {
     if (state.kind !== 'form') return
     const form = state.form
-    setState({ kind: 'starting', form })
+    earlyOutcomes.current.clear()
+    const starting: OptimizePhase = { kind: 'starting', form }
+    phaseRef.current = starting
+    setState(starting)
     try {
       const started = await owner.rpc('run.optimize', {
         board,
@@ -80,9 +96,17 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
         no_time_limit: form.noTimeLimit,
         web_search: form.webSearch,
       })
-      setState({ kind: 'running', started })
+      const buffered = earlyOutcomes.current.get(started.optimize_id)
+      earlyOutcomes.current.delete(started.optimize_id)
+      const next: OptimizePhase =
+        buffered !== undefined ? { kind: 'done', outcome: buffered } : { kind: 'running', started }
+      phaseRef.current = next
+      setState(next)
     } catch (failure) {
-      setState({ kind: 'form', form, error: toOwnerError(failure).message })
+      earlyOutcomes.current.clear()
+      const next: OptimizePhase = { kind: 'form', form, error: toOwnerError(failure).message }
+      phaseRef.current = next
+      setState(next)
     }
   }
 
@@ -101,7 +125,10 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   }
 
   const reopen = () => {
-    setState({ kind: 'form', form: initialOptimizeForm(), error: null })
+    earlyOutcomes.current.clear()
+    const next: OptimizePhase = { kind: 'form', form: initialOptimizeForm(), error: null }
+    phaseRef.current = next
+    setState(next)
   }
 
   return (
@@ -241,6 +268,7 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
 }
 
 function OptimizeResult({ outcome }: { readonly outcome: OptimizeOutcome }) {
+  const ask = useAskToOpen()
   const meta = `${optimizeDurationWords(outcome.duration_ms)} · ${optimizeCostWords(outcome.cost)} · ${outcome.files_read} files read · ${outcome.web_searches} web searches`
   const { end } = outcome
   if (end.type === 'stopped_at_budget') {
@@ -340,9 +368,14 @@ function OptimizeResult({ outcome }: { readonly outcome: OptimizeOutcome }) {
                         <span key={`${id}-s-${sidx}`}>
                           {sidx > 0 ? ', ' : ''}
                           {safe !== null ? (
-                            <a href={safe} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                            <button
+                              type="button"
+                              title={safe}
+                              className="underline underline-offset-2"
+                              onClick={() => ask(safe)}
+                            >
                               {sourceLabel(src)}
-                            </a>
+                            </button>
                           ) : (
                             <code>{shownText(src)}</code>
                           )}
@@ -365,9 +398,14 @@ function OptimizeResult({ outcome }: { readonly outcome: OptimizeOutcome }) {
               <span key={`all-s-${sidx}`}>
                 {sidx > 0 ? ', ' : ''}
                 {safe !== null ? (
-                  <a href={safe} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                  <button
+                    type="button"
+                    title={safe}
+                    className="underline underline-offset-2"
+                    onClick={() => ask(safe)}
+                  >
                     {sourceLabel(src)}
-                  </a>
+                  </button>
                 ) : (
                   <code>{shownText(src)}</code>
                 )}

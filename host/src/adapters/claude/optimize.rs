@@ -8,6 +8,7 @@
 //!   --model <model>
 //!   --setting-sources ""                      # `config: user` passes `user` instead
 //!   --settings <optimize dir>/settings.json
+//!   --mcp-config <optimize dir>/mcp.json --strict-mcp-config
 //!   [--add-dir <folder>]...                   # one per readable folder after the first
 //!   --permission-prompts none
 //!   --restricted
@@ -18,7 +19,7 @@
 //!   [--max-budget-usd <budget>]
 //! ```
 
-use super::launch::{SETTINGS_FILE, SUBPROCESS_SCRUB_VAR, invalid, safe};
+use super::launch::{MCP_FILE, SETTINGS_FILE, SUBPROCESS_SCRUB_VAR, invalid, safe};
 use super::{PROGRAM, env_strip};
 use crate::atomic_write::{AtomicError, Step as AtomicStep, write_atomically};
 use crate::file_run::find_on_path;
@@ -87,7 +88,7 @@ pub struct OptimizeProfile {
     pub budget_usd: Option<f64>,
     /// Whether to add `WebSearch` to `--tools` and `--allowedTools`.
     pub web_search: bool,
-    /// Optimize's own folder outside the repo, where `settings.json` lives.
+    /// Optimize's own folder outside the repo, where `settings.json` and `mcp.json` live.
     pub dir: PathBuf,
 }
 
@@ -138,7 +139,7 @@ pub fn optimize_launch_spec(profile: &OptimizeProfile) -> Result<LaunchSpec, Lau
     let Some((first, extra)) = profile.read.split_first() else {
         return invalid("Optimize has no readable folder to run in".into());
     };
-    let settings_path = absolute("the optimize folder", &profile.dir.join(SETTINGS_FILE))?;
+    let opt_file = |name: &str| absolute("the optimize folder", &profile.dir.join(name));
     let tools = allowed_tools(profile.web_search).join(",");
 
     let mut argv: Vec<String> = HEAD.map(String::from).to_vec();
@@ -147,7 +148,10 @@ pub fn optimize_launch_spec(profile: &OptimizeProfile) -> Result<LaunchSpec, Lau
         "--setting-sources".into(),
         setting_sources(profile.config).into(),
         "--settings".into(),
-        settings_path,
+        opt_file(SETTINGS_FILE)?,
+        "--mcp-config".into(),
+        opt_file(MCP_FILE)?,
+        "--strict-mcp-config".into(),
     ]);
     absolute("the first readable folder", first)?;
     for folder in extra {
@@ -179,7 +183,8 @@ pub fn optimize_launch_spec(profile: &OptimizeProfile) -> Result<LaunchSpec, Lau
     })
 }
 
-/// Writes `settings.json` (`{"autoMemoryEnabled":false}`) into `dir` (mode 0700 / 0600).
+/// Writes `settings.json` (`{"autoMemoryEnabled":false}`) and empty `mcp.json` (`{"mcpServers":{}}`)
+/// into `dir` (mode 0700 / 0600).
 pub fn write_optimize_settings(dir: &Path) -> Result<(), AtomicError> {
     DirBuilder::new()
         .recursive(true)
@@ -191,9 +196,12 @@ pub fn write_optimize_settings(dir: &Path) -> Result<(), AtomicError> {
             path: dir.to_path_buf(),
             source,
         })?;
-    let bytes = serde_json::to_vec(&json!({ "autoMemoryEnabled": false }))
+    let settings = serde_json::to_vec(&json!({ "autoMemoryEnabled": false }))
         .expect("a JSON value always serializes");
-    write_atomically(dir, SETTINGS_FILE, &bytes, FILE_MODE, |file| file)
+    write_atomically(dir, SETTINGS_FILE, &settings, FILE_MODE, |file| file)?;
+    let mcp = serde_json::to_vec(&json!({ "mcpServers": {} }))
+        .expect("a JSON value always serializes");
+    write_atomically(dir, MCP_FILE, &mcp, FILE_MODE, |file| file)
 }
 
 /// Removes the temporary Optimize folder at `dir` if it exists.
@@ -267,26 +275,78 @@ mod tests {
     #[test]
     fn launch_line_has_only_read_tools_and_no_write_or_bash() {
         let dir = PathBuf::from("/tmp/collide-opt-test");
-        for web_search in [false, true] {
-            let spec = optimize_launch_spec(&profile(&dir, web_search, Some(0.5))).unwrap();
-            let expected = if web_search {
-                "Read,Grep,Glob,WebSearch"
-            } else {
-                "Read,Grep,Glob"
-            };
-            assert_eq!(value_of(&spec.argv, "--tools"), Some(expected));
-            assert_eq!(value_of(&spec.argv, "--allowedTools"), Some(expected));
-            assert_eq!(value_of(&spec.argv, "--permission-prompts"), Some("none"));
-            assert!(spec.argv.iter().any(|a| a == "--restricted"));
-            assert!(spec.argv.iter().any(|a| a == "--no-session-persistence"));
-            assert_eq!(value_of(&spec.argv, "--max-budget-usd"), Some("0.5"));
-            assert!(!spec.argv.iter().any(|a| a == "--mcp-config"));
+        let expected_mcp = dir.join("opt").join(MCP_FILE);
+        for config in [RoleConfig::None, RoleConfig::User] {
+            for web_search in [false, true] {
+                let mut p = profile(&dir, web_search, Some(0.5));
+                p.config = config;
+                let spec = optimize_launch_spec(&p).unwrap();
+                let expected = if web_search {
+                    "Read,Grep,Glob,WebSearch"
+                } else {
+                    "Read,Grep,Glob"
+                };
+                assert_eq!(value_of(&spec.argv, "--tools"), Some(expected));
+                assert_eq!(value_of(&spec.argv, "--allowedTools"), Some(expected));
+                assert_eq!(value_of(&spec.argv, "--permission-prompts"), Some("none"));
+                assert!(spec.argv.iter().any(|a| a == "--restricted"));
+                assert!(spec.argv.iter().any(|a| a == "--no-session-persistence"));
+                assert_eq!(value_of(&spec.argv, "--max-budget-usd"), Some("0.5"));
+                assert_eq!(
+                    value_of(&spec.argv, "--mcp-config"),
+                    expected_mcp.to_str()
+                );
+                assert!(spec.argv.iter().any(|a| a == "--strict-mcp-config"));
+                assert_eq!(
+                    value_of(&spec.argv, "--setting-sources"),
+                    Some(match config {
+                        RoleConfig::User => "user",
+                        RoleConfig::None | RoleConfig::Lean => "",
+                    })
+                );
 
-            let tools = value_of(&spec.argv, "--tools").unwrap();
-            for forbidden in ["Bash", "Edit", "Write", "NotebookEdit", "MultiEdit", "PowerShell"] {
-                assert!(!tools.contains(forbidden), "{forbidden} found in {tools}");
+                let tools = value_of(&spec.argv, "--tools").unwrap();
+                for forbidden in ["Bash", "Edit", "Write", "NotebookEdit", "MultiEdit", "PowerShell"] {
+                    assert!(!tools.contains(forbidden), "{forbidden} found in {tools}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn write_optimize_settings_writes_empty_mcp_config_mode_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "collide-opt-settings-{}-{stamp}",
+            std::process::id()
+        ));
+        write_optimize_settings(&dir).unwrap();
+
+        let mcp_path = dir.join(MCP_FILE);
+        assert_eq!(
+            fs::read_to_string(&mcp_path).unwrap(),
+            r#"{"mcpServers":{}}"#
+        );
+        assert_eq!(
+            fs::metadata(&mcp_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let settings_path = dir.join(SETTINGS_FILE);
+        assert_eq!(
+            fs::read_to_string(&settings_path).unwrap(),
+            r#"{"autoMemoryEnabled":false}"#
+        );
+        assert_eq!(
+            fs::metadata(&settings_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
