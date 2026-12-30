@@ -890,13 +890,20 @@ struct Shared {
     /// memory only: a window says it again within seconds.
     desk_views: Mutex<BTreeMap<String, DeskView>>,
     /// Turn-end checkout watchers for boards whose Desk has opened, keyed by canonical main checkout path (ts-0460-db).
-    desk_watches: Mutex<BTreeMap<PathBuf, crate::desk_watch::DeskWatch>>,
+    desk_watches: Mutex<BTreeMap<PathBuf, ActiveDeskWatch>>,
+    /// Synchronizes Collide's own checkout commits/merges/writes with `check_desk_turn` (ts-0460-db).
+    desk_mutation_gate: Arc<crate::desk_watch::DeskMutationGate>,
     /// Desk phase keys (`<run>/<phase>`) that already have a transcript turn-end watcher thread (ts-0460-db).
     desk_turn_watchers: Mutex<BTreeSet<String>>,
     /// Weak self-handle so background watchers spawned from `desk_open` do not keep `Shared` alive (ts-0460-db).
     self_weak: std::sync::OnceLock<Weak<Shared>>,
     /// [`DaemonOptions::listener_check`], lent to an ACP ask.
     listener_check: ListenerCheck,
+}
+
+struct ActiveDeskWatch {
+    owner: PhaseKey,
+    watch: crate::desk_watch::DeskWatch,
 }
 
 impl Shared {
@@ -916,10 +923,19 @@ impl Shared {
         let canonical = write_guard::canonical(root);
         {
             let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
-            if !watches.contains_key(&canonical) {
+            let same_owner = watches
+                .get(&canonical)
+                .is_some_and(|active| active.owner == *phase_key);
+            if !same_owner {
                 match crate::desk_watch::DeskWatch::with_git_env(&canonical, self.git_env.clone()) {
                     Ok(watch) => {
-                        watches.insert(canonical.clone(), watch);
+                        watches.insert(
+                            canonical.clone(),
+                            ActiveDeskWatch {
+                                owner: phase_key.clone(),
+                                watch,
+                            },
+                        );
                     }
                     Err(error) => {
                         self.log.line(&format!(
@@ -935,19 +951,19 @@ impl Shared {
         else {
             return;
         };
+        let Some(weak) = self.self_weak.get().cloned() else {
+            return;
+        };
         let watch_key = format!("{}/{}", phase_key.run, phase_key.phase);
         {
             let mut watched = self
                 .desk_turn_watchers
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if !watched.insert(watch_key) {
+            if !watched.insert(watch_key.clone()) {
                 return;
             }
         }
-        let Some(weak) = self.self_weak.get().cloned() else {
-            return;
-        };
         let board = board.to_string();
         let phase_key = phase_key.clone();
         let mut offset = std::fs::metadata(&transcript).map(|m| m.len()).unwrap_or(0);
@@ -990,13 +1006,29 @@ impl Shared {
                     }
                 }
                 if saw_turn_end
-                    && let Err(error) = shared.check_desk_turn(&board, &canonical)
+                    && let Err(error) = shared.check_desk_turn(&board, &canonical, Some(&phase_key))
                 {
                     shared.log.line(&format!(
                         "board {board}: Desk checkout turn-end check failed: {error}"
                     ));
                 }
                 if !live {
+                    let mut watches = shared
+                        .desk_watches
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if watches
+                        .get(&canonical)
+                        .is_some_and(|active| active.owner == phase_key)
+                    {
+                        watches.remove(&canonical);
+                    }
+                    drop(watches);
+                    shared
+                        .desk_turn_watchers
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&watch_key);
                     break;
                 }
             }
@@ -1006,8 +1038,8 @@ impl Shared {
     fn note_own_commit(&self, checkout: &Path, commit: &str) {
         let canonical = write_guard::canonical(checkout);
         let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(watch) = watches.get_mut(&canonical)
-            && let Err(error) = watch.note_own_commit(commit)
+        if let Some(active) = watches.get_mut(&canonical)
+            && let Err(error) = active.watch.note_own_commit(commit)
         {
             self.log.line(&format!(
                 "checkout {}: could not note own commit `{commit}` for Desk watch: {error}",
@@ -1019,8 +1051,8 @@ impl Shared {
     fn note_own_merge(&self, checkout: &Path, before: &str, after: &str) {
         let canonical = write_guard::canonical(checkout);
         let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(watch) = watches.get_mut(&canonical)
-            && let Err(error) = watch.note_own_merge(before, after)
+        if let Some(active) = watches.get_mut(&canonical)
+            && let Err(error) = active.watch.note_own_merge(before, after)
         {
             self.log.line(&format!(
                 "checkout {}: could not note own merge `{before}..{after}` for Desk watch: {error}",
@@ -1032,8 +1064,8 @@ impl Shared {
     fn note_own_write(&self, root: &Path, files: &[String]) {
         let canonical = write_guard::canonical(root);
         let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(watch) = watches.get_mut(&canonical)
-            && let Err(error) = watch.note_own_write(files)
+        if let Some(active) = watches.get_mut(&canonical)
+            && let Err(error) = active.watch.note_own_write(files)
         {
             self.log.line(&format!(
                 "checkout {}: could not note own write for Desk watch: {error}",
@@ -1048,15 +1080,27 @@ impl Shared {
         &self,
         board: &str,
         root: &Path,
+        owner: Option<&PhaseKey>,
     ) -> Result<crate::desk_watch::DeskTurnReport, String> {
         let canonical = write_guard::canonical(root);
+        let _check_guard = self.desk_mutation_gate.begin_check(&canonical);
         let report = {
             let mut watches = self.desk_watches.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(watch) = watches.get_mut(&canonical) else {
+            let Some(active) = watches.get_mut(&canonical) else {
                 return Err(format!("no Desk watch is active for board `{board}`"));
             };
-            watch.end_turn()?
+            if let Some(expected_owner) = owner
+                && active.owner != *expected_owner
+            {
+                return Ok(crate::desk_watch::DeskTurnReport {
+                    files: Vec::new(),
+                    more: 0,
+                    note: crate::desk_watch::TURN_CHECK_NOTE.to_string(),
+                });
+            }
+            active.watch.end_turn()?
         };
+        drop(_check_guard);
         if report.is_empty() {
             return Ok(report);
         }
@@ -1066,7 +1110,7 @@ impl Shared {
         self.log.line(&format!("board {board}: {title}"));
         let now_ms = self.clocks.read(Clock::Wall).nanos / 1_000_000;
         let id = unique_id("ev", now_ms);
-        if let Ok(event) = crate::events_feed::build_event(
+        match crate::events_feed::build_event(
             id,
             crate::events_feed::PostBoardEventInput {
                 board: board.to_string(),
@@ -1080,17 +1124,22 @@ impl Shared {
             now_ms,
             None,
         ) {
-            let path = self.paths.runs_dir.with_file_name("events.jsonl");
-            let saved = {
-                let _guard = self.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
-                crate::events_feed::append_event(&path, &event)
-            };
-            match saved {
-                Ok(()) => self.hub.publish_board_event(event_to_wire(event)),
-                Err(error) => self.log.line(&format!(
-                    "board {board}: could not record Desk checkout warning event: {error}"
-                )),
+            Ok(event) => {
+                let path = self.paths.runs_dir.with_file_name("events.jsonl");
+                let saved = {
+                    let _guard = self.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::events_feed::append_event(&path, &event)
+                };
+                match saved {
+                    Ok(()) => self.hub.publish_board_event(event_to_wire(event)),
+                    Err(error) => self.log.line(&format!(
+                        "board {board}: could not record Desk checkout warning event: {error}"
+                    )),
+                }
             }
+            Err(error) => self.log.line(&format!(
+                "board {board}: could not build Desk checkout warning event: {error}"
+            )),
         }
         Ok(report)
     }
@@ -1604,6 +1653,7 @@ impl Daemon {
             group_advance_lock: Mutex::new(()),
             desk_views: Mutex::default(),
             desk_watches: Mutex::default(),
+            desk_mutation_gate: Arc::default(),
             desk_turn_watchers: Mutex::default(),
             self_weak: std::sync::OnceLock::new(),
             listener_check,
@@ -1614,6 +1664,24 @@ impl Daemon {
         shared
             .file_runs
             .set_task_ops(Arc::new(DaemonTaskOps(Arc::downgrade(&shared))));
+        // Restart Desk checkout watches and turn-end watchers for live Desk sessions adopted on startup (ts-0460-db).
+        for key in shared.phases.live_keys() {
+            if let Some(adopted) = crate::desk::adopted_desk(&shared.phases, &key) {
+                let watch_home = shared
+                    .config
+                    .lines()
+                    .home()
+                    .map(Path::to_path_buf)
+                    .or_else(|| home.as_deref().map(PathBuf::from));
+                shared.start_desk_watch(
+                    &adopted.board,
+                    &adopted.root,
+                    watch_home.as_deref(),
+                    &adopted.session_id,
+                    &adopted.key,
+                );
+            }
+        }
 
         let capturing = shared.clone();
         spawn_named("collide-env-capture", move || {
@@ -1748,7 +1816,7 @@ impl Daemon {
         board: &str,
     ) -> Result<crate::desk_watch::DeskTurnReport, String> {
         let root = board_root(&self.shared, board).map_err(|error| error.message)?;
-        self.shared.check_desk_turn(board, Path::new(&root))
+        self.shared.check_desk_turn(board, Path::new(&root), None)
     }
 
     /// The newest base environment, as a value a phase copies. `None` until the first capture ends.
@@ -2083,9 +2151,11 @@ fn task_record(
         [one] => format!("Record {one}"),
         many => format!("Record {} task files", many.len()),
     };
+    let _watch_guard = shared.desk_mutation_gate.enter(&root);
     let commit = record_touched(&root, None, &files, &message)
         .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
     shared.note_own_commit(&root, &commit);
+    drop(_watch_guard);
     Ok(serde_json::to_value(TaskRecordResult { commit }).expect("a result is JSON"))
 }
 
@@ -2095,6 +2165,7 @@ fn commit_root_write(shared: &Shared, checkout: &Path, result: &ApplyResult, op:
     if let ApplyResult::Ok { files, .. } = result
         && !files.is_empty()
     {
+        let _watch_guard = shared.desk_mutation_gate.enter(checkout);
         let message = format!("Apply `{op}`");
         match record_touched(checkout, None, files, &message) {
             Ok(commit) => shared.note_own_commit(checkout, &commit),
@@ -2111,6 +2182,7 @@ fn commit_write(shared: &Shared, checkout: &Path, result: &ApplyResult, commit: 
     if let ApplyResult::Ok { files, .. } = result
         && !files.is_empty()
     {
+        let _watch_guard = shared.desk_mutation_gate.enter(checkout);
         match record_touched(checkout, Some(&commit.line), files, &commit.message) {
             Ok(hash) => shared.note_own_commit(checkout, &hash),
             Err(error) => shared
@@ -4014,6 +4086,12 @@ fn run_preview(shared: &Shared, params: &serde_json::Value) -> Result<serde_json
 struct DaemonTaskOps(Weak<Shared>);
 
 impl BoardTaskOps for DaemonTaskOps {
+    fn pause_desk_watch(&self, checkout: &Path) -> Option<Box<dyn Send>> {
+        self.0
+            .upgrade()
+            .map(|shared| Box::new(shared.desk_mutation_gate.enter(checkout)) as Box<dyn Send>)
+    }
+
     fn note_own_merge(&self, checkout: &Path, before: &str, after: &str) {
         if let Some(shared) = self.0.upgrade() {
             shared.note_own_merge(checkout, before, after);
@@ -7618,8 +7696,11 @@ fn board_promote_ruling(
 ) -> Result<serde_json::Value, RpcError> {
     let params: BoardPromoteRulingParams = read_params("board.promote_ruling", params)?;
     refuse_agent(session, "add to a repo's instructions")?;
+    let repo_root = pack_board(shared, &params.board)?;
+    let target_rel_path = params.file.clone();
+    let _watch_guard = shared.desk_mutation_gate.enter(&repo_root);
     let written = promote_to_instructions(&PromoteRequest {
-        repo_root: pack_board(shared, &params.board)?,
+        repo_root: repo_root.clone(),
         target_rel_path: params.file,
         rule_text: params.rule,
         source_label: params.source,
@@ -7637,6 +7718,18 @@ fn board_promote_ruling(
         };
         RpcError::new(code, error.to_string())
     })?;
+    if let Some(sha) = &written.commit {
+        shared.note_own_commit(&repo_root, sha);
+    } else if written.added {
+        let rel = written
+            .file_path
+            .strip_prefix(&repo_root)
+            .ok()
+            .and_then(|p| p.to_str())
+            .unwrap_or(&target_rel_path);
+        shared.note_own_write(&repo_root, &[rel.to_string()]);
+    }
+    drop(_watch_guard);
     Ok(serde_json::to_value(BoardPromoteRulingResult {
         bullet: written.bullet,
         added: written.added,
@@ -9432,6 +9525,14 @@ fn apply_and_record(
     source: &Source,
     apply: &ApplyParams,
 ) -> Result<ApplyResult, SourceError> {
+    let main_root = if source.checkout_of(apply).is_none() {
+        board_root(shared, board).ok().map(PathBuf::from)
+    } else {
+        None
+    };
+    let _watch_guard = main_root
+        .as_deref()
+        .map(|root| shared.desk_mutation_gate.enter(root));
     let corpus = shared.corpora.get().and_then(|corpora| corpora.get(board));
     let _gate = corpus.as_ref().map(|corpus| corpus.gate());
     let result = source.apply(&told_who_asked(shared, &actor, apply))?;
@@ -9439,8 +9540,17 @@ fn apply_and_record(
         task, items, files, ..
     } = &result
     {
-        if actor.kind == ActorKind::Person && source.checkout_of(apply).is_none() {
-            remember_unrecorded(shared, board, files);
+        if source.checkout_of(apply).is_none() {
+            if actor.kind == ActorKind::Person {
+                remember_unrecorded(shared, board, files);
+            } else if !files.is_empty() {
+                match main_root.as_deref() {
+                    Some(root) => shared.note_own_write(root, files),
+                    None => shared.log.line(&format!(
+                        "board {board}: could not note own write for Desk watch: board root unavailable"
+                    )),
+                }
+            }
         }
         for effect in items {
             let event = changed_event(

@@ -159,6 +159,58 @@ fn open_as(
     })
 }
 
+/// Metadata recovered from a live board Desk session's persisted shim spec (excluding planning sessions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdoptedDesk {
+    pub key: PhaseKey,
+    pub board: String,
+    pub root: PathBuf,
+    pub session_id: String,
+}
+
+/// Reads the board, checkout root, and Claude session id from a live board Desk phase directory.
+/// Returns `None` for non-Desk phases, planning sessions, or specs missing required fields.
+pub fn adopted_desk(phases: &Phases, key: &PhaseKey) -> Option<AdoptedDesk> {
+    if !is_desk(key) {
+        return None;
+    }
+    let text = fs::read(phases.phase_dir(key).join(shim_files::SPEC)).ok()?;
+    let spec: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let is_planning = spec
+        .get("env")
+        .and_then(|e| e.get(PLAN_SESSION_VAR))
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|v| !v.is_empty());
+    if is_planning {
+        return None;
+    }
+    let board = spec
+        .get("env")
+        .and_then(|e| e.get(crate::desk_cli::BOARD_ENV))
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| key.run.strip_prefix(PREFIX).map(str::to_string))?;
+    let root = spec
+        .get("cwd")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)?;
+    let session_id = spec
+        .get("args")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|args| args.get(1))
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)?;
+    Some(AdoptedDesk {
+        key: key.clone(),
+        board,
+        root,
+        session_id,
+    })
+}
+
 /// Takes every Desk that a daemon before this one started, and that still runs, to be a Desk. Called before the daemon
 /// takes a connection.
 pub fn know_again(phases: &Phases, desks: &Desks) -> Vec<PhaseKey> {

@@ -16,6 +16,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// Explanation carried on every non-empty [`DeskTurnReport`].
 pub const TURN_CHECK_NOTE: &str =
@@ -72,26 +73,194 @@ impl DeskTurnReport {
         self.files.is_empty() && self.more == 0
     }
 
-    /// Formats the report as a Markdown body suitable for a board event.
+    /// Formats the report as a Markdown body bounded by [`crate::events_feed::MAX_BODY_BYTES`].
     pub fn format_markdown(&self) -> String {
-        let mut out = String::new();
-        out.push_str(&self.note);
+        self.format_markdown_within(crate::events_feed::MAX_BODY_BYTES)
+    }
+
+    /// Formats the report as a Markdown body that never exceeds `max_bytes` (on valid UTF-8 boundaries).
+    ///
+    /// When the full diffs exceed `max_bytes`, the note, changed file listing, and an explicit truncation indicator
+    /// are preserved, followed by as much diff content as fits.
+    pub fn format_markdown_within(&self, max_bytes: usize) -> String {
+        let mut full = String::new();
+        full.push_str(&self.note);
         for file in &self.files {
-            out.push_str(&format!("\n\n### `{}` ({})\n\n", file.path, file.status.as_str()));
-            out.push_str("```diff\n");
-            out.push_str(&file.diff);
+            full.push_str(&format!("\n\n### `{}` ({})\n\n", file.path, file.status.as_str()));
+            full.push_str("```diff\n");
+            full.push_str(&file.diff);
             if !file.diff.ends_with('\n') {
-                out.push('\n');
+                full.push('\n');
             }
-            out.push_str("```");
+            full.push_str("```");
             if file.truncated {
-                out.push_str("\n\n_Diff truncated._");
+                full.push_str("\n\n_Diff truncated._");
             }
         }
         if self.more > 0 {
-            out.push_str(&format!("\n\nAnd {} more changed file(s).", self.more));
+            full.push_str(&format!("\n\nAnd {} more changed file(s).", self.more));
         }
+        if full.len() <= max_bytes {
+            return full;
+        }
+
+        const TRUNC_NOTICE: &str = "\n\n_Output truncated to fit event body limit._";
+        const DIFF_TRUNC_SUFFIX: &str = "\n```\n\n_Diff truncated._";
+
+        let mut footer = String::new();
+        if self.more > 0 {
+            footer.push_str(&format!("\n\nAnd {} more changed file(s).", self.more));
+        }
+        footer.push_str(TRUNC_NOTICE);
+
+        let mut summary = String::new();
+        summary.push_str(&self.note);
+        if !self.files.is_empty() {
+            summary.push_str("\n\nChanged files:");
+            for file in &self.files {
+                summary.push_str(&format!("\n- `{}` ({})", file.path, file.status.as_str()));
+            }
+        }
+
+        if summary.len().saturating_add(footer.len()) > max_bytes {
+            if footer.len() >= max_bytes {
+                let (trimmed, _) =
+                    truncate_utf8(TRUNC_NOTICE.trim_start().to_string(), max_bytes);
+                return trimmed;
+            }
+            let (mut out, _) = truncate_utf8(summary, max_bytes - footer.len());
+            out.push_str(&footer);
+            return out;
+        }
+
+        let mut out = summary;
+        let budget = max_bytes - footer.len();
+        for file in &self.files {
+            let prefix = format!(
+                "\n\n### `{}` ({})\n\n```diff\n",
+                file.path,
+                file.status.as_str()
+            );
+            let mut body = file.diff.clone();
+            if !body.ends_with('\n') {
+                body.push('\n');
+            }
+            let full_suffix = if file.truncated {
+                "```\n\n_Diff truncated._"
+            } else {
+                "```"
+            };
+            let full_len = prefix.len() + body.len() + full_suffix.len();
+            if out.len() + full_len <= budget {
+                out.push_str(&prefix);
+                out.push_str(&body);
+                out.push_str(full_suffix);
+                continue;
+            }
+            let min_needed = prefix.len() + DIFF_TRUNC_SUFFIX.len();
+            if out.len() + min_needed < budget {
+                let avail = budget - out.len() - min_needed;
+                let (mut snippet, _) = truncate_utf8(file.diff.clone(), avail);
+                while snippet.ends_with('\n') {
+                    snippet.pop();
+                }
+                if !snippet.is_empty() {
+                    out.push_str(&prefix);
+                    out.push_str(&snippet);
+                    out.push_str(DIFF_TRUNC_SUFFIX);
+                }
+            }
+            break;
+        }
+        out.push_str(&footer);
+        debug_assert!(out.len() <= max_bytes);
         out
+    }
+}
+
+#[derive(Default)]
+struct GateState {
+    in_flight: BTreeMap<PathBuf, usize>,
+    checking: BTreeSet<PathBuf>,
+}
+
+/// Synchronizes Collide's own checkout mutations (`record`, `integrate`, `promote`, provider writes) with
+/// [`DeskWatch::end_turn`] checks so the turn watcher never inspects a checkout between a mutation and its
+/// `note_own_*` registration (ts-0460-db).
+///
+/// Re-entrant for nested mutations on the same checkout: `enter` only waits while a read-only turn check is
+/// actively running on that checkout (when `in_flight == 0`).
+#[derive(Default)]
+pub struct DeskMutationGate {
+    state: Mutex<GateState>,
+    cv: Condvar,
+}
+
+impl DeskMutationGate {
+    /// Marks a Collide mutation in progress on `checkout` until the returned guard is dropped.
+    pub fn enter(self: &Arc<Self>, checkout: &Path) -> DeskMutationGuard {
+        let key = crate::write_guard::canonical(checkout);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while state.checking.contains(&key) {
+            state = self.cv.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        *state.in_flight.entry(key.clone()).or_insert(0) += 1;
+        DeskMutationGuard {
+            gate: Arc::clone(self),
+            key,
+        }
+    }
+
+    /// Waits for all in-flight Collide mutations (and any concurrent check) on `checkout` to finish,
+    /// then holds off new mutations until the returned guard is dropped.
+    pub fn begin_check(self: &Arc<Self>, checkout: &Path) -> DeskCheckGuard {
+        let key = crate::write_guard::canonical(checkout);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while state.in_flight.contains_key(&key) || state.checking.contains(&key) {
+            state = self.cv.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        state.checking.insert(key.clone());
+        DeskCheckGuard {
+            gate: Arc::clone(self),
+            key,
+        }
+    }
+}
+
+/// Guard returned by [`DeskMutationGate::enter`].
+pub struct DeskMutationGuard {
+    gate: Arc<DeskMutationGate>,
+    key: PathBuf,
+}
+
+impl Drop for DeskMutationGuard {
+    fn drop(&mut self) {
+        let mut state = self.gate.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut became_idle = false;
+        if let Some(count) = state.in_flight.get_mut(&self.key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                became_idle = true;
+            }
+        }
+        if became_idle {
+            state.in_flight.remove(&self.key);
+            self.gate.cv.notify_all();
+        }
+    }
+}
+
+/// Guard returned by [`DeskMutationGate::begin_check`].
+pub struct DeskCheckGuard {
+    gate: Arc<DeskMutationGate>,
+    key: PathBuf,
+}
+
+impl Drop for DeskCheckGuard {
+    fn drop(&mut self) {
+        let mut state = self.gate.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.checking.remove(&self.key);
+        self.gate.cv.notify_all();
     }
 }
 
@@ -101,6 +270,9 @@ enum FileState {
     File {
         oid: String,
         size: u64,
+        /// True when `oid` was read from a git commit/tree and therefore exists in `.git/objects`.
+        /// False for unpersisted worktree hashes (e.g. pre-turn dirty files or own writes above [`MAX_PATCH_BYTES`]).
+        in_git: bool,
         /// Cached only for baseline dirty files and own uncommitted writes up to [`MAX_PATCH_BYTES`],
         /// so diffs against a person's earlier edit need not write to `.git/objects`.
         bytes: Option<Vec<u8>>,
@@ -435,9 +607,13 @@ fn commits_between(
     let out = match from {
         Some(from) => {
             let exclude = format!("^{from}");
-            git_stdout(root, git_env, &["rev-list", "--reverse", &exclude, to])?
+            git_stdout(
+                root,
+                git_env,
+                &["rev-list", "--first-parent", "--reverse", &exclude, to],
+            )?
         }
-        None => git_stdout(root, git_env, &["rev-list", "--reverse", to])?,
+        None => git_stdout(root, git_env, &["rev-list", "--first-parent", "--reverse", to])?,
     };
     Ok(String::from_utf8_lossy(&out)
         .lines()
@@ -501,6 +677,7 @@ impl TreeEntry {
             Ok(FileState::File {
                 oid: self.oid.clone(),
                 size: 0,
+                in_git: true,
                 bytes: None,
             })
         }
@@ -638,6 +815,7 @@ fn read_worktree_states(
                 FileState::File {
                     oid: oid.trim().to_string(),
                     size: *size,
+                    in_git: false,
                     bytes,
                 },
             );
@@ -656,14 +834,16 @@ fn load_state_bytes(
     match state {
         FileState::Absent => Ok(Some(Vec::new())),
         FileState::File { bytes: Some(b), .. } => Ok(Some(b.clone())),
-        FileState::File { oid, .. } => {
+        FileState::File { oid, in_git, .. } => {
             if from_worktree {
                 fs::read(root.join(path))
                     .map(Some)
                     .map_err(|e| format!("could not read `{path}`: {e}"))
-            } else {
+            } else if *in_git {
                 let bytes = git_stdout(root, git_env, &["cat-file", "-p", oid])?;
                 Ok(Some(bytes))
+            } else {
+                Ok(None)
             }
         }
         FileState::Symlink { target } => Ok(Some(target.as_bytes().to_vec())),
@@ -768,6 +948,23 @@ fn build_diff(
         );
         let (diff, truncated) = truncate_utf8(diff, MAX_PATCH_BYTES);
         return Ok((status, diff, truncated));
+    }
+
+    if let FileState::File {
+        bytes: None,
+        in_git: false,
+        size,
+        ..
+    } = expected
+    {
+        let diff = if (*size as usize) > MAX_PATCH_BYTES {
+            format!(
+                "Diff unavailable: baseline file exceeded {MAX_PATCH_BYTES} bytes ({size} bytes).\n"
+            )
+        } else {
+            format!("Diff unavailable: baseline file could not be cached ({size} bytes).\n")
+        };
+        return Ok((status, diff, true));
     }
 
     let old_bytes = load_state_bytes(root, git_env, path, expected, false)?;

@@ -5,19 +5,31 @@ mod common;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::owner::{
-    Ack, DeskOpenParams, DeskOpenResult, EventListParams, EventListResult, RunTakeOverParams,
-    RunTakeOverResult, RunTerminalInputParams,
+    Ack, BoardPromoteRulingParams, BoardPromoteRulingResult, DeskOpenParams, DeskOpenResult,
+    EventListParams, EventListResult, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
+    TaskApplyParams, TaskApplyResult, TaskUnrecordedParams, TaskUnrecordedResult,
 };
-use collide_host::desk_watch::{DeskChangeKind, DeskWatch, TURN_CHECK_NOTE};
+use collide_core::provider::ApplyParams;
+use collide_host::auth::{Desks, ProcessTree};
+use collide_host::daemon::DaemonOptions;
+use collide_host::desk_watch::{
+    DeskChangeKind, DeskFileDiff, DeskMutationGate, DeskTurnReport, DeskWatch, TURN_CHECK_NOTE,
+};
+use collide_host::events_feed;
 use collide_host::record::record_touched;
+use collide_host::run_diff::MAX_PATCH_BYTES;
 use common::config_fixture::Fixture;
 use common::git_repo::GitRepo;
+use common::StopsAtThisTest;
 use common::{
     clean_shell_with_path, kill_child_of, signal_if_same, wait_until, write_executable,
 };
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 const ANSWER: Duration = Duration::from_secs(30);
@@ -330,6 +342,17 @@ while True:
         with open(transcript, "a") as f:
             f.write(json.dumps({"type": "assistant", "message": {"stop_reason": "end_turn"}}) + "\n")
         os.write(1, b"done;")
+    elif line == b"bigedit":
+        with open("big.txt", "w", encoding="utf-8") as f:
+            for i in range(2500):
+                f.write(f"line-{i:04d} éééééééééééééééééééééééééé\n")
+        with open(transcript, "a") as f:
+            f.write(json.dumps({"type": "assistant", "message": {"stop_reason": "end_turn"}}) + "\n")
+        os.write(1, b"bigdone;")
+    elif line == b"noop":
+        with open(transcript, "a") as f:
+            f.write(json.dumps({"type": "assistant", "message": {"stop_reason": "end_turn"}}) + "\n")
+        os.write(1, b"noopdone;")
     line = b""
 "#;
 
@@ -477,4 +500,782 @@ fn daemon_flags_desk_edit_and_ignores_earlier_edit_on_turn_end() {
     // Left as it is.
     assert_eq!(fs::read_to_string(work.join("app.txt")).unwrap(), "after\n");
     assert_eq!(fs::read_to_string(work.join("mine.txt")).unwrap(), "person edit\n");
+}
+
+struct DeskTree {
+    inner: StopsAtThisTest,
+    as_desk: Arc<AtomicBool>,
+}
+
+impl ProcessTree for DeskTree {
+    fn parent(&self, pid: u32) -> Option<u32> {
+        self.inner.parent(pid)
+    }
+    fn run_marker(&self, pid: u32) -> Option<String> {
+        self.inner.run_marker(pid)
+    }
+    fn is_desk(&self, pid: u32) -> bool {
+        pid == std::process::id() && self.as_desk.load(Ordering::SeqCst)
+    }
+    fn is_app(&self, pid: u32) -> bool {
+        self.inner.is_app(pid)
+    }
+}
+
+struct CleanupGuard(Vec<(u32, u64, PathBuf)>);
+
+impl CleanupGuard {
+    fn push(&mut self, pid: u32, dir: PathBuf) {
+        if let Some(started) = collide_host::sysproc::start_time_us(pid) {
+            self.0.push((pid, started, dir));
+        }
+    }
+}
+
+impl Drop for CleanupGuard {
+    fn drop(&mut self) {
+        for (pid, started, dir) in &self.0 {
+            signal_if_same(*pid, *started, collide_host::os::process::SIGKILL);
+            kill_child_of(dir);
+        }
+    }
+}
+
+fn configure_fake_desk(
+    desks: Arc<Desks>,
+    as_desk: Arc<AtomicBool>,
+    extra: impl FnOnce(&mut DaemonOptions) + 'static,
+) -> impl FnOnce(&mut DaemonOptions) + 'static {
+    move |options| {
+        let root = PathBuf::from(options.home.clone().expect("fixture sets home"));
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        write_executable(&bin.join("claude"), FAKE_CLAUDE);
+        options.shell = clean_shell_with_path(&root, &bin);
+        options.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
+        options.desks = desks;
+        options.process_tree = Some(Arc::new(DeskTree {
+            inner: StopsAtThisTest::new(),
+            as_desk,
+        }));
+        extra(options);
+    }
+}
+
+fn connect_desk_terminal(
+    fixture: &Fixture,
+    desk: &DeskOpenResult,
+) -> (collide_host::owner_client::OwnerClient, String, String) {
+    let mut client = fixture.client();
+    let take_over: RunTakeOverResult = client
+        .call(
+            "run.take_over",
+            &RunTakeOverParams {
+                run: desk.run.clone(),
+                phase: desk.phase.clone(),
+                cols: 90,
+                rows: 30,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    client
+        .set_read_wait(Some(Duration::from_millis(200)))
+        .unwrap();
+    let shown = String::from_utf8(BASE64.decode(&take_over.replay).unwrap()).unwrap();
+    (client, take_over.terminal, shown)
+}
+
+fn send_and_wait(
+    client: &mut collide_host::owner_client::OwnerClient,
+    terminal: &str,
+    shown: &mut String,
+    cmd: &str,
+    marker: &str,
+) {
+    let _: Ack = client
+        .call(
+            "run.terminal_input",
+            &RunTerminalInputParams {
+                terminal: terminal.to_string(),
+                data: BASE64.encode(format!("{cmd}{ENTER}")),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let limit = std::time::Instant::now() + ANSWER;
+    while !shown.contains(marker) {
+        assert!(std::time::Instant::now() < limit, "no {marker:?} in {shown:?}");
+        if let collide_host::owner_client::Incoming::Notice(notice) =
+            client.next_notice().unwrap()
+            && notice.method == "run.terminal_output"
+        {
+            shown.push_str(
+                &String::from_utf8(BASE64.decode(notice.params["data"].as_str().unwrap()).unwrap())
+                    .unwrap(),
+            );
+        }
+    }
+}
+
+fn wait_for_ready(
+    client: &mut collide_host::owner_client::OwnerClient,
+    shown: &mut String,
+) {
+    let limit = std::time::Instant::now() + ANSWER;
+    while !shown.contains("ready;") {
+        assert!(std::time::Instant::now() < limit, "no ready; in {shown:?}");
+        if let collide_host::owner_client::Incoming::Notice(notice) =
+            client.next_notice().unwrap()
+            && notice.method == "run.terminal_output"
+        {
+            shown.push_str(
+                &String::from_utf8(BASE64.decode(notice.params["data"].as_str().unwrap()).unwrap())
+                    .unwrap(),
+            );
+        }
+    }
+}
+
+fn checkout_events(fixture: &Fixture, board: &str) -> Vec<collide_core::owner::BoardEventWire> {
+    let list: EventListResult = fixture
+        .client()
+        .call(
+            "event.list",
+            &EventListParams {
+                board: Some(board.to_string()),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    list.events
+        .into_iter()
+        .filter(|ev| ev.label.as_deref() == Some("checkout"))
+        .collect()
+}
+
+fn wait_for_checkout_event(
+    fixture: &Fixture,
+    board: &str,
+) -> collide_core::owner::BoardEventWire {
+    let deadline = std::time::Instant::now() + ANSWER;
+    loop {
+        if let Some(ev) = checkout_events(fixture, board).into_iter().next() {
+            return ev;
+        }
+        if std::time::Instant::now() >= deadline {
+            let log = fs::read_to_string(fixture.log_file()).unwrap_or_default();
+            let ev_path = fixture.daemon.paths().runs_dir.with_file_name("events.jsonl");
+            let events = fs::read_to_string(&ev_path).unwrap_or_default();
+            panic!("timed out waiting for checkout event;\nevents.jsonl={events}\ndaemon.log={log}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+// F1
+#[test]
+fn format_markdown_caps_oversized_utf8_reports_within_event_body_limit() {
+    let huge_diff = "é".repeat(events_feed::MAX_BODY_BYTES);
+    let report = DeskTurnReport {
+        files: vec![
+            DeskFileDiff {
+                path: "first.rs".to_string(),
+                status: DeskChangeKind::Modified,
+                diff: huge_diff,
+                truncated: false,
+            },
+            DeskFileDiff {
+                path: "second.rs".to_string(),
+                status: DeskChangeKind::Added,
+                diff: "+new\n".to_string(),
+                truncated: false,
+            },
+        ],
+        more: 3,
+        note: TURN_CHECK_NOTE.to_string(),
+    };
+    let body = report.format_markdown();
+    assert!(body.len() <= events_feed::MAX_BODY_BYTES, "len={}", body.len());
+    assert!(body.contains(TURN_CHECK_NOTE), "{body}");
+    assert!(body.contains("first.rs"), "{body}");
+    assert!(body.contains("second.rs"), "{body}");
+    assert!(body.contains("3 more changed file(s)"), "{body}");
+    assert!(body.contains("truncated"), "{body}");
+    assert!(
+        events_feed::build_event(
+            "ev-1".to_string(),
+            events_feed::PostBoardEventInput {
+                board: "b1".to_string(),
+                title: "Desk turn changed 5 files in the main checkout".to_string(),
+                body: Some(body),
+                label: Some("checkout".to_string()),
+                icon: None,
+                parent_id: None,
+            },
+            events_feed::EventPoster::Desk,
+            1,
+            None,
+        )
+        .is_ok()
+    );
+}
+
+// F1 (daemon-level)
+#[test]
+fn daemon_persists_truncated_checkout_event_when_diff_exceeds_max_body_bytes() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(desks, as_desk, |_| {}));
+    let board = fixture.board();
+    let mut cleanup = CleanupGuard(Vec::new());
+
+    let desk: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("desk opens");
+    let key = collide_host::phases::PhaseKey::new(&desk.run, &desk.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut shim_pid = None;
+    wait_until("desk shim started", ANSWER, || {
+        shim_pid = phases.shim_pid(&key);
+        shim_pid.is_some()
+    });
+    cleanup.push(
+        shim_pid.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&desk.run).join(&desk.phase),
+    );
+
+    let (mut term_client, terminal, mut shown) = connect_desk_terminal(&fixture, &desk);
+    wait_for_ready(&mut term_client, &mut shown);
+    send_and_wait(&mut term_client, &terminal, &mut shown, "bigedit", "bigdone;");
+
+    let event = wait_for_checkout_event(&fixture, &board);
+    let body = event.body.expect("event has body");
+    assert!(body.len() <= events_feed::MAX_BODY_BYTES, "len={}", body.len());
+    assert!(body.contains("big.txt"), "{body}");
+    assert!(body.contains(TURN_CHECK_NOTE), "{body}");
+    assert!(body.contains("truncated"), "{body}");
+}
+
+// F2
+#[test]
+fn a_pre_turn_dirty_file_larger_than_max_patch_bytes_does_not_wedge_end_turn() {
+    let repo = new_repo();
+    let work = repo.work();
+    let big_before = "A".repeat(MAX_PATCH_BYTES + 1024);
+    fs::write(work.join("big.log"), &big_before).unwrap();
+
+    let mut watch = DeskWatch::start(work).unwrap();
+
+    // Modify the large dirty file AND modify another small file in the same turn.
+    let big_after = "B".repeat(MAX_PATCH_BYTES + 2048);
+    fs::write(work.join("big.log"), &big_after).unwrap();
+    fs::write(work.join("src/lib.rs"), "pub fn v() -> u32 { 42 }\n").unwrap();
+
+    let report = watch.end_turn().expect("end_turn should succeed");
+    assert_eq!(report.files.len(), 2, "{report:?}");
+    let big = report.files.iter().find(|f| f.path == "big.log").unwrap();
+    assert_eq!(big.status, DeskChangeKind::Modified);
+    assert!(big.truncated);
+    assert!(big.diff.contains("Diff unavailable"), "{}", big.diff);
+    let small = report.files.iter().find(|f| f.path == "src/lib.rs").unwrap();
+    assert_eq!(small.status, DeskChangeKind::Modified);
+    assert!(small.diff.contains("+pub fn v() -> u32 { 42 }"), "{}", small.diff);
+
+    // Baseline advanced: unchanged next turn is empty.
+    let second = watch.end_turn().expect("second end_turn succeeds");
+    assert!(second.is_empty(), "{second:?}");
+
+    // Delete the large dirty file on the next turn: still succeeds and advances baseline.
+    fs::remove_file(work.join("big.log")).unwrap();
+    let third = watch.end_turn().expect("third end_turn succeeds after delete");
+    assert_eq!(third.files.len(), 1, "{third:?}");
+    assert_eq!(third.files[0].path, "big.log");
+    assert_eq!(third.files[0].status, DeskChangeKind::Deleted);
+    assert!(third.files[0].truncated);
+    assert!(watch.end_turn().unwrap().is_empty());
+}
+
+// F7
+#[test]
+fn a_non_fast_forward_integrate_merge_with_reverted_side_branch_edit_is_not_flagged() {
+    let repo = new_repo();
+    let work = repo.work();
+    fs::write(work.join("x.txt"), "base\n").unwrap();
+    git(work, &["add", "x.txt"]);
+    git(work, &["commit", "-qm", "add x"]);
+    let main_branch = git(work, &["rev-parse", "--abbrev-ref", "HEAD"]);
+
+    // Feature branch edits x.txt then reverts it back to merge-base.
+    git(work, &["checkout", "-qb", "collide/run-nff"]);
+    fs::write(work.join("x.txt"), "feature\n").unwrap();
+    git(work, &["add", "x.txt"]);
+    git(work, &["commit", "-qm", "edit x"]);
+    fs::write(work.join("x.txt"), "base\n").unwrap();
+    git(work, &["add", "x.txt"]);
+    git(work, &["commit", "-qm", "revert x"]);
+    fs::write(work.join("feature.txt"), "added on feature\n").unwrap();
+    git(work, &["add", "feature.txt"]);
+    git(work, &["commit", "-qm", "add feature"]);
+
+    // Main modifies x.txt independently.
+    git(work, &["checkout", "-q", &main_branch]);
+    fs::write(work.join("x.txt"), "main\n").unwrap();
+    git(work, &["add", "x.txt"]);
+    git(work, &["commit", "-qm", "main edits x"]);
+    let before = git(work, &["rev-parse", "HEAD"]);
+
+    let mut watch = DeskWatch::start(work).unwrap();
+
+    git(work, &["merge", "--no-ff", "--no-edit", "-q", "collide/run-nff"]);
+    let after = git(work, &["rev-parse", "HEAD"]);
+    watch.note_own_merge(&before, &after).unwrap();
+
+    let report = watch.end_turn().unwrap();
+    assert!(
+        report.is_empty(),
+        "expected empty report after non-ff merge with reverted side-branch edit, got {report:?}"
+    );
+}
+
+// F8
+#[test]
+fn desk_mutation_gate_delays_turn_check_until_own_commit_is_registered() {
+    let repo = new_repo();
+    let work = repo.work().to_path_buf();
+    let watch = Arc::new(Mutex::new(DeskWatch::start(&work).unwrap()));
+    let gate = Arc::new(DeskMutationGate::default());
+
+    let (committed_tx, committed_rx) = mpsc::channel();
+    let (checked_tx, checked_rx) = mpsc::channel();
+
+    let work_a = work.clone();
+    let watch_a = Arc::clone(&watch);
+    let gate_a = Arc::clone(&gate);
+    let writer = std::thread::spawn(move || {
+        let _guard = gate_a.enter(&work_a);
+        // Nested enter on the same checkout must be re-entrant and never deadlock.
+        let _nested = gate_a.enter(&work_a);
+        fs::write(work_a.join("record.md"), "from collide\n").unwrap();
+        let sha = record_touched(
+            &work_a,
+            None,
+            &["record.md".to_string()],
+            "Record record.md",
+        )
+        .unwrap();
+        committed_tx.send(()).unwrap();
+        // Hold the mutation guard briefly so the checker thread definitely blocks on it.
+        std::thread::sleep(Duration::from_millis(150));
+        watch_a.lock().unwrap().note_own_commit(&sha).unwrap();
+        drop(_nested);
+        drop(_guard);
+    });
+
+    committed_rx.recv().unwrap();
+    let work_b = work.clone();
+    let watch_b = Arc::clone(&watch);
+    let gate_b = Arc::clone(&gate);
+    let checker = std::thread::spawn(move || {
+        let _check = gate_b.begin_check(&work_b);
+        let report = watch_b.lock().unwrap().end_turn().unwrap();
+        checked_tx.send(report).unwrap();
+    });
+
+    // While writer still holds the guard (HEAD moved, note_own_commit not yet called), checker must wait.
+    assert!(
+        checked_rx.recv_timeout(Duration::from_millis(60)).is_err(),
+        "turn check raced ahead of in-flight commit registration"
+    );
+
+    let report = checked_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    writer.join().unwrap();
+    checker.join().unwrap();
+    assert!(
+        report.is_empty(),
+        "expected empty report after waiting for own commit registration, got {report:?}"
+    );
+}
+
+// F5
+#[test]
+fn board_promote_ruling_committed_and_uncommitted_are_not_flagged() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(desks, as_desk, |_| {}));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    let mut cleanup = CleanupGuard(Vec::new());
+
+    let desk: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("desk opens");
+    let key = collide_host::phases::PhaseKey::new(&desk.run, &desk.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut shim_pid = None;
+    wait_until("desk shim started", ANSWER, || {
+        shim_pid = phases.shim_pid(&key);
+        shim_pid.is_some()
+    });
+    cleanup.push(
+        shim_pid.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&desk.run).join(&desk.phase),
+    );
+
+    let (mut term_client, terminal, mut shown) = connect_desk_terminal(&fixture, &desk);
+    wait_for_ready(&mut term_client, &mut shown);
+
+    // Promote with commit: true.
+    let committed: BoardPromoteRulingResult = fixture
+        .client()
+        .call(
+            "board.promote_ruling",
+            &BoardPromoteRulingParams {
+                board: board.clone(),
+                file: "AGENTS.md".to_string(),
+                rule: "Always verify changes.".to_string(),
+                source: Some("review-1".to_string()),
+                commit: true,
+            },
+            Some(ANSWER),
+        )
+        .expect("promote with commit succeeds");
+    assert!(committed.added);
+    assert!(committed.commit.is_some());
+
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "committed promote_ruling was falsely flagged: {:?}",
+        checkout_events(&fixture, &board)
+    );
+
+    // Promote with commit: false (uncommitted write).
+    let uncommitted: BoardPromoteRulingResult = fixture
+        .client()
+        .call(
+            "board.promote_ruling",
+            &BoardPromoteRulingParams {
+                board: board.clone(),
+                file: "AGENTS.md".to_string(),
+                rule: "Keep commits focused.".to_string(),
+                source: Some("review-2".to_string()),
+                commit: false,
+            },
+            Some(ANSWER),
+        )
+        .expect("promote without commit succeeds");
+    assert!(uncommitted.added);
+    assert!(uncommitted.commit.is_none());
+
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "uncommitted promote_ruling was falsely flagged: {:?}",
+        checkout_events(&fixture, &board)
+    );
+    let content = fs::read_to_string(work.join("AGENTS.md")).unwrap();
+    assert!(content.contains("Always verify changes."));
+    assert!(content.contains("Keep commits focused."));
+}
+
+// F6
+#[test]
+fn reopening_desk_after_exit_captures_a_fresh_baseline() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(desks, as_desk, |_| {}));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    let mut cleanup = CleanupGuard(Vec::new());
+
+    // Open s1.
+    let s1: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("s1 opens");
+    let k1 = collide_host::phases::PhaseKey::new(&s1.run, &s1.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut pid1 = None;
+    wait_until("s1 shim started", ANSWER, || {
+        pid1 = phases.shim_pid(&k1);
+        pid1.is_some()
+    });
+    cleanup.push(
+        pid1.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&s1.run).join(&s1.phase),
+    );
+    let (mut c1, t1, mut shown1) = connect_desk_terminal(&fixture, &s1);
+    wait_for_ready(&mut c1, &mut shown1);
+
+    // Exit s1 cleanly.
+    let _: Ack = c1
+        .call(
+            "run.terminal_input",
+            &RunTerminalInputParams {
+                terminal: t1,
+                data: BASE64.encode(format!("quit{ENTER}")),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    wait_until("s1 exited", ANSWER, || {
+        !matches!(
+            phases.state(&k1),
+            Some(
+                collide_core::state::PhaseState::Pending {}
+                    | collide_core::state::PhaseState::Running {}
+            )
+        )
+    });
+
+    // While no Desk is running, the person edits and commits files.
+    fs::write(work.join("person-committed.txt"), "between sessions\n").unwrap();
+    git(&work, &["add", "person-committed.txt"]);
+    git(&work, &["commit", "-qm", "person edit between sessions"]);
+    fs::write(work.join("person-dirty.txt"), "still editing\n").unwrap();
+
+    // Reopen s2 and complete a turn without editing.
+    let s2: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("s2 opens");
+    assert_ne!(s1.phase, s2.phase, "expected new session phase");
+    let k2 = collide_host::phases::PhaseKey::new(&s2.run, &s2.phase).unwrap();
+    let mut pid2 = None;
+    wait_until("s2 shim started", ANSWER, || {
+        pid2 = phases.shim_pid(&k2);
+        pid2.is_some()
+    });
+    cleanup.push(
+        pid2.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&s2.run).join(&s2.phase),
+    );
+    let (mut c2, t2, mut shown2) = connect_desk_terminal(&fixture, &s2);
+    wait_for_ready(&mut c2, &mut shown2);
+    send_and_wait(&mut c2, &t2, &mut shown2, "noop", "noopdone;");
+
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "edits made between s1 and s2 were falsely flagged: {:?}",
+        checkout_events(&fixture, &board)
+    );
+}
+
+// F9
+#[test]
+fn adopted_desk_session_after_daemon_restart_flags_edit_without_reopening() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(
+        desks.clone(),
+        as_desk.clone(),
+        |_| {},
+    ));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    fs::write(work.join("app.txt"), "before\n").unwrap();
+    fixture.commit();
+    let mut cleanup = CleanupGuard(Vec::new());
+
+    let desk: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("desk opens");
+    let key = collide_host::phases::PhaseKey::new(&desk.run, &desk.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut shim_pid = None;
+    wait_until("desk shim started", ANSWER, || {
+        shim_pid = phases.shim_pid(&key);
+        shim_pid.is_some()
+    });
+    cleanup.push(
+        shim_pid.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&desk.run).join(&desk.phase),
+    );
+    let (mut c1, _t1, mut shown1) = connect_desk_terminal(&fixture, &desk);
+    wait_for_ready(&mut c1, &mut shown1);
+    drop(c1);
+
+    // Restart the daemon WITHOUT calling desk.open again.
+    let new_desks: Arc<Desks> = Arc::default();
+    let restarted = fixture.restart(configure_fake_desk(new_desks, as_desk, |_| {}));
+
+    // Wait briefly so the adopted watcher finishes capturing its baseline before the edit.
+    std::thread::sleep(Duration::from_millis(300));
+
+    // Send `edit` directly to the adopted Desk terminal.
+    let (mut c2, t2, mut shown2) = connect_desk_terminal(&restarted, &desk);
+    send_and_wait(&mut c2, &t2, &mut shown2, "edit", "done;");
+
+    let event = wait_for_checkout_event(&restarted, &board);
+    let body = event.body.unwrap_or_default();
+    assert!(body.contains("app.txt"), "{body}");
+    assert!(body.contains("-before"), "{body}");
+    assert!(body.contains("+after"), "{body}");
+    assert!(body.contains(TURN_CHECK_NOTE), "{body}");
+}
+
+// F3
+#[test]
+fn desk_task_apply_writing_to_main_checkout_is_not_flagged() {
+    if let Some(message) = common::node_missing_message(&std::env::var_os("PATH").unwrap_or_default()) {
+        panic!("{message}");
+    }
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(
+        desks.clone(),
+        as_desk.clone(),
+        |_| {},
+    ));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    let provider_src = include_str!("fixtures/corpus_pack_provider.mjs")
+        .replace("__SOURCE__", "files")
+        .replace("__WATCH__", "false")
+        .replace("__PAGE__", "100");
+    fixture.write(
+        ".collide/packs/quay/pack.yaml",
+        "apiVersion: collide/v0\nname: quay\nversion: 1.0.0\nproviders:\n  files: { script: providers/files.mjs }\n",
+    );
+    fixture.write(".collide/packs/quay/providers/files.mjs", &provider_src);
+    fixture.write(
+        ".collide/board.yaml",
+        "packs:\n  - source: repo:.collide/packs/quay\n",
+    );
+    fixture.write(
+        "tasks/1.json",
+        r#"{"short":"1","title":"One","status":"todo","version":"v1","kind":"task"}"#,
+    );
+    fixture.commit();
+    common::plan_rig::trust(&fixture, &board);
+    common::plan_rig::list_until(&fixture, &board, "files task listed", |list| {
+        list.tasks.iter().any(|t| t.key == "files:1")
+    });
+
+    let mut cleanup = CleanupGuard(Vec::new());
+    let desk: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("desk opens");
+    let key = collide_host::phases::PhaseKey::new(&desk.run, &desk.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut shim_pid = None;
+    wait_until("desk shim started", ANSWER, || {
+        shim_pid = phases.shim_pid(&key);
+        shim_pid.is_some()
+    });
+    cleanup.push(
+        shim_pid.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&desk.run).join(&desk.phase),
+    );
+    let (mut term_client, terminal, mut shown) = connect_desk_terminal(&fixture, &desk);
+    wait_for_ready(&mut term_client, &mut shown);
+
+    // Call task.apply as Caller::Desk (writing to the main checkout with no live root-started phase).
+    as_desk.store(true, Ordering::SeqCst);
+    let mut args = BTreeMap::new();
+    args.insert("status".to_string(), serde_json::json!("doing"));
+    let applied: TaskApplyResult = fixture
+        .client()
+        .call(
+            "task.apply",
+            &TaskApplyParams {
+                board: board.clone(),
+                source: Some("files".to_string()),
+                commit: false,
+                apply: ApplyParams {
+                    actor: None,
+                    op: "setStatus".to_string(),
+                    id: Some("1".to_string()),
+                    version: Some("v1".to_string()),
+                    args,
+                    checkout: None,
+                },
+            },
+            Some(ANSWER),
+        )
+        .expect("desk task.apply succeeds");
+    as_desk.store(false, Ordering::SeqCst);
+    assert!(
+        matches!(
+            applied.result,
+            Some(collide_core::provider::ApplyResult::Ok { .. })
+        ),
+        "unexpected task.apply result: {applied:?}"
+    );
+    // Confirm the write actually hit the main checkout.
+    assert!(
+        fs::read_to_string(work.join("tasks/1.json"))
+            .unwrap()
+            .contains("\"doing\"")
+    );
+
+    // Desk's write must NOT be added to the person's unrecorded list.
+    let unrec: TaskUnrecordedResult = fixture
+        .client()
+        .call(
+            "task.unrecorded",
+            &TaskUnrecordedParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("task.unrecorded succeeds");
+    assert!(
+        unrec.files.is_empty(),
+        "desk write should not be in person's unrecorded list: {:?}",
+        unrec.files
+    );
+
+    // Complete the Desk turn: Desk's provider write must not be flagged.
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "desk task.apply write in main checkout was falsely flagged: {:?}",
+        checkout_events(&fixture, &board)
+    );
 }
