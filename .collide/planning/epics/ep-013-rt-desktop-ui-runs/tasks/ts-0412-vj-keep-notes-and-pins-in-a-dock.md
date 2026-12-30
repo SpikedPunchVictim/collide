@@ -1,7 +1,7 @@
 ---
 id: ts-0412-vj
 kind: task
-status: review
+status: done
 title: "Keep notes and pins beside a session, in a dock on every page"
 owners: []
 links:
@@ -25,3 +25,4 @@ Add the person's notes, pins and the dock (0.11).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
+- Dogfooded via `collide/review-agy` (`run-1798640410333-978`, `70f24679`); c1–c3 all met. Verified: `@collide/app` typecheck + `comms-kept`/`comms-aside`/`comms-sessions` 14/14, Playwright `fake-comms-notes-dock`+`fake-desk`+`fake-discuss`+`fake-optimize` 14/14.
