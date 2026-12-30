@@ -1,7 +1,7 @@
 ---
 id: ts-0447-mw
 kind: task
-status: ready
+status: active
 title: "Import a repo's past Claude sessions as a baseline"
 owners: []
 links:
