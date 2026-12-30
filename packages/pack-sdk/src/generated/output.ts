@@ -5843,6 +5843,10 @@ export interface RunStartParams {
    */
   tasks: string[]
   /**
+   * The view the run is launched from, so its `profile:` (and default `workflow:`) apply (0.7, Profiles).
+   */
+  view?: string | null
+  /**
    * `pack/workflow`.
    */
   workflow?: string | null

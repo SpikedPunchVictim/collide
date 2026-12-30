@@ -656,9 +656,19 @@ impl RunContext {
         }
     }
 
-    /// The role of the current phase: the workflow pack's role when set, else the built-in builder.
+    /// The role of the current phase: the workflow pack's role when set, else the built-in builder. Any role options
+    /// set by the run's profile are applied on top.
     fn role(&self) -> Role {
         let mut role = self.phase_role.clone().unwrap_or_else(builder_role);
+        if self.phase_role.is_none()
+            && let Some(options) = self
+                .quick
+                .as_ref()
+                .and_then(|quick| quick.profile_def())
+                .and_then(|profile| profile.roles.get(BUILDER_ROLE_NAME))
+        {
+            collide_core::profile::apply_role_options(&mut role, options);
+        }
         if self.config.is_some() {
             role.config = self.config;
         }
@@ -1448,7 +1458,20 @@ impl FileRuns {
         budget_usd: Option<f64>,
         problems: &mut Vec<LaunchProblem>,
     ) -> Option<ModelRef> {
-        let role = builder_role();
+        self.check_agent_with_profile(alias, budget_usd, None, problems)
+    }
+
+    fn check_agent_with_profile(
+        &self,
+        alias: Option<&str>,
+        budget_usd: Option<f64>,
+        profile: Option<&collide_core::profile::Profile>,
+        problems: &mut Vec<LaunchProblem>,
+    ) -> Option<ModelRef> {
+        let mut role = builder_role();
+        if let Some(options) = profile.and_then(|p| p.roles.get(BUILDER_ROLE_NAME)) {
+            collide_core::profile::apply_role_options(&mut role, options);
+        }
         for message in check_role(BUILDER_ROLE_NAME, &role, &capabilities()) {
             problems.push(problem(message));
         }
@@ -1460,15 +1483,18 @@ impl FileRuns {
                     problems.push(problem(error.to_string()));
                     None
                 }
-                Ok(models) => {
-                    match resolve_model_alias(chosen, &models.mapping_for("claude"), None) {
-                        Ok(model) => Some(model),
-                        Err(error) => {
-                            problems.push(problem(error.to_string()));
-                            None
-                        }
+                Ok(models) => match collide_core::profile::resolve_profile_model(
+                    chosen,
+                    profile,
+                    &models.mapping_for("claude"),
+                    None,
+                ) {
+                    Ok(model) => Some(model),
+                    Err(error) => {
+                        problems.push(problem(error.to_string()));
+                        None
                     }
-                }
+                },
             },
         };
         if let Some(message) = budget_problem(budget_usd) {

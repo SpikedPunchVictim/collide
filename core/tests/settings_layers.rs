@@ -3,9 +3,15 @@
 //! (per-user keys in the repo, `repoOnly` keys in the user's files and profiles, secrets, values that fail the
 //! schema) and the lookup of a profile by name. The layers are small in-memory values; nothing is read from disk.
 
-use collide_core::owner::{ConfigEntry, SettingLayer};
-use collide_core::pack::SchemaObject;
-use collide_core::profile::{Profile, ProfileLookupError, ProfileSource, find_profile};
+use collide_core::agent::ModelRef;
+use collide_core::board::ProfileRule;
+use collide_core::owner::{ConfigEntry, ProfileReason, SettingLayer};
+use collide_core::pack::{Role, SchemaObject};
+use collide_core::profile::{
+    Profile, ProfileLookupError, ProfileSource, RoleOptions, apply_role_options, find_profile,
+    pack_enabled, pick_profile, resolve_profile_model,
+};
+use collide_core::provider::Task;
 use collide_core::settings::ConfigFile;
 use collide_core::settings_layers::{
     LayerInputs, PackSettings, ProfileUse, SettingProblem, Settings, find_setting, settings_layers,
@@ -837,6 +843,140 @@ fn an_unknown_name_is_an_error_naming_the_name_and_where_it_looked() {
     ] {
         assert!(text.contains(place), "{place} missing from: {text}");
     }
+    for known in ["a", "b", "ferry/greenfield", "ferry/small-fix", "collide/plan/tidy"] {
+        assert!(text.contains(known), "{known} missing from: {text}");
+    }
+}
+
+#[test]
+fn pick_profile_follows_layer_order() {
+    let task_urgent: Task = serde_json::from_value(json!({
+        "key": "scratch:1",
+        "id": "1",
+        "title": "urgent fix",
+        "state": { "status": "ready", "category": "ready" },
+        "labels": ["urgent"],
+        "version": "1"
+    }))
+    .unwrap();
+    let task_plain = Task {
+        labels: Vec::new(),
+        ..task_urgent.clone()
+    };
+    let rules = vec![
+        ProfileRule {
+            when: r#"labels.exists(l, l == "urgent")"#.into(),
+            profile: "urgent-p".into(),
+        },
+        ProfileRule {
+            when: r#"source == "scratch""#.into(),
+            profile: "fallback-rule".into(),
+        },
+    ];
+
+    assert_eq!(
+        pick_profile(
+            Some("picked-p"),
+            Some("view-p"),
+            &rules,
+            Some("default-p"),
+            Some(&task_urgent),
+        ),
+        Ok(Some(("picked-p".into(), ProfileReason::Picked)))
+    );
+    assert_eq!(
+        pick_profile(
+            None,
+            Some("view-p"),
+            &rules,
+            Some("default-p"),
+            Some(&task_urgent),
+        ),
+        Ok(Some(("view-p".into(), ProfileReason::View)))
+    );
+    assert_eq!(
+        pick_profile(None, None, &rules, Some("default-p"), Some(&task_urgent)),
+        Ok(Some(("urgent-p".into(), ProfileReason::Rule)))
+    );
+    assert_eq!(
+        pick_profile(None, None, &rules, Some("default-p"), Some(&task_plain)),
+        Ok(Some(("fallback-rule".into(), ProfileReason::Rule)))
+    );
+    let no_match_rules = vec![ProfileRule {
+        when: r#"labels.exists(l, l == "never")"#.into(),
+        profile: "never-p".into(),
+    }];
+    assert_eq!(
+        pick_profile(
+            None,
+            None,
+            &no_match_rules,
+            Some("default-p"),
+            Some(&task_plain),
+        ),
+        Ok(Some(("default-p".into(), ProfileReason::BoardDefault)))
+    );
+    assert_eq!(
+        pick_profile(None, None, &no_match_rules, None, Some(&task_plain)),
+        Ok(None)
+    );
+}
+
+#[test]
+fn profile_helpers_apply_role_options_packs_and_models() {
+    let mut role = Role {
+        agent: "claude".into(),
+        definition: None,
+        model: Some("strong".into()),
+        budget: None,
+        read_only: false,
+        env: BTreeMap::new(),
+        compact_at: None,
+        config: None,
+        repo_instructions: None,
+        bash_output_max: Some(4096),
+        mcp_output_max: None,
+        require: Vec::new(),
+        allow_tools: Vec::new(),
+        allow_user_skills: Vec::new(),
+        allow_user_mcp: Vec::new(),
+    };
+    let opts = RoleOptions {
+        compact_at: Some(120_000),
+        mcp_output_max: Some(8192),
+        ..Default::default()
+    };
+    apply_role_options(&mut role, &opts);
+    assert_eq!(role.compact_at, Some(120_000));
+    assert_eq!(role.bash_output_max, Some(4096));
+    assert_eq!(role.mcp_output_max, Some(8192));
+
+    let p = profile(
+        "packs:\n  off: [gatepack]\nmodels:\n  strong: sonnet\n  bad: ../evil\n",
+    );
+    assert!(!pack_enabled(Some(&p), "gatepack"));
+    assert!(pack_enabled(Some(&p), "other"));
+    assert!(pack_enabled(None, "gatepack"));
+
+    let mut mapping = BTreeMap::new();
+    mapping.insert(
+        "strong".into(),
+        ModelRef {
+            name: "opus".into(),
+            id: Some("claude-opus".into()),
+        },
+    );
+    mapping.insert(
+        "sonnet".into(),
+        ModelRef {
+            name: "sonnet".into(),
+            id: Some("claude-sonnet-user-id".into()),
+        },
+    );
+    let resolved = resolve_profile_model("strong", Some(&p), &mapping, None).unwrap();
+    assert_eq!(resolved.name, "sonnet");
+    assert_eq!(resolved.id.as_deref(), Some("claude-sonnet-user-id"));
+    assert!(resolve_profile_model("bad", Some(&p), &mapping, None).is_err());
 }
 
 // ---- finding one setting (ts-0099-bw: `config set` reads the schema to read a value) ----

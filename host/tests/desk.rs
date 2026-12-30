@@ -569,6 +569,7 @@ fn a_new_session_opens_in_a_worktree_and_exiting_puts_its_diff_in_review() {
                 line: None,
                 launch: BTreeMap::new(),
                 profile: None,
+                view: None,
                 mode: RunMode::Interactive,
                 budget_usd: None,
                 guard_mode: None,

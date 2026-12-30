@@ -161,6 +161,7 @@ pub(super) fn start_params(board: &str, tasks: &[&str], workflow: Option<&str>) 
         line: None,
         launch: BTreeMap::new(),
         profile: None,
+        view: None,
         mode: Default::default(),
         budget_usd: None,
         guard_mode: None,
@@ -2023,4 +2024,305 @@ fn lifecycle_ops_with_missing_outcome_match_core_cel_semantics() {
         let _review = wait_item(&mut fx, &run, QueueKind::Review);
         wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
     }
+}
+
+#[test]
+fn profile_layer_order_preview_and_unknown_refusal() {
+    let root = TempRoot::new();
+    let (mut fx, board, _plain_key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+    let urgent_key = create(&mut fx, &board, "urgent fix");
+    let plain_key = create(&mut fx, &board, "plain fix");
+
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    let views_dir = fx.repo.join(".collide/views");
+    let pack_dir = fx.repo.join(".collide/packs/wfpack");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::create_dir_all(&views_dir).unwrap();
+    fs::create_dir_all(&pack_dir).unwrap();
+    fs::write(
+        pack_dir.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: wfpack
+version: 1.0.0
+launch:
+  rounds: { type: integer, minimum: 1, default: 3 }
+workflows:
+  base_wf:
+    phases:
+      make: { role: collide/builder, prompt: make }
+  rule_wf:
+    phases:
+      make: { role: collide/builder, prompt: make }
+  view_wf:
+    phases:
+      make: { role: collide/builder, prompt: make }
+  picked_wf:
+    phases:
+      make: { role: collide/builder, prompt: make }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        r#"packs:
+  - source: repo:.collide/packs/wfpack
+profiles:
+  default: base
+  rules:
+    - when: 'title.contains("urgent")'
+      profile: rule
+"#,
+    )
+    .unwrap();
+    fs::write(
+        profiles_dir.join("base.yaml"),
+        "workflow: wfpack/base_wf\nlaunch: { rounds: 1 }\n",
+    )
+    .unwrap();
+    fs::write(
+        profiles_dir.join("rule.yaml"),
+        "workflow: wfpack/rule_wf\nmodels: { balanced: haiku }\n",
+    )
+    .unwrap();
+    fs::write(
+        profiles_dir.join("viewp.yaml"),
+        "workflow: wfpack/view_wf\nroles:\n  collide/builder: { compact_at: 120000 }\n",
+    )
+    .unwrap();
+    fs::write(
+        profiles_dir.join("picked.yaml"),
+        "workflow: wfpack/picked_wf\npacks: { off: [wfpack] }\nroles:\n  collide/builder: { compact_at: 140000 }\n",
+    )
+    .unwrap();
+    fs::write(
+        views_dir.join("v.yaml"),
+        "name: v\nprofile: viewp\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "profiles and view"]);
+    trust_the_line(&mut fx, &board);
+
+    let setting_of = |preview: &RunPreviewResult, key: &str| {
+        preview
+            .settings
+            .iter()
+            .find(|s| s.key == key)
+            .cloned()
+            .unwrap_or_else(|| panic!("missing setting `{key}` in {:?}", preview.settings))
+    };
+
+    // 4. board default
+    let p_default: RunPreviewResult = call(&mut fx, "run.preview", &start_params(&board, &[&plain_key], None));
+    assert_eq!(
+        p_default.profile.as_ref().map(|p| (p.name.as_str(), p.reason)),
+        Some(("base", collide_core::owner::ProfileReason::BoardDefault))
+    );
+    assert_eq!(p_default.workflow, "wfpack/base_wf");
+    assert_eq!(p_default.launch.get("rounds"), Some(&json!(1)));
+    assert_eq!(setting_of(&p_default, "workflow").layer, collide_core::owner::SettingLayer::Profile);
+    assert_eq!(setting_of(&p_default, "launch.rounds").layer, collide_core::owner::SettingLayer::Profile);
+
+    // 3. board rule over task
+    let p_rule: RunPreviewResult = call(&mut fx, "run.preview", &start_params(&board, &[&urgent_key], None));
+    assert_eq!(
+        p_rule.profile.as_ref().map(|p| (p.name.as_str(), p.reason)),
+        Some(("rule", collide_core::owner::ProfileReason::Rule))
+    );
+    assert_eq!(p_rule.workflow, "wfpack/rule_wf");
+    assert_eq!(setting_of(&p_rule, "models.balanced").value, json!("haiku"));
+    assert_eq!(setting_of(&p_rule, "models.balanced").layer, collide_core::owner::SettingLayer::Profile);
+    assert_eq!(setting_of(&p_rule, "launch.rounds").layer, collide_core::owner::SettingLayer::Default);
+
+    // 2. view's `profile:` beats rule
+    let mut view_params = start_params(&board, &[&urgent_key], None);
+    view_params.view = Some("v".into());
+    let p_view: RunPreviewResult = call(&mut fx, "run.preview", &view_params);
+    assert_eq!(
+        p_view.profile.as_ref().map(|p| (p.name.as_str(), p.reason)),
+        Some(("viewp", collide_core::owner::ProfileReason::View))
+    );
+    assert_eq!(p_view.workflow, "wfpack/view_wf");
+    assert_eq!(
+        setting_of(&p_view, "roles.collide/builder.compact_at").value,
+        json!(120_000)
+    );
+    assert_eq!(
+        setting_of(&p_view, "roles.collide/builder.compact_at").layer,
+        collide_core::owner::SettingLayer::Profile
+    );
+
+    // 1. picked (`--profile`) beats view
+    let mut picked_params = view_params.clone();
+    picked_params.profile = Some("picked".into());
+    let p_picked: RunPreviewResult = call(&mut fx, "run.preview", &picked_params);
+    assert_eq!(
+        p_picked.profile.as_ref().map(|p| (p.name.as_str(), p.reason)),
+        Some(("picked", collide_core::owner::ProfileReason::Picked))
+    );
+    assert_eq!(p_picked.workflow, "wfpack/picked_wf");
+    assert_eq!(setting_of(&p_picked, "packs.off").value, json!(["wfpack"]));
+
+    // Unknown profile is refused with the known names.
+    let mut bad_params = start_params(&board, &[&plain_key], None);
+    bad_params.profile = Some("no-such-profile".into());
+    let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &bad_params);
+    assert_eq!(err_code, code::CONFLICT);
+    assert!(err_msg.contains("no-such-profile"), "{err_msg}");
+    for known in ["base", "picked", "rule", "viewp"] {
+        assert!(err_msg.contains(known), "missing `{known}` in: {err_msg}");
+    }
+    let RunStartResult::Refused { problems } = start(&mut fx, &bad_params) else {
+        panic!("unknown profile must be refused on run.start");
+    };
+    let msg = problems
+        .iter()
+        .map(|p| p.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    assert!(msg.contains("no-such-profile"), "{msg}");
+    for known in ["base", "picked", "rule", "viewp"] {
+        assert!(msg.contains(known), "missing `{known}` in: {msg}");
+    }
+}
+
+#[test]
+fn profile_switches_gate_pack_off_and_sets_compact_at() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Wrap the fake claude executable to record CLAUDE_CODE_AUTO_COMPACT_WINDOW for each phase launch.
+    let env_log = root.path().join("compact-env.log");
+    let orig = fs::read_to_string(&fx.claude.path).unwrap();
+    let wrapped = orig.replacen(
+        "#!/bin/sh\n",
+        &format!(
+            "#!/bin/sh\nif [ \"$*\" != \"--version\" ]; then echo \"${{CLAUDE_CODE_AUTO_COMPACT_WINDOW:-UNSET}}\" >> '{}'; fi\n",
+            env_log.display()
+        ),
+        1,
+    );
+    let tmp = fx.claude.path.with_extension("new");
+    fs::write(&tmp, wrapped).unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&tmp).unwrap();
+    fs::rename(&tmp, &fx.claude.path).unwrap();
+
+    // Fixture gate pack that marks a file and refuses whenever its phase gate or point hook fires.
+    let gate_marker = root.path().join("gate-fired.log");
+    let gate_pack = fx.repo.join(".collide/packs/gatepack");
+    fs::create_dir_all(&gate_pack).unwrap();
+    let gate_script = gate_pack.join("block.sh");
+    fs::write(
+        &gate_script,
+        format!(
+            "#!/bin/sh\necho fired >> '{}'\necho '{{\"status\":\"refused\",\"message\":\"fixture gate blocked\"}}'\n",
+            gate_marker.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&gate_script).unwrap();
+    fs::write(
+        gate_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: gatepack
+version: 1.0.0
+gates:
+  block: { script: block.sh }
+bindings:
+  - point: phase.before_start
+    gate: block
+"#,
+    )
+    .unwrap();
+
+    // Workflow pack referencing gatepack/block as a phase gate as well.
+    let wf_pack = fx.repo.join(".collide/packs/mine");
+    fs::create_dir_all(&wf_pack).unwrap();
+    fs::write(
+        wf_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: mine
+version: 1.0.0
+workflows:
+  gated:
+    phases:
+      make:
+        role: collide/builder
+        prompt: make
+        gates: [gatepack/block]
+"#,
+    )
+    .unwrap();
+
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::write(
+        profiles_dir.join("fast.yaml"),
+        r#"packs: { off: [gatepack] }
+workflow: mine/gated
+roles:
+  collide/builder: { compact_at: 120000 }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        r#"packs:
+  - source: repo:.collide/packs/gatepack
+  - source: repo:.collide/packs/mine
+"#,
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "gate pack and profile"]);
+    trust_the_line(&mut fx, &board);
+
+    // Without the profile, the gate pack fires and blocks the run.
+    let blocked_key = create(&mut fx, &board, "blocked without profile");
+    let RunStartResult::Started { run: blocked_run } =
+        start(&mut fx, &start_params(&board, &[&blocked_key], Some("mine/gated")))
+    else {
+        panic!("expected blocked_run to start before gatepack refuses");
+    };
+    let _blocked_review = wait_item(&mut fx, &blocked_run, QueueKind::Review);
+    assert!(gate_marker.exists(), "fixture gatepack should have fired without profile");
+    fs::remove_file(&gate_marker).unwrap();
+    fs::remove_file(&env_log).ok();
+
+    // With profile `fast`, the gate pack does NOT fire and the launch carries `compact_at: 120000`.
+    let mut params = start_params(&board, &[&key], None);
+    params.profile = Some("fast".into());
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &params);
+    assert_eq!(
+        preview.profile.as_ref().map(|p| (p.name.as_str(), p.reason)),
+        Some(("fast", collide_core::owner::ProfileReason::Picked))
+    );
+    assert_eq!(preview.workflow, "mine/gated");
+    assert!(preview.settings.iter().any(|s| {
+        s.key == "packs.off"
+            && s.value == json!(["gatepack"])
+            && s.layer == collide_core::owner::SettingLayer::Profile
+    }));
+    assert!(preview.settings.iter().any(|s| {
+        s.key == "roles.collide/builder.compact_at"
+            && s.value == json!(120_000)
+            && s.layer == collide_core::owner::SettingLayer::Profile
+    }));
+
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("expected run to start under profile `fast`");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    assert!(
+        !gate_marker.exists(),
+        "fixture gatepack must NOT fire under profile `fast`"
+    );
+    let env_seen = fs::read_to_string(&env_log).unwrap_or_default();
+    assert!(
+        env_seen.lines().any(|line| line.trim() == "120000"),
+        "expected CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000 on launch, got: {env_seen:?}"
+    );
 }

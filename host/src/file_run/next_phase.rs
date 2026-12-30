@@ -115,9 +115,14 @@ impl FileRuns {
             .next()
             .unwrap_or(&agent.role)
             .to_string();
-        let Some(role) = manifest.roles.get(&local_role).cloned() else {
+        let role_key = format!("{pack_name}/{local_role}");
+        let Some(mut role) = manifest.roles.get(&local_role).cloned() else {
             return;
         };
+        let profile = quick.profile_def();
+        if let Some(options) = profile.and_then(|p| p.roles.get(&role_key)) {
+            collide_core::profile::apply_role_options(&mut role, options);
+        }
         let definition = role
             .definition
             .as_deref()
@@ -127,16 +132,39 @@ impl FileRuns {
             && let Some(model) = role.model.as_deref()
         {
             let explicit = ctx.phase_models.get(start).cloned();
+            let chosen = profile
+                .and_then(|p| p.models.get(model))
+                .map(String::as_str)
+                .unwrap_or(model);
             let resolved = explicit.unwrap_or_else(|| collide_core::agent::ModelRef {
-                name: resolve_model_id(model),
+                name: resolve_model_id(chosen),
                 id: None,
             });
             ctx.model = Some(resolved);
             ctx.default_model = None;
+        } else if let Some(alias) = role.model.as_deref()
+            && let Some(override_name) = profile.and_then(|p| p.models.get(alias))
+        {
+            let resolved = crate::models::load_user_models(self.config.home.as_deref())
+                .ok()
+                .and_then(|models| {
+                    collide_core::profile::resolve_profile_model(
+                        alias,
+                        profile,
+                        &models.mapping_for("claude"),
+                        None,
+                    )
+                    .ok()
+                })
+                .unwrap_or_else(|| collide_core::agent::ModelRef {
+                    name: override_name.clone(),
+                    id: None,
+                });
+            ctx.model = Some(resolved);
         }
         ctx.phase = start.to_string();
         ctx.rounds.entry(start.to_string()).or_insert(1);
-        ctx.phase_role_name = Some(format!("{pack_name}/{local_role}"));
+        ctx.phase_role_name = Some(role_key);
         ctx.phase_role = Some(role);
         ctx.phase_definition = definition;
         ctx.phase_outputs = agent.outputs.clone();
@@ -603,6 +631,7 @@ impl FileRuns {
             ),
         };
 
+        let profile = quick.profile_def();
         let (role_name, role, definition, outputs, required_sections) =
             match (phase_def, &pack_loaded) {
                 (Some(Phase::Agent(agent)), Ok((manifest, pack_dir))) => {
@@ -612,14 +641,21 @@ impl FileRuns {
                         .next()
                         .unwrap_or(&agent.role)
                         .to_string();
-                    let role = manifest.roles.get(&local_role).cloned();
+                    let role_key = format!("{pack_name}/{local_role}");
+                    let mut role = manifest.roles.get(&local_role).cloned();
+                    if let (Some(role_mut), Some(options)) = (
+                        role.as_mut(),
+                        profile.and_then(|p| p.roles.get(&role_key)),
+                    ) {
+                        collide_core::profile::apply_role_options(role_mut, options);
+                    }
                     let definition = role
                         .as_ref()
                         .and_then(|r| r.definition.as_deref())
                         .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
                         .map(|text| ensure_agent_frontmatter(&local_role, &text));
                     (
-                        Some(format!("{pack_name}/{local_role}")),
+                        Some(role_key),
                         role,
                         definition,
                         agent.outputs.clone(),
@@ -660,16 +696,40 @@ impl FileRuns {
         let is_agy_role = role.as_ref().is_some_and(|r| is_antigravity(&r.agent));
         let role_model = role.as_ref().and_then(|r| r.model.clone());
         ctx.phase_role = role;
-        // Its preference, else (for Antigravity) the role's declared model, else the launch's own model.
+        // Its preference, else (for Antigravity) the role's declared model (with profile override), else a Claude
+        // profile alias override, else the launch's own model.
         if let Some(model) = ctx.phase_models.get(name) {
             ctx.model = Some(model.clone());
         } else if is_agy_role
             && let Some(model) = role_model.as_deref()
         {
+            let chosen = profile
+                .and_then(|p| p.models.get(model))
+                .map(String::as_str)
+                .unwrap_or(model);
             ctx.model = Some(collide_core::agent::ModelRef {
-                name: resolve_model_id(model),
+                name: resolve_model_id(chosen),
                 id: None,
             });
+        } else if let Some(alias) = role_model.as_deref()
+            && let Some(override_name) = profile.and_then(|p| p.models.get(alias))
+        {
+            let resolved = crate::models::load_user_models(self.config.home.as_deref())
+                .ok()
+                .and_then(|models| {
+                    collide_core::profile::resolve_profile_model(
+                        alias,
+                        profile,
+                        &models.mapping_for("claude"),
+                        None,
+                    )
+                    .ok()
+                })
+                .unwrap_or_else(|| collide_core::agent::ModelRef {
+                    name: override_name.clone(),
+                    id: None,
+                });
+            ctx.model = Some(resolved);
         } else if let Some(model) = ctx.default_model.as_ref() {
             ctx.model = Some(model.clone());
         }

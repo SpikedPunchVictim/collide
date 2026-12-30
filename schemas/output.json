@@ -13185,6 +13185,13 @@
           },
           "type": "array"
         },
+        "view": {
+          "description": "The view the run is launched from, so its `profile:` (and default `workflow:`) apply (0.7, Profiles).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "workflow": {
           "description": "`pack/workflow`.",
           "type": [

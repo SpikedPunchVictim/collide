@@ -39,18 +39,26 @@ use crate::run_store::RunLaunch;
 use crate::scratch::{self, ScratchSource};
 use crate::sources::changed_event;
 use crate::workspace::{BuiltinWorkspace, Git};
+use collide_core::board::BoardProfiles;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::engine::{
     check_task_accepts, eval_workflow_when, lifecycle_when_vars, workflow_task_ref,
 };
 use collide_core::item::Category;
 use collide_core::owner::{
-    AnswerKind, LaunchProblem, PreviewPhase, PreviewSetting, PreviewTask, QueueItem, QueueKind,
-    RunDiffResult, RunPreviewParams, RunPreviewResult, RunStartParams, RunTaskRef, SettingLayer,
+    AnswerKind, LaunchProblem, PreviewPhase, PreviewProfile, PreviewSetting, PreviewTask,
+    ProfileReason, QueueItem, QueueKind, RunDiffResult, RunPreviewParams, RunPreviewResult,
+    RunStartParams, RunTaskRef, SettingLayer,
 };
+use collide_core::pack::SchemaObject;
 use collide_core::ports::TaskProvider;
+use collide_core::profile::{
+    Profile, ProfileSource, check_profile, find_profile, pick_profile, user_profile_refusals,
+};
 use collide_core::prompt::{LinkedItem, linked_section, resolve_launch};
 use collide_core::provider::{ApplyParams, ApplyResult, ChangeCause, GetParams, InitializeResult, Task};
+use collide_core::settings::ConfigFile;
+use collide_core::settings_layers::{LayerInputs, PackSettings, ProfileUse, settings_layers};
 use collide_core::state::RunState;
 use collide_core::workflow::{Phase, Prompt, Workflow, WorkflowOp};
 use serde::{Deserialize, Serialize};
@@ -90,10 +98,45 @@ fn default_workflow() -> String {
     QUICK.workflow.to_string()
 }
 
+/// Profiles, board defaults, view profile/workflow, and settings files gathered for resolving a run's profile.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileContext {
+    pub repo_profiles: BTreeMap<String, Profile>,
+    pub user_profiles: BTreeMap<String, Profile>,
+    pub pack_profiles: Vec<(String, BTreeMap<String, Profile>)>,
+    pub board_profiles: BoardProfiles,
+    pub board_workflow: Option<String>,
+    pub view_profile: Option<String>,
+    pub view_workflow: Option<String>,
+    pub user_config: ConfigFile,
+    pub user_board_config: ConfigFile,
+    pub repo_config: ConfigFile,
+    pub pack_settings: Vec<(String, BTreeMap<String, SchemaObject>)>,
+}
+
+/// The profile resolved for a run at preview/launch time, pinned into [`QuickRun`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ResolvedProfile {
+    pub(super) name: String,
+    pub(super) reason: ProfileReason,
+    pub(super) source: ProfileSource,
+    pub(super) profile: Profile,
+}
+
 /// Reads and moves tasks belonging to non-scratch board sources (`plan`, `github`, etc.) on behalf of [`FileRuns`].
 pub trait BoardTaskOps: Send + Sync {
     /// The workflow `name` (`<pack>/<workflow>`) as the packs of `board`, whose checkout is `root`, declare it now.
     fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String>;
+
+    /// Loads the profiles, board defaults, view profile, and settings files for `board`.
+    fn profile_context(
+        &self,
+        _board: &str,
+        _root: &str,
+        _view: Option<&str>,
+    ) -> Result<ProfileContext, String> {
+        Ok(ProfileContext::default())
+    }
 
     /// Loads the manifest and on-disk folder of `pack_name` (e.g. `"collide"`) for `board`.
     fn pack_files(
@@ -150,6 +193,7 @@ pub trait BoardTaskOps: Send + Sync {
         line: &str,
         _launch: &BTreeMap<String, serde_json::Value>,
         _enqueue_if_busy: bool,
+        _disabled_packs: &[String],
     ) -> Result<(), String> {
         if let Some(category) = op
             .args
@@ -215,12 +259,27 @@ pub(super) struct QuickRun {
     /// The launch values of the workflow's pack, resolved at the start ([`resolve_launch`]).
     #[serde(default)]
     pub(super) launch: BTreeMap<String, serde_json::Value>,
+    /// The profile resolved at launch, pinned so later edits cannot affect a live run.
+    #[serde(default)]
+    pub(super) profile: Option<ResolvedProfile>,
 }
 
 impl QuickRun {
     /// The phase the run's workflow starts with. `None` for a run from before its workflow was kept.
     pub(super) fn start_phase(&self) -> Option<&str> {
         self.table.as_ref()?.start_phase()
+    }
+
+    /// Packs switched off by this run's profile (`packs.off`).
+    pub(super) fn disabled_packs(&self) -> &[String] {
+        self.profile
+            .as_ref()
+            .map_or(&[], |resolved| resolved.profile.packs.off.as_slice())
+    }
+
+    /// The resolved profile definition, when one applied.
+    pub(super) fn profile_def(&self) -> Option<&Profile> {
+        self.profile.as_ref().map(|resolved| &resolved.profile)
     }
 }
 
@@ -277,14 +336,25 @@ impl FileRuns {
         result
     }
 
-    /// `run.preview` (Stage 9a): resolves the workflow, phases, implementations, checkout branch, guard mode, and
-    /// readiness of each named task without side effects.
+    /// `run.preview` (Stage 9a): resolves the profile, workflow, phases, implementations, checkout branch, guard mode,
+    /// resolved settings with layers, and task readiness without side effects.
     pub fn preview_run(
         &self,
         params: &RunPreviewParams,
         board_root: &str,
     ) -> Result<RunPreviewResult, String> {
-        let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
+        let first_task = if params.tasks.len() == 1 {
+            self.task_now(&params.board, &params.tasks[0]).ok()
+        } else {
+            None
+        };
+        let (resolved_profile, profile_ctx) =
+            self.resolve_run_profile(params, board_root, first_task.as_ref())?;
+        let (workflow, workflow_layer) = pick_workflow(
+            params.workflow.as_deref(),
+            resolved_profile.as_ref(),
+            &profile_ctx,
+        );
         let table = self.read_workflow(&params.board, board_root, workflow)?;
         let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
         let packs_map = self.loaded_packs_map(&params.board, board_root);
@@ -297,8 +367,13 @@ impl FileRuns {
             ));
         }
         let phases = preview_phases(&table);
+        let mut launch_given = resolved_profile
+            .as_ref()
+            .map(|p| p.profile.launch.clone())
+            .unwrap_or_default();
+        launch_given.extend(params.launch.clone());
         let (launch, _) = self
-            .pack_prompts(&params.board, board_root, workflow, &table, &params.launch)
+            .pack_prompts(&params.board, board_root, workflow, &table, &launch_given)
             .map_err(|problems| problems.join("; "))?;
         let mut checkout_problems = Vec::new();
         let line = match self.checkout_base(board_root, &mut checkout_problems) {
@@ -376,10 +451,38 @@ impl FileRuns {
                 layer,
             });
         }
+        let reviewer_config = resolved_profile
+            .as_ref()
+            .and_then(|p| p.profile.roles.get("collide/reviewer"))
+            .and_then(|opts| opts.config);
+        settings.push(match reviewer_config {
+            Some(config) => PreviewSetting {
+                key: "review_config_mode".to_string(),
+                value: json!(config),
+                layer: SettingLayer::Profile,
+            },
+            None => PreviewSetting {
+                key: "review_config_mode".to_string(),
+                value: json!("lean"),
+                layer: SettingLayer::Default,
+            },
+        });
         settings.push(PreviewSetting {
-            key: "review_config_mode".to_string(),
-            value: json!("lean"),
-            layer: SettingLayer::Default,
+            key: "workflow".to_string(),
+            value: json!(workflow),
+            layer: workflow_layer,
+        });
+        append_layer_settings(
+            &mut settings,
+            &profile_ctx,
+            resolved_profile.as_ref(),
+            &launch,
+            &params.launch,
+        );
+
+        let profile = resolved_profile.as_ref().map(|resolved| PreviewProfile {
+            name: resolved.name.clone(),
+            reason: resolved.reason,
         });
 
         Ok(RunPreviewResult {
@@ -390,7 +493,7 @@ impl FileRuns {
             budget_usd: params.budget_usd,
             launch,
             tasks,
-            profile: None,
+            profile,
             settings,
             user_hooks: Vec::new(),
             model_endpoint_host: None,
@@ -398,6 +501,61 @@ impl FileRuns {
             expected_duration_secs: None,
             external: table.external,
         })
+    }
+
+    fn resolve_run_profile(
+        &self,
+        params: &RunStartParams,
+        board_root: &str,
+        task: Option<&Task>,
+    ) -> Result<(Option<ResolvedProfile>, ProfileContext), String> {
+        let ctx = match self.task_ops.get() {
+            Some(ops) => ops.profile_context(&params.board, board_root, params.view.as_deref())?,
+            None => ProfileContext::default(),
+        };
+        let picked = pick_profile(
+            params.profile.as_deref(),
+            ctx.view_profile.as_deref(),
+            &ctx.board_profiles.rules,
+            ctx.board_profiles.default.as_deref(),
+            task,
+        )?;
+        let Some((name, reason)) = picked else {
+            return Ok((None, ctx));
+        };
+        let found = find_profile(
+            &name,
+            &ctx.repo_profiles,
+            &ctx.user_profiles,
+            &ctx.pack_profiles,
+        )
+        .map_err(|error| error.to_string())?;
+        if let Err(errors) = check_profile(found.profile) {
+            return Err(errors
+                .into_iter()
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>()
+                .join("; "));
+        }
+        if found.source == ProfileSource::User {
+            let refusals = user_profile_refusals(found.profile);
+            if !refusals.is_empty() {
+                return Err(refusals
+                    .into_iter()
+                    .map(|refusal| format!("profile `{name}`: {refusal}"))
+                    .collect::<Vec<_>>()
+                    .join("; "));
+            }
+        }
+        Ok((
+            Some(ResolvedProfile {
+                name,
+                reason,
+                source: found.source,
+                profile: found.profile.clone(),
+            }),
+            ctx,
+        ))
     }
 
     fn read_workflow(&self, board: &str, root: &str, name: &str) -> Result<Workflow, String> {
@@ -484,15 +642,36 @@ impl FileRuns {
         board_root: &str,
         problems: &mut Vec<LaunchProblem>,
     ) -> Option<Begin> {
-        for (given, what) in [
-            (params.line.is_some(), "choosing a line"),
-            (params.profile.is_some(), "choosing a profile"),
-        ] {
-            if given {
-                problems.push(problem(format!("{what} is not built yet")));
-            }
+        if params.line.is_some() {
+            problems.push(problem("choosing a line is not built yet"));
         }
-        let workflow = params.workflow.as_deref().unwrap_or(QUICK.workflow);
+        let key = match params.tasks.as_slice() {
+            [key] => Some(key.clone()),
+            [] => {
+                problems.push(problem("name the task to run"));
+                None
+            }
+            many => Some(many[0].clone()),
+        };
+        let first_task_raw = if params.tasks.len() == 1 {
+            key.as_deref()
+                .and_then(|key| self.task_now(&params.board, key).ok())
+        } else {
+            None
+        };
+        let (resolved_profile, profile_ctx) =
+            match self.resolve_run_profile(params, board_root, first_task_raw.as_ref()) {
+                Ok(resolved) => resolved,
+                Err(message) => {
+                    problems.push(problem(message));
+                    (None, ProfileContext::default())
+                }
+            };
+        let (workflow, _) = pick_workflow(
+            params.workflow.as_deref(),
+            resolved_profile.as_ref(),
+            &profile_ctx,
+        );
         let table = match self.read_workflow(&params.board, board_root, workflow) {
             Ok(table) => {
                 problems.extend(not_startable(workflow, &table).map(problem));
@@ -503,12 +682,9 @@ impl FileRuns {
                 None
             }
         };
-        let key = match params.tasks.as_slice() {
+        let single_key = match params.tasks.as_slice() {
             [key] => Some(key.clone()),
-            [] => {
-                problems.push(problem("name the task to run"));
-                None
-            }
+            [] => None,
             many => {
                 if let Some(t) = &table {
                     let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
@@ -526,7 +702,7 @@ impl FileRuns {
                 None
             }
         };
-        let task = key.as_deref().and_then(|key| {
+        let task = single_key.as_deref().and_then(|key| {
             let found = self
                 .ready_task(&params.board, key)
                 .map_err(|found| problems.push(found))
@@ -548,7 +724,8 @@ impl FileRuns {
             Some(found)
         });
         let base = self.checkout_base(board_root, problems);
-        let model = self.check_agent(None, params.budget_usd, problems);
+        let profile_def = resolved_profile.as_ref().map(|p| &p.profile);
+        let model = self.check_agent_with_profile(None, params.budget_usd, profile_def, problems);
         let guard = match guard_mode::resolve(
             self.config.home.as_deref().map(Path::new),
             Some(&params.board),
@@ -571,19 +748,25 @@ impl FileRuns {
                 "{workflow} does not ask for the external actions that were approved; review the launch again"
             )));
         }
+        let mut launch_given = resolved_profile
+            .as_ref()
+            .map(|p| p.profile.launch.clone())
+            .unwrap_or_default();
+        launch_given.extend(params.launch.clone());
         let prompts = table.as_ref().and_then(|table| {
-            self.pack_prompts(&params.board, board_root, workflow, table, &params.launch)
+            self.pack_prompts(&params.board, board_root, workflow, table, &launch_given)
                 .map_err(|found| problems.extend(found.into_iter().map(problem)))
                 .ok()
         });
         let (task, (root, base_branch, base_commit)) = (task?, base?);
-        let task_key = key?;
+        let task_key = single_key?;
+        let workflow = workflow.to_string();
         let (launch, mut start_template) = prompts?;
         // A typed prompt run as `collide/quick` is the whole first turn, as the person wrote it.
         if workflow == QUICK.workflow && scratch::split_id(&task_key).0 == Some(scratch::SOURCE) {
             start_template = None;
         }
-        let mut task_text = format_task_prompt(&task_key, &task, workflow);
+        let mut task_text = format_task_prompt(&task_key, &task, &workflow);
         if let Some(section) = linked_section(&self.linked_items(&params.board, &task_key, &task)) {
             task_text.push_str("\n\n");
             task_text.push_str(&section);
@@ -598,9 +781,10 @@ impl FileRuns {
             model,
             quick: Some(QuickRun {
                 launch,
+                profile: resolved_profile,
                 board: params.board.clone(),
                 task: task_key,
-                workflow: workflow.to_string(),
+                workflow,
                 table,
                 base_branch,
                 base_commit,
@@ -823,6 +1007,7 @@ impl FileRuns {
                     &quick.base_branch,
                     &quick.launch,
                     enqueue_if_busy,
+                    quick.disabled_packs(),
                 )?;
             } else {
                 let (source, id) = scratch::split_id(&quick.task);
@@ -1105,6 +1290,162 @@ impl FileRuns {
             DiffError::Git(message) => RunDiffError::Failed(message),
             other => RunDiffError::NotFound(other.to_string()),
         })
+    }
+}
+
+/// Picks the workflow and the layer it came from:
+/// explicit call param > profile > view > board.yaml > built-in default (`collide/quick`).
+fn pick_workflow<'a>(
+    explicit: Option<&'a str>,
+    profile: Option<&'a ResolvedProfile>,
+    ctx: &'a ProfileContext,
+) -> (&'a str, SettingLayer) {
+    if let Some(wf) = explicit {
+        return (wf, SettingLayer::Profile);
+    }
+    if let Some(wf) = profile.and_then(|p| p.profile.workflow.as_deref()) {
+        return (wf, SettingLayer::Profile);
+    }
+    if let Some(wf) = ctx.view_workflow.as_deref() {
+        return (wf, SettingLayer::User);
+    }
+    if let Some(wf) = ctx.board_workflow.as_deref() {
+        return (wf, SettingLayer::Repo);
+    }
+    (QUICK.workflow, SettingLayer::Default)
+}
+
+/// Appends resolved settings from `settings_layers` and the active profile's top-level overrides, naming each
+/// setting's layer.
+fn append_layer_settings(
+    settings: &mut Vec<PreviewSetting>,
+    ctx: &ProfileContext,
+    resolved_profile: Option<&ResolvedProfile>,
+    resolved_launch: &BTreeMap<String, serde_json::Value>,
+    caller_launch: &BTreeMap<String, serde_json::Value>,
+) {
+    let packs: Vec<PackSettings<'_>> = ctx
+        .pack_settings
+        .iter()
+        .map(|(pack, config)| PackSettings {
+            pack: pack.as_str(),
+            config,
+        })
+        .collect();
+    let profile_use = resolved_profile.map(|p| ProfileUse {
+        name: p.name.as_str(),
+        source: &p.source,
+        profile: &p.profile,
+    });
+    let layered = settings_layers(&LayerInputs {
+        packs: &packs,
+        user: &ctx.user_config,
+        user_board: &ctx.user_board_config,
+        repo: &ctx.repo_config,
+        profile: profile_use,
+    });
+    for entry in layered.entries {
+        if entry.secret {
+            continue;
+        }
+        if let Some(value) = entry.value
+            && !settings.iter().any(|s| s.key == entry.key)
+        {
+            settings.push(PreviewSetting {
+                key: entry.key,
+                value,
+                layer: entry.layer,
+            });
+        }
+    }
+    let profile = resolved_profile.map(|p| &p.profile);
+    for (key, value) in resolved_launch {
+        let layer = if caller_launch.contains_key(key)
+            || profile.is_some_and(|p| p.launch.contains_key(key))
+        {
+            SettingLayer::Profile
+        } else {
+            SettingLayer::Default
+        };
+        settings.push(PreviewSetting {
+            key: format!("launch.{key}"),
+            value: value.clone(),
+            layer,
+        });
+    }
+    if let Some(profile) = profile {
+        if !profile.packs.on.is_empty() {
+            settings.push(PreviewSetting {
+                key: "packs.on".to_string(),
+                value: json!(profile.packs.on),
+                layer: SettingLayer::Profile,
+            });
+        }
+        if !profile.packs.off.is_empty() {
+            settings.push(PreviewSetting {
+                key: "packs.off".to_string(),
+                value: json!(profile.packs.off),
+                layer: SettingLayer::Profile,
+            });
+        }
+        for (alias, model) in &profile.models {
+            settings.push(PreviewSetting {
+                key: format!("models.{alias}"),
+                value: json!(model),
+                layer: SettingLayer::Profile,
+            });
+        }
+        for (role, opts) in &profile.roles {
+            if let Some(compact_at) = opts.compact_at {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.compact_at"),
+                    value: json!(compact_at),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if let Some(config) = opts.config {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.config"),
+                    value: json!(config),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if let Some(repo_instructions) = opts.repo_instructions {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.repo_instructions"),
+                    value: json!(repo_instructions),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if let Some(bash_output_max) = opts.bash_output_max {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.bash_output_max"),
+                    value: json!(bash_output_max),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if let Some(mcp_output_max) = opts.mcp_output_max {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.mcp_output_max"),
+                    value: json!(mcp_output_max),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if !opts.allow_user_skills.is_empty() {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.allow_user_skills"),
+                    value: json!(opts.allow_user_skills),
+                    layer: SettingLayer::Profile,
+                });
+            }
+            if !opts.allow_user_mcp.is_empty() {
+                settings.push(PreviewSetting {
+                    key: format!("roles.{role}.allow_user_mcp"),
+                    value: json!(opts.allow_user_mcp),
+                    layer: SettingLayer::Profile,
+                });
+            }
+        }
     }
 }
 
