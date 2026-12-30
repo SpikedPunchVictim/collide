@@ -214,9 +214,9 @@ use collide_core::owner::workspace::{
 use collide_core::owner::{
     Ack, AnswerKind, BoardBranchWire, BoardChanged, BoardChecksParams, BoardChecksResult,
     BoardEcosystemsParams, BoardEcosystemsResult, BoardEventPosterWire, BoardEventWire,
-    BoardInitParams, BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams,
+    BoardInitParams, BoardImportSessionsParams, BoardImportsParams, BoardListResult, BoardLocateParams, BoardLocateResult, BoardOpenParams,
     BoardOpenResult, BoardPickParams, BoardPromoteRulingParams, BoardPromoteRulingResult,
-    BoardRemoveParams, BoardSetEcosystemsParams, BoardStackPresetsParams, BoardStackPresetsResult,
+    BoardRemoveImportsParams, BoardRemoveParams, BoardSetEcosystemsParams, BoardStackPresetsParams, BoardStackPresetsResult,
     BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
     CommitChanges, ConfigGetParams, ConfigHostsParams, ConfigHostsResult, ConfigPackAddParams,
     ConfigPackEnableParams,
@@ -3706,6 +3706,7 @@ fn defaults_serves(method: Method) -> bool {
             | Method::GrantRecords
             | Method::BoardList
             | Method::BoardOpen
+            | Method::BoardImports
             | Method::BoardChecks
             | Method::BoardStackPresets
             | Method::BoardTrustReview
@@ -3953,6 +3954,9 @@ fn call(
         Method::BoardPick => board_pick(shared, params),
         Method::BoardEcosystems => board_ecosystems(shared, params),
         Method::BoardSetEcosystems => board_set_ecosystems(shared, session, params),
+        Method::BoardImports => board_imports(shared, params),
+        Method::BoardImportSessions => board_import_sessions(shared, session, params),
+        Method::BoardRemoveImports => board_remove_imports(shared, session, params),
         Method::BoardRemove => board_remove(shared, session, params),
         Method::WorkspaceDisk => workspace_disk(shared, params),
         Method::WorkspaceClear => workspace_clear(shared, session, params),
@@ -4681,10 +4685,22 @@ fn run_record(
         )
     })?;
     let run = params.run;
-    let state = shared
-        .phases
-        .settled_run_state(&run)
-        .ok_or_else(|| RpcError::new(code::NOT_FOUND, format!("the daemon has no run {run:?}")))?;
+    let imported = shared
+        .store
+        .imported_session(&run)
+        .map_err(store_failed)?;
+    let state = match shared.phases.settled_run_state(&run) {
+        Some(state) => state,
+        None if imported.is_some() => collide_core::state::RunState::Ended {
+            outcome: collide_core::non_empty::NonEmpty::new("imported").expect("non-empty"),
+        },
+        None => {
+            return Err(RpcError::new(
+                code::NOT_FOUND,
+                format!("the daemon has no run {run:?}"),
+            ));
+        }
+    };
     let unreadable = |what: &str, error: crate::store::StoreError| {
         RpcError::new(
             code::INTERNAL_ERROR,
@@ -4849,6 +4865,7 @@ fn run_record(
             .store
             .run_warnings(&run)
             .map_err(|e| unreadable("warnings", e))?,
+        imported,
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
@@ -5061,7 +5078,9 @@ fn run_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::V
 fn run_calls(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Value, RpcError> {
     let params: RunCallsParams = read_params("run.calls", params)?;
     let run = &params.run;
-    if shared.phases.settled_run_state(run).is_none() {
+    if shared.phases.settled_run_state(run).is_none()
+        && shared.store.imported_session(run).map_err(store_failed)?.is_none()
+    {
         return Err(RpcError::new(
             code::NOT_FOUND,
             format!("the daemon has no run {run:?}"),
@@ -7335,6 +7354,65 @@ fn ecosystems_of(shared: &Shared, board: &str) -> Result<serde_json::Value, RpcE
         caches,
         enabled: ecosystems::read(data_dir(shared)?, board).map_err(failed)?,
     };
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+fn board_imports_folder(shared: &Shared, board: &str) -> Result<Option<PathBuf>, RpcError> {
+    let Some(root) = shared.store.board_root(board).map_err(store_failed)? else {
+        return Err(no_such_board(board));
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Ok(crate::session_import::sessions_folder(
+        home.as_deref(),
+        Path::new(&root),
+    ))
+}
+
+/// `board.imports` (0.13, ts-0447-mw): read-only status and exact `~/.claude/projects/<repo key>` folder path.
+fn board_imports(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let BoardImportsParams { board } = read_params("board.imports", params)?;
+    let folder = board_imports_folder(shared, &board)?;
+    let result = crate::session_import::status(&shared.store, &board, folder.as_deref())
+        .map_err(store_failed)?;
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `board.import_sessions` (0.13, ts-0447-mw): opt-in import of figures only from the repo's past Claude transcripts.
+fn board_import_sessions(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let BoardImportSessionsParams { board } = read_params("board.import_sessions", params)?;
+    refuse_agent(session, "import past Claude sessions")?;
+    let folder = board_imports_folder(shared, &board)?;
+    if let Some(path) = folder.as_deref()
+        && path.is_dir()
+    {
+        let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+        crate::session_import::import_folder(&shared.store, &board, path, now_ms)
+            .map_err(store_failed)?;
+    }
+    let result = crate::session_import::status(&shared.store, &board, folder.as_deref())
+        .map_err(store_failed)?;
+    Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `board.remove_imports` (0.13, ts-0447-mw): remove all imported past Claude sessions for `board` whole.
+fn board_remove_imports(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let BoardRemoveImportsParams { board } = read_params("board.remove_imports", params)?;
+    refuse_agent(session, "remove imported Claude sessions")?;
+    let folder = board_imports_folder(shared, &board)?;
+    crate::session_import::remove_board_imports(&shared.store, &board).map_err(store_failed)?;
+    let result = crate::session_import::status(&shared.store, &board, folder.as_deref())
+        .map_err(store_failed)?;
     Ok(serde_json::to_value(result).expect("a result is JSON"))
 }
 

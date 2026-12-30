@@ -973,6 +973,23 @@ pub struct RunRecordResult {
     /// Absolute path to the deterministic handoff note written when the run finished (ts-0462-ap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_note_path: Option<String>,
+    /// Provenance when this record is an imported past Claude session baseline (0.13, ts-0447-mw).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<ImportedSessionInfo>,
+}
+
+/// Provenance of an imported past Claude session baseline (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedSessionInfo {
+    pub session_id: String,
+    pub folder: String,
+    pub file_name: String,
+    /// Date of the shipped rate card used to estimate cost (e.g. `2026-11-13`).
+    pub rate_card_date: String,
+    pub imported_ms: u64,
+    pub skipped_lines: u64,
+    pub unknown_records: u64,
 }
 
 /// One sanitized egress decision in `run.record` (ts-0346-bt): holds no URL path, header, or body.

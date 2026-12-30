@@ -114,6 +114,65 @@ pub struct BoardSetEcosystemsParams {
     pub enabled: Vec<String>,
 }
 
+/// `board.imports` params: inspect opt-in past Claude session imports for a board (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardImportsParams {
+    pub board: String,
+}
+
+/// `board.import_sessions` params: import figures from past Claude transcripts for a board (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardImportSessionsParams {
+    pub board: String,
+}
+
+/// `board.remove_imports` params: remove all imported past Claude sessions for a board (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardRemoveImportsParams {
+    pub board: String,
+}
+
+/// Summary of one imported past Claude session baseline (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedSessionSummary {
+    /// Synthetic run id passed to `run.record` and `run.calls`.
+    pub run: String,
+    pub session_id: String,
+    pub file_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub rate_card_date: String,
+    pub imported_ms: u64,
+    pub skipped_lines: u64,
+    pub unknown_records: u64,
+    /// Estimated USD cost from the dated rate card; absent when unreported or model is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+/// `board.imports`, `board.import_sessions` and `board.remove_imports` result (0.13, ts-0447-mw).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoardImportsResult {
+    /// Exact `~/.claude/projects/<repo key>` folder read for this board.
+    pub folder: String,
+    pub folder_exists: bool,
+    /// Number of `*.jsonl` transcript files in `folder` (counted without reading their content).
+    pub available_files: u64,
+    pub rate_card_date: String,
+    /// False until the person imports; false again once removed whole.
+    pub enabled: bool,
+    pub sessions: Vec<ImportedSessionSummary>,
+}
+
 /// One cache offered for an ecosystem of the repo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EcosystemCache {

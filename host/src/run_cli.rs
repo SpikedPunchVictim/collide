@@ -1460,6 +1460,7 @@ mod tests {
             calls: crate::run_record::recorded_calls(&[], &rows, 0),
             warnings: Vec::new(),
             handoff_note_path: None,
+            imported: None,
         }
     }
 
