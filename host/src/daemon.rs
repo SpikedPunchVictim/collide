@@ -4024,6 +4024,13 @@ impl BoardTaskOps for DaemonTaskOps {
             .filter(|pack| trusted_or_local_pack(pack))
             .map(|pack| (pack.name.clone(), pack.origin))
             .collect();
+        ctx.dev_packs = current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| trusted_or_local_pack(pack) && pack.dev)
+            .map(|pack| pack.name.clone())
+            .collect();
         if let Some(scope) = current.context.user.as_ref() {
             ctx.installed_user_packs =
                 crate::board_load::installed_user_pack_names(&current.context, scope);
@@ -4101,6 +4108,7 @@ impl BoardTaskOps for DaemonTaskOps {
                 name: pack.name,
                 manifest: pack.manifest,
                 dir: pack.dir,
+                dev: pack.dev,
             })
             .collect())
     }

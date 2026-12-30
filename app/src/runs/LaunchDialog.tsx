@@ -1,7 +1,7 @@
 // Launch preview dialog (Stage 9a; ts-0319-wy): lets the owner pick a workflow (`collide/quick` or `collide/review`),
 // budget and guard mode for a board task, inspects `run.preview` live (branch, phases, implementations, task
 // readiness), and starts the run via `run.start`.
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useId, useReducer, useRef, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,8 @@ import {
 import { SavedWorkflows } from '../desk/SavedWorkflows.tsx'
 import { ExternalGrantList } from './ExternalGrantList.tsx'
 import { attemptLaunch } from './launch-attempt.ts'
+import { RunPreviewView } from './RunPreviewView.tsx'
+import { INITIAL_RUN_PREVIEW_STATE, reduceRunPreview } from './runPreview.ts'
 
 export const WORKFLOW_OPTIONS = [
   { id: 'collide/quick', label: 'collide/quick — Build, then review' },
@@ -67,9 +69,7 @@ export function LaunchDialog({
   const [guardMode, setGuardMode] = useState<GuardMode>(defaultGuardMode)
   const [guardLockedReason, setGuardLockedReason] = useState<string | null>(null)
   const [presence, setPresence] = useState<Presence>(defaultPresence)
-  const [preview, setPreview] = useState<G.RunPreviewResultOutput | null>(null)
-  const [loadingPreview, setLoadingPreview] = useState(true)
-  const [previewProblem, setPreviewProblem] = useState<string | null>(null)
+  const [previewState, dispatchPreview] = useReducer(reduceRunPreview, INITIAL_RUN_PREVIEW_STATE)
   const [previewRevision, setPreviewRevision] = useState(0)
   const [launchProblems, setLaunchProblems] = useState<readonly string[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -139,8 +139,7 @@ export function LaunchDialog({
 
   useEffect(() => {
     let active = true
-    setLoadingPreview(true)
-    setPreviewProblem(null)
+    dispatchPreview({ type: 'loading' })
     owner
       .rpc('run.preview', {
         board: boardId,
@@ -153,14 +152,11 @@ export function LaunchDialog({
       .then(
         (result) => {
           if (!active) return
-          setPreview(result)
-          setLoadingPreview(false)
+          dispatchPreview({ type: 'loaded', result, nowMs: Date.now() })
         },
         (failure: unknown) => {
           if (!active) return
-          setPreview(null)
-          setPreviewProblem(toOwnerError(failure).message)
-          setLoadingPreview(false)
+          dispatchPreview({ type: 'failed', message: toOwnerError(failure).message })
         },
       )
     return () => {
@@ -195,6 +191,7 @@ export function LaunchDialog({
     }
   }, [owner, boardId, task.key])
 
+  const preview = previewState.status === 'ready' ? previewState.raw : null
   const preflightWarnings: readonly PreflightWarning[] =
     taskBody === undefined
       ? []
@@ -217,9 +214,7 @@ export function LaunchDialog({
   const refusedTasks = preview?.tasks.filter((t) => !t.accepted) ?? []
   const canStart =
     !submitting &&
-    !loadingPreview &&
-    preview !== null &&
-    previewProblem === null &&
+    previewState.status === 'ready' &&
     refusedTasks.length === 0 &&
     !('problem' in budget) &&
     !hasBlockingPreflight &&
@@ -242,7 +237,7 @@ export function LaunchDialog({
       }
       const outcome = await attemptLaunch(onLaunch, request, () => {
         // Loading is set here too, so Start cannot send the old list before the effect runs.
-        setLoadingPreview(true)
+        dispatchPreview({ type: 'loading' })
         setPreviewRevision((n) => n + 1)
       })
       if (outcome.started !== null) {
@@ -340,42 +335,7 @@ export function LaunchDialog({
           Don&apos;t wait for me (run unattended; pause only on hard blocks)
         </label>
 
-        <section aria-label="Run preview" className="rounded-md border bg-muted/30 p-3 text-xs">
-          {loadingPreview ? (
-            <p role="status" className="text-muted-foreground">
-              Checking workflow preview…
-            </p>
-          ) : previewProblem !== null ? (
-            <p role="alert" className="text-destructive">
-              {previewProblem}
-            </p>
-          ) : preview === null ? null : (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-              <dt className="text-muted-foreground">Branch</dt>
-              <dd className="font-mono">{preview.line}</dd>
-              <dt className="text-muted-foreground">Phases</dt>
-              <dd className="flex flex-wrap gap-1">
-                {preview.phases.map((p) => (
-                  <Badge key={p.name} variant="secondary" className="text-2xs">
-                    {p.name}
-                  </Badge>
-                ))}
-              </dd>
-              <dt className="text-muted-foreground">Workspace</dt>
-              <dd className="font-mono">{preview.implementations.workspace ?? 'builtin'}</dd>
-              <dt className="text-muted-foreground">Integrate</dt>
-              <dd className="font-mono">{preview.implementations.integrate ?? 'none'}</dd>
-              <dt className="text-muted-foreground">Task check</dt>
-              <dd className="flex flex-col gap-1">
-                {preview.tasks.map((t) => (
-                  <span key={t.key} className={t.accepted ? 'text-foreground' : 'text-destructive'}>
-                    {t.accepted ? `Ready (${t.status})` : `Cannot start: ${t.lacks ?? t.status}`}
-                  </span>
-                ))}
-              </dd>
-            </dl>
-          )}
-        </section>
+        <RunPreviewView state={previewState} />
 
         {preflightWarnings.length > 0 ? (
           <Callout tone="warning" role="note" aria-label="Task preflight warnings" className="flex flex-col gap-2 p-3 text-xs">
