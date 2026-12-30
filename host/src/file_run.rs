@@ -260,6 +260,17 @@ pub(super) enum BudgetWait {
     SectionRetry,
 }
 
+/// Suspended phase-point hook (`phase.before_start` or `phase.after_end`) waiting on a `QueueKind::Unverified`
+/// decision. `index` is the binding to run next (`Retry` re-runs the suspended one; `Proceed` advances by 1), and
+/// `state` carries `input.state.point` accumulated from earlier bindings at the same point.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(super) struct PointWait {
+    pub point: collide_core::points::Point,
+    pub index: usize,
+    #[serde(default)]
+    pub state: BTreeMap<String, Value>,
+}
+
 /// What a file-task run keeps in the store, so a restart can go on with it: what it was asked, the session of its agent,
 /// where its worktree is, and what the session has cost. It is the daemon's own text, not a wire type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,6 +408,14 @@ struct RunContext {
     /// The next gate of the ended phase to run, while its gates have not all passed.
     #[serde(default)]
     gate_next: Option<usize>,
+    /// The phase-point binding waiting on a `QueueKind::Unverified` decision (`phase.before_start` or
+    /// `phase.after_end`).
+    #[serde(default)]
+    point_wait: Option<PointWait>,
+    /// Set when the ended phase failed a write-restriction check (`readOnly` or `protectedPaths`) so `finish_quick`
+    /// does not commit the rejected edits.
+    #[serde(skip)]
+    skip_leftover_commit: bool,
     /// Whether the current review round already retried once for missing required sections.
     #[serde(default)]
     review_section_retried: bool,
@@ -619,6 +638,8 @@ impl RunContext {
             review_budget_rounds: prior.review_budget_rounds,
             human_phase: None,
             gate_next: None,
+            point_wait: None,
+            skip_leftover_commit: false,
             review_section_retried: false,
             last_adjudicate_phase_id: None,
             read_only_head: None,
@@ -733,6 +754,8 @@ impl RunContext {
             review_budget_rounds: None,
             human_phase: None,
             gate_next: None,
+            point_wait: None,
+            skip_leftover_commit: false,
             review_section_retried: false,
             last_adjudicate_phase_id: None,
             read_only_head: None,
@@ -846,11 +869,17 @@ fn cache_halt(error: CacheError) -> Halt {
     }
 }
 
-/// Where a start stopped: refused with its problems, or paused for disk (the run exists and is `paused: disk`).
+/// Where a start stopped: refused with its problems, paused for disk (the run exists and is `paused: disk`), or
+/// held at a `phase.before_start` hook that answered `unverified`.
 #[derive(Clone)]
 enum Halt {
     Refused(Vec<LaunchProblem>),
     Disk(DiskPause),
+    Unverified {
+        wait: PointWait,
+        gate: String,
+        message: String,
+    },
 }
 
 /// What [`FileRuns::prepare_start`] built: the launch request and line, the agent's environment, the `claude` it found
@@ -1288,6 +1317,8 @@ impl FileRuns {
                 review_budget_rounds,
                 human_phase: None,
                 gate_next: None,
+                point_wait: None,
+                skip_leftover_commit: false,
                 review_section_retried: false,
                 last_adjudicate_phase_id: None,
                 read_only_head: None,
@@ -1331,6 +1362,14 @@ impl FileRuns {
             Ok(()) => Ok(run),
             Err(Halt::Disk(pause)) => {
                 self.pause_for_disk(phases, &mut live, &pause);
+                Ok(run)
+            }
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => {
+                self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message);
                 Ok(run)
             }
             Err(Halt::Refused(problems)) => {
@@ -1973,6 +2012,11 @@ impl FileRuns {
         match halted {
             Ok(()) => {}
             Err(Halt::Disk(pause)) => self.pause_for_disk(phases, &mut live, &pause),
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message),
             Err(Halt::Refused(problems)) => {
                 for each in &problems {
                     self.log(&format!("run {run}: did not start: {}", each.message));
@@ -2143,27 +2187,31 @@ impl FileRuns {
             .as_deref()
             .unwrap_or(BUILDER_DEFINITION);
         if ctx.role().read_only {
-            let worktree_path = Path::new(&location.path);
-            let git_dir_path = Path::new(&location.git_dir);
-            match next_phase::capture_workspace_snapshot(
-                &self.config.git_env,
-                worktree_path,
-                git_dir_path,
-            ) {
-                Ok(snapshot) => {
-                    ctx.read_only_head = Some(snapshot.head.clone());
-                    ctx.read_only_status = None;
-                    ctx.read_only_snapshot = Some(snapshot);
-                }
-                Err(error) => {
-                    self.log(&format!(
-                        "run {run}: failed to capture read-only snapshot: {error}"
-                    ));
-                    let (head, status) =
-                        next_phase::capture_read_only_baseline(&self.config.git_env, worktree_path);
-                    ctx.read_only_head = head;
-                    ctx.read_only_status = status;
-                    ctx.read_only_snapshot = None;
+            if ctx.attempt == 0 {
+                let worktree_path = Path::new(&location.path);
+                let git_dir_path = Path::new(&location.git_dir);
+                match next_phase::capture_workspace_snapshot(
+                    &self.config.git_env,
+                    worktree_path,
+                    git_dir_path,
+                ) {
+                    Ok(snapshot) => {
+                        ctx.read_only_head = Some(snapshot.head.clone());
+                        ctx.read_only_status = None;
+                        ctx.read_only_snapshot = Some(snapshot);
+                    }
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: failed to capture read-only snapshot: {error}"
+                        ));
+                        let (head, status) = next_phase::capture_read_only_baseline(
+                            &self.config.git_env,
+                            worktree_path,
+                        );
+                        ctx.read_only_head = head;
+                        ctx.read_only_status = status;
+                        ctx.read_only_snapshot = None;
+                    }
                 }
             }
         } else {
@@ -2178,21 +2226,23 @@ impl FileRuns {
             .unwrap_or_default();
         if protected_globs.is_empty() {
             ctx.protected_snapshot = None;
-        } else if let Some(snapshot) = ctx.read_only_snapshot.clone() {
-            ctx.protected_snapshot = Some(snapshot);
-        } else {
-            match next_phase::capture_filtered_snapshot(
-                &self.config.git_env,
-                Path::new(&location.path),
-                Path::new(&location.git_dir),
-                &protected_globs,
-            ) {
-                Ok(snapshot) => ctx.protected_snapshot = Some(snapshot),
-                Err(error) => {
-                    self.log(&format!(
-                        "run {run}: failed to capture protected-paths snapshot: {error}"
-                    ));
-                    ctx.protected_snapshot = None;
+        } else if ctx.attempt == 0 {
+            if let Some(snapshot) = ctx.read_only_snapshot.clone() {
+                ctx.protected_snapshot = Some(snapshot);
+            } else {
+                match next_phase::capture_filtered_snapshot(
+                    &self.config.git_env,
+                    Path::new(&location.path),
+                    Path::new(&location.git_dir),
+                    &protected_globs,
+                ) {
+                    Ok(snapshot) => ctx.protected_snapshot = Some(snapshot),
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: failed to capture protected-paths snapshot: {error}"
+                        ));
+                        ctx.protected_snapshot = None;
+                    }
                 }
             }
         }
@@ -2539,7 +2589,16 @@ impl FileRuns {
         {
             let round = ctx.rounds.get(&ctx.phase).copied().unwrap_or(1);
             let phase_id = ctx.phase_id();
-            if let Err(message) = self.run_phase_point(
+            let (start_index, initial_state) = match ctx.point_wait.take() {
+                Some(wait) if wait.point == collide_core::points::Point::PhaseBeforeStart => {
+                    (wait.index, wait.state)
+                }
+                other => {
+                    ctx.point_wait = other;
+                    (0, BTreeMap::new())
+                }
+            };
+            match self.run_phase_point(
                 phases,
                 run,
                 quick,
@@ -2549,9 +2608,30 @@ impl FileRuns {
                 &ctx.phase,
                 &phase_id,
                 round,
+                start_index,
+                initial_state,
             ) {
-                self.record_phase_failure(run, &phase_id, &message);
-                return Err(problem(message).into());
+                holds::PointOutcome::Passed => {}
+                holds::PointOutcome::Unverified {
+                    gate,
+                    message,
+                    index,
+                    state,
+                } => {
+                    return Err(Halt::Unverified {
+                        wait: PointWait {
+                            point: collide_core::points::Point::PhaseBeforeStart,
+                            index,
+                            state,
+                        },
+                        gate,
+                        message,
+                    });
+                }
+                holds::PointOutcome::Failed(message) => {
+                    self.record_phase_failure(run, &phase_id, &message);
+                    return Err(problem(message).into());
+                }
             }
         }
         self.warn_of_changed_instructions(
@@ -3446,6 +3526,7 @@ impl FileRuns {
                     .collect::<Vec<_>>()
                     .join("; "),
                 Halt::Disk(pause) => pause.queue_item().title,
+                Halt::Unverified { message, .. } => message,
             };
             live.ctx.attempt -= 1;
             self.record_run_state(phases, live, paused);
@@ -3485,6 +3566,14 @@ impl FileRuns {
             Ok(()) => Ok(()),
             Err(Halt::Disk(pause)) => {
                 self.pause_for_disk(phases, &mut live, &pause);
+                Ok(())
+            }
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => {
+                self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message);
                 Ok(())
             }
             Err(Halt::Refused(problems)) => {
@@ -3551,6 +3640,7 @@ impl FileRuns {
         }
         live.ctx.phase_due = false;
         live.ctx.gate_next = None;
+        live.ctx.point_wait = None;
         live.ctx.human_phase = None;
         live.ctx.ask_phase = None;
         live.ctx.budget_wait = None;

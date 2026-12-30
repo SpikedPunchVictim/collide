@@ -32,7 +32,6 @@ use collide_core::engine::{
 use collide_core::events::{BudgetScope, EventBody};
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
-use collide_core::points::Point;
 use collide_core::prompt::{PromptBody, PromptValues, phase_instruction, resolve_launch};
 use collide_core::state::{PhaseState, RunState};
 use collide_core::workflow::{Phase, Prompt, Then};
@@ -203,6 +202,7 @@ impl FileRuns {
             if let Some(before) = live.ctx.read_only_snapshot.as_ref() {
                 let after = capture_workspace_snapshot(&self.config.git_env, worktree, git_dir)?;
                 if let Err(violation) = check_read_only(before, &after, &rel_phase_dir) {
+                    live.ctx.skip_leftover_commit = true;
                     return Ok(NextStep::FailPhase(format_read_only_violation(
                         &last, violation,
                     )));
@@ -214,6 +214,7 @@ impl FileRuns {
             ) && let Err(msg) =
                 check_read_only_unchanged(&self.config.git_env, worktree, before_head, before_status)
             {
+                live.ctx.skip_leftover_commit = true;
                 return Ok(NextStep::FailPhase(format!(
                     "read-only phase `{last}` modified the checkout: {msg}"
                 )));
@@ -239,6 +240,7 @@ impl FileRuns {
             if let Err(paths) =
                 check_protected_paths(before, &after, &rel_phase_dir, &protected_globs)
             {
+                live.ctx.skip_leftover_commit = true;
                 return Ok(NextStep::FailPhase(format!(
                     "phase `{last}` modified protected paths: {}",
                     paths.join(", ")
@@ -348,28 +350,11 @@ impl FileRuns {
             live.ctx.report_dir_override = None;
         }
 
-        if let Some(location) = live.workspace.location() {
-            let round = live.ctx.rounds.get(&last).copied().unwrap_or(1);
-            if let Err(message) = self.run_phase_point(
-                phases,
-                &live.ctx.run,
-                &quick,
-                &live.ctx.repo,
-                &location,
-                Point::PhaseAfterEnd,
-                &last,
-                &last_phase_id,
-                round,
-            ) {
-                return Ok(NextStep::FailPhase(message));
-            }
-        }
-
         if !gates_of(Some(&table), &last).is_empty() {
             live.ctx.gate_next = Some(0);
             return Ok(NextStep::Gates);
         }
-        self.route(phases, live)
+        self.run_after_end_or_route(phases, live, 0, BTreeMap::new())
     }
 
     /// What the ended phase's `then:` says, once its checks and gates have passed.
@@ -701,6 +686,8 @@ impl FileRuns {
         ctx.ask_phase = None;
         ctx.human_phase = None;
         ctx.gate_next = None;
+        ctx.point_wait = None;
+        ctx.skip_leftover_commit = false;
         ctx.budget_wait = None;
         ctx.session_budget_extra_usd = 0.0;
         ctx.session_id = session;
@@ -1045,6 +1032,11 @@ impl FileRuns {
             match started {
                 Ok(()) => {}
                 Err(Halt::Disk(pause)) => runs.pause_for_disk(&phases, &mut live, &pause),
+                Err(Halt::Unverified {
+                    wait,
+                    gate,
+                    message,
+                }) => runs.pause_for_point_unverified(&phases, &mut live, wait, &gate, &message),
                 Err(Halt::Refused(problems)) => {
                     let reason = problems
                         .into_iter()

@@ -948,9 +948,10 @@ impl FileRuns {
         };
         let run = live.ctx.run.clone();
         let phase = live.ctx.phase_id();
-        let committed = match live.workspace.location() {
-            Some(_) => self.commit_leftovers(&live.workspace),
-            None => Ok(()),
+        let skip_commit = live.ctx.role().read_only || live.ctx.skip_leftover_commit;
+        let committed = match (skip_commit, live.workspace.location()) {
+            (true, _) | (_, None) => Ok(()),
+            (false, Some(_)) => self.commit_leftovers(&live.workspace),
         };
         if let Err(message) = &committed {
             self.log(&format!("run {run}: {message}"));
