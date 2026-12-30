@@ -102,6 +102,45 @@ describe('question helpers', () => {
     expect(found.map((item) => item.id)).toEqual(['run-1-ask-unsure', 'run-1-ask-2'])
   })
 
+  test('needsYouTasks and waitingQuestionsForTask fail closed when run is absent, run.board is missing, or board is null', () => {
+    const missingRunAsk: QueueItem = {
+      ...askQuestion,
+      id: 'run-missing-ask',
+      run: 'run-outside-window',
+      task: 'plan:ts-9016-pp',
+    }
+    const missingRunHuman: QueueItem = {
+      ...humanPhaseItem,
+      id: 'run-missing-human',
+      run: 'run-outside-window-2',
+      task: 'plan:ts-9014-nn',
+    }
+    const boardlessRun: RunSummary = run('run-no-board', 'plan:ts-9016-pp', {
+      board: undefined,
+      state: { state: 'paused', cause: 'ask_human' },
+    })
+    const boardlessAsk: QueueItem = {
+      ...askQuestion,
+      id: 'run-no-board-ask',
+      run: 'run-no-board',
+      task: 'plan:ts-9016-pp',
+    }
+    const boardlessHuman: QueueItem = {
+      ...humanPhaseItem,
+      id: 'run-no-board-human',
+      run: 'run-no-board',
+      task: 'plan:ts-9014-nn',
+    }
+    const items = [missingRunAsk, missingRunHuman, boardlessAsk, boardlessHuman]
+
+    expect([...needsYouTasks('b-alpha', [boardlessRun], items)]).toEqual([])
+    expect(waitingQuestionsForTask('b-alpha', 'plan:ts-9016-pp', [boardlessRun], items)).toEqual([])
+    expect(waitingQuestionsForTask('b-alpha', 'plan:ts-9014-nn', [boardlessRun], items)).toEqual([])
+
+    expect([...needsYouTasks(null, [liveRun], [askQuestion, humanPhaseItem])]).toEqual([])
+    expect(waitingQuestionsForTask(null, 'plan:ts-9016-pp', [liveRun], [askQuestion])).toEqual([])
+  })
+
   test('waitingQuestionsChanged refreshes only when the same board and task changes', () => {
     const prev = { boardId: 'b-alpha', key: 'plan:ts-9016-pp', sig: 'run-1-ask-unsure' }
     expect(waitingQuestionsChanged(null, 'b-alpha', 'plan:ts-9016-pp', 'run-1-ask-unsure')).toBe(false)

@@ -20,29 +20,29 @@ export const NONE_NEEDS_YOU: ReadonlySet<string> = new Set()
 
 /**
  * The keys of the board's tasks that have a run waiting on a person's question (`ask_human` or `human_phase`).
- * Permission prompts and finished reviews are excluded.
+ * Permission prompts and finished reviews are excluded. Runs absent from `runs` or without a matching board fail
+ * closed so questions never leak across boards.
  */
 export function needsYouTasks(
   board: string | null,
   runs: readonly RunSummary[],
   items: readonly QueueItem[],
 ): ReadonlySet<string> {
+  if (board === null) return NONE_NEEDS_YOU
   const keys = new Set<string>()
   for (const item of items) {
     if (!isRunQuestionItem(item)) continue
     const run = runs.find((each) => each.id === item.run)
-    if (run !== undefined && board !== null && run.board != null && run.board !== board) continue
+    if (run === undefined || run.board !== board) continue
     if (item.task != null) keys.add(item.task)
-    if (run !== undefined) {
-      for (const task of run.tasks) keys.add(task.key)
-    }
+    for (const task of run.tasks) keys.add(task.key)
   }
   return keys.size === 0 ? NONE_NEEDS_YOU : keys
 }
 
 /**
- * The waiting run questions for one task on `board`, oldest first. Permission prompts and runs from other boards
- * are never included (matching `needsYouTasks`).
+ * The waiting run questions for one task on `board`, oldest first. Permission prompts, runs from other boards,
+ * and runs absent from `runs` or lacking a matching board are never included (matching `needsYouTasks`).
  */
 export function waitingQuestionsForTask(
   board: string | null,
@@ -50,9 +50,9 @@ export function waitingQuestionsForTask(
   runs: readonly RunSummary[],
   items: readonly QueueItem[],
 ): QueueItem[] {
+  if (board === null) return []
   const runById = new Map(runs.map((run) => [run.id, run]))
-  const onBoard = (run: RunSummary | undefined) =>
-    run === undefined || board === null || run.board == null || run.board === board
+  const onBoard = (run: RunSummary | undefined): run is RunSummary => run !== undefined && run.board === board
   const runIds = new Set(
     runs
       .filter((run) => onBoard(run) && run.tasks.some((task) => task.key === taskKey))
