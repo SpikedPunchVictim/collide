@@ -2727,3 +2727,185 @@ fn preview_workflow_layer_matches_view_source() {
         collide_core::owner::SettingLayer::User
     );
 }
+
+#[test]
+fn repo_profile_cannot_switch_off_user_or_builtin_pack() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Install and enable a user dev pack on the board.
+    let user_pack_dir = root.path().join("user-gate-pack");
+    fs::create_dir_all(&user_pack_dir).unwrap();
+    fs::write(
+        user_pack_dir.join("pack.yaml"),
+        "apiVersion: collide/v0\nname: usergate\nversion: 1.0.0\n",
+    )
+    .unwrap();
+    let config_dir = fx.root.path().join("home/.config/collide");
+    let board_config_dir = config_dir.join(format!("boards/{board}"));
+    fs::create_dir_all(&board_config_dir).unwrap();
+    let trust = collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+    trust.trust_dev(&user_pack_dir, &[]).unwrap();
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!("packs:\n  - source: dev:{}\n", user_pack_dir.display()),
+    )
+    .unwrap();
+    fs::write(board_config_dir.join("packs.yaml"), "on: [usergate]\n").unwrap();
+
+    // Add a repo gatepack and repo profiles trying to switch off usergate / collide / gatepack.
+    let gate_pack = fx.repo.join(".collide/packs/gatepack");
+    fs::create_dir_all(&gate_pack).unwrap();
+    fs::write(
+        gate_pack.join("pack.yaml"),
+        "apiVersion: collide/v0\nname: gatepack\nversion: 1.0.0\n",
+    )
+    .unwrap();
+    let repo_profiles = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&repo_profiles).unwrap();
+    fs::write(
+        repo_profiles.join("off-user.yaml"),
+        "packs: { off: [usergate] }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo_profiles.join("off-builtin.yaml"),
+        "packs: { off: [collide] }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo_profiles.join("off-repo.yaml"),
+        "packs: { off: [gatepack] }\n",
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/gatepack\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "repo profiles packs off"]);
+    trust_the_line(&mut fx, &board);
+
+    for (profile_name, pack_name) in [("off-user", "usergate"), ("off-builtin", "collide")] {
+        let mut params = start_params(&board, &[&key], None);
+        params.profile = Some(profile_name.into());
+        let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &params);
+        assert_eq!(err_code, code::CONFLICT);
+        assert!(
+            err_msg.contains("may not switch off") && err_msg.contains(pack_name),
+            "preview refusal for `{profile_name}` must forbid switching off `{pack_name}`: {err_msg}"
+        );
+        let RunStartResult::Refused { problems } = start(&mut fx, &params) else {
+            panic!("run.start must refuse repo profile `{profile_name}` disabling `{pack_name}`");
+        };
+        let msg = problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert!(
+            msg.contains("may not switch off") && msg.contains(pack_name),
+            "start refusal for `{profile_name}` must forbid switching off `{pack_name}`: {msg}"
+        );
+    }
+
+    // Switching off a repo pack under a repo profile continues to work.
+    let mut ok_params = start_params(&board, &[&key], None);
+    ok_params.profile = Some("off-repo".into());
+    let preview: RunPreviewResult = call(&mut fx, "run.preview", &ok_params);
+    assert_eq!(
+        preview.profile.as_ref().map(|p| p.name.as_str()),
+        Some("off-repo")
+    );
+}
+
+#[test]
+fn non_collide_workflow_resolves_profile_fast_model_for_collide_builder() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    let models_path = fx.root.path().join("home/.config/collide/models.yaml");
+    fs::write(
+        &models_path,
+        "tools:\n  claude:\n    fast: { name: fast-default }\n    balanced: { name: sonnet }\n    strong: { name: opus }\n",
+    )
+    .unwrap();
+
+    let model_log = root.path().join("models-non-collide.log");
+    let orig = fs::read_to_string(&fx.claude.path).unwrap();
+    let wrapped = orig.replacen(
+        "#!/bin/sh\n",
+        &format!(
+            "#!/bin/sh\nprev=''\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '--model' ]; then echo \"$arg\" >> '{}'; fi\n  prev=\"$arg\"\ndone\n",
+            model_log.display()
+        ),
+        1,
+    );
+    let tmp = fx.claude.path.with_extension("new");
+    fs::write(&tmp, wrapped).unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&tmp).unwrap();
+    fs::rename(&tmp, &fx.claude.path).unwrap();
+
+    let wf_pack = fx.repo.join(".collide/packs/mine");
+    fs::create_dir_all(wf_pack.join("prompts")).unwrap();
+    fs::write(wf_pack.join("prompts/make.md"), "Do the work.\n").unwrap();
+    fs::write(
+        wf_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: mine
+version: 1.0.0
+prompts:
+  make: prompts/make.md
+workflows:
+  two_phase:
+    start: make
+    phases:
+      make:
+        role: collide/builder
+        prompt: make
+        then: polish
+      polish:
+        role: collide/builder
+        prompt: make
+"#,
+    )
+    .unwrap();
+
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::write(
+        profiles_dir.join("fast-only.yaml"),
+        "models: { fast: haiku }\n",
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/mine\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "non-collide workflow with collide/builder"]);
+    trust_the_line(&mut fx, &board);
+
+    let mut params = start_params(&board, &[&key], Some("mine/two_phase"));
+    params.profile = Some("fast-only".into());
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("expected mine/two_phase run to start with fast-only profile");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+
+    let seen: Vec<String> = fs::read_to_string(&model_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert!(
+        seen.len() >= 2,
+        "expected both start and subsequent phase launches to record --model, got: {seen:?}"
+    );
+    assert_eq!(seen[0], "haiku", "init_start_phase must apply profile models.fast override: {seen:?}");
+    assert_eq!(seen[1], "haiku", "stage_phase must apply profile models.fast override: {seen:?}");
+}

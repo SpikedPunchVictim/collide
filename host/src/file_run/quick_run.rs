@@ -134,9 +134,11 @@ pub(super) struct ResolvedProfile {
     pub(super) reason: ProfileReason,
     pub(super) source: ProfileSource,
     pub(super) profile: Profile,
-    /// For a user profile, the `PackOrigin::User` pack names permitted to be switched off at runtime.
-    #[serde(default)]
-    pub(super) allowed_user_packs: Vec<String>,
+    /// Pack names permitted to be switched off at runtime for this profile's source:
+    /// `PackOrigin::User` packs (and installed user packs) for a user profile;
+    /// `PackOrigin::Repo` packs for a repo profile; none for a pack profile.
+    #[serde(default, alias = "allowed_user_packs")]
+    pub(super) allowed_packs: Vec<String>,
 }
 
 /// Reads and moves tasks belonging to non-scratch board sources (`plan`, `github`, etc.) on behalf of [`FileRuns`].
@@ -304,34 +306,28 @@ impl QuickRun {
         self.table.as_ref()?.start_phase()
     }
 
-    /// Packs switched off by this run's profile (`packs.off`). For a user profile, only verified `PackOrigin::User`
-    /// packs may be returned here so non-user packs can never be disabled on behalf of a user profile.
+    /// Packs switched off by this run's profile (`packs.off`). Only packs recorded in `allowed_packs` for the
+    /// profile's source may be returned here so disallowed packs can never be disabled at runtime.
     pub(super) fn disabled_packs(&self) -> Vec<String> {
         let Some(resolved) = self.profile.as_ref() else {
             return Vec::new();
         };
-        if resolved.source == ProfileSource::User {
-            resolved
-                .profile
-                .packs
-                .off
-                .iter()
-                .filter(|pack| resolved.allowed_user_packs.iter().any(|u| u == *pack))
-                .cloned()
-                .collect()
-        } else {
-            resolved.profile.packs.off.clone()
-        }
+        resolved
+            .profile
+            .packs
+            .off
+            .iter()
+            .filter(|pack| resolved.allowed_packs.iter().any(|allowed| allowed == *pack))
+            .cloned()
+            .collect()
     }
 
-    /// Whether `pack_name` is enabled for this run, enforcing pack-origin rules for user profiles.
+    /// Whether `pack_name` is enabled for this run, enforcing pack-origin rules for the profile's source.
     pub(super) fn pack_enabled(&self, pack_name: &str) -> bool {
         let Some(resolved) = self.profile.as_ref() else {
             return true;
         };
-        if resolved.source == ProfileSource::User
-            && !resolved.allowed_user_packs.iter().any(|u| u == pack_name)
-        {
+        if !resolved.allowed_packs.iter().any(|allowed| allowed == pack_name) {
             return true;
         }
         collide_core::profile::pack_enabled(Some(&resolved.profile), pack_name)
@@ -350,6 +346,120 @@ pub enum RunDiffError {
     NotFound(String),
     /// Git failed.
     Failed(String),
+}
+
+fn check_profile_pack_origins(
+    name: &str,
+    source: &ProfileSource,
+    profile: &Profile,
+    ctx: &ProfileContext,
+) -> Result<Vec<String>, String> {
+    match source {
+        ProfileSource::User => {
+            let refusals = user_profile_refusals(profile);
+            if !refusals.is_empty() {
+                return Err(refusals
+                    .into_iter()
+                    .map(|refusal| format!("profile `{name}`: {refusal}"))
+                    .collect::<Vec<_>>()
+                    .join("; "));
+            }
+            let mut pack_errors = Vec::new();
+            for (action, list) in [
+                ("switch on", &profile.packs.on),
+                ("switch off", &profile.packs.off),
+            ] {
+                for pack in list {
+                    match ctx.pack_origins.get(pack) {
+                        Some(crate::board_load::PackOrigin::User) => {}
+                        Some(origin) => {
+                            let kind = pack_origin_kind(*origin);
+                            pack_errors.push(format!(
+                                "profile `{name}` is a user profile and may not {action} `{pack}` (a {kind} pack): a user profile may switch only user packs"
+                            ));
+                        }
+                        None if ctx.installed_user_packs.contains(pack) => {}
+                        None => {
+                            pack_errors.push(format!(
+                                "profile `{name}` is a user profile and may not {action} `{pack}`: it is not an installed user pack"
+                            ));
+                        }
+                    }
+                }
+            }
+            if !pack_errors.is_empty() {
+                return Err(pack_errors.join("; "));
+            }
+            let mut allowed: BTreeSet<String> = ctx
+                .pack_origins
+                .iter()
+                .filter(|(_, origin)| **origin == crate::board_load::PackOrigin::User)
+                .map(|(pack, _)| pack.clone())
+                .collect();
+            allowed.extend(ctx.installed_user_packs.iter().cloned());
+            Ok(allowed.into_iter().collect())
+        }
+        ProfileSource::Repo => {
+            let mut pack_errors = Vec::new();
+            for (action, action_verb, list) in [
+                ("switch on", "switches on", &profile.packs.on),
+                ("switch off", "switches off", &profile.packs.off),
+            ] {
+                for pack in list {
+                    match ctx.pack_origins.get(pack) {
+                        Some(crate::board_load::PackOrigin::Repo) => {}
+                        Some(origin) => {
+                            let kind = pack_origin_kind(*origin);
+                            pack_errors.push(format!(
+                                "profile `{name}` is a repo profile and may not {action} `{pack}` (a {kind} pack): a repo profile may switch only repo packs"
+                            ));
+                        }
+                        None => {
+                            pack_errors.push(format!(
+                                "profile `{name}` {action_verb} `{pack}`, which is not installed or loaded for this board"
+                            ));
+                        }
+                    }
+                }
+            }
+            if !pack_errors.is_empty() {
+                return Err(pack_errors.join("; "));
+            }
+            Ok(ctx
+                .pack_origins
+                .iter()
+                .filter(|(_, origin)| **origin == crate::board_load::PackOrigin::Repo)
+                .map(|(pack, _)| pack.clone())
+                .collect())
+        }
+        ProfileSource::Pack(owner) => {
+            let mut pack_errors = Vec::new();
+            for (action, list) in [
+                ("switch on", &profile.packs.on),
+                ("switch off", &profile.packs.off),
+            ] {
+                for pack in list {
+                    pack_errors.push(format!(
+                        "profile `{name}` is a pack profile of `{owner}` and may not {action} `{pack}`: a pack's profile covers only its own settings and workflows"
+                    ));
+                }
+            }
+            if !pack_errors.is_empty() {
+                return Err(pack_errors.join("; "));
+            }
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn pack_origin_kind(origin: crate::board_load::PackOrigin) -> &'static str {
+    match origin {
+        crate::board_load::PackOrigin::Builtin => "built-in",
+        crate::board_load::PackOrigin::Repo => "repo",
+        crate::board_load::PackOrigin::Git => "git",
+        crate::board_load::PackOrigin::Linked => "linked",
+        crate::board_load::PackOrigin::User => "user",
+    }
 }
 
 fn task_problem(key: &str, message: impl Into<String>) -> LaunchProblem {
@@ -597,58 +707,9 @@ impl FileRuns {
                 .collect::<Vec<_>>()
                 .join("; "));
         }
-        let mut allowed_user_packs = Vec::new();
+        let allowed_packs = check_profile_pack_origins(&name, &found.source, found.profile, &ctx)?;
         let mut extra_packs = Vec::new();
         if found.source == ProfileSource::User {
-            let refusals = user_profile_refusals(found.profile);
-            if !refusals.is_empty() {
-                return Err(refusals
-                    .into_iter()
-                    .map(|refusal| format!("profile `{name}`: {refusal}"))
-                    .collect::<Vec<_>>()
-                    .join("; "));
-            }
-            let mut pack_errors = Vec::new();
-            for (action, list) in [
-                ("switch on", &found.profile.packs.on),
-                ("switch off", &found.profile.packs.off),
-            ] {
-                for pack in list {
-                    match ctx.pack_origins.get(pack) {
-                        Some(crate::board_load::PackOrigin::User) => {}
-                        Some(origin) => {
-                            let kind = match origin {
-                                crate::board_load::PackOrigin::Builtin => "built-in",
-                                crate::board_load::PackOrigin::Repo => "repo",
-                                crate::board_load::PackOrigin::Git => "git",
-                                crate::board_load::PackOrigin::Linked => "linked",
-                                crate::board_load::PackOrigin::User => unreachable!(),
-                            };
-                            pack_errors.push(format!(
-                                "profile `{name}` is a user profile and may not {action} `{pack}` (a {kind} pack): a user profile may switch only user packs"
-                            ));
-                        }
-                        None if ctx.installed_user_packs.contains(pack) => {}
-                        None => {
-                            pack_errors.push(format!(
-                                "profile `{name}` is a user profile and may not {action} `{pack}`: it is not an installed user pack"
-                            ));
-                        }
-                    }
-                }
-            }
-            if !pack_errors.is_empty() {
-                return Err(pack_errors.join("; "));
-            }
-            let mut allowed: BTreeSet<String> = ctx
-                .pack_origins
-                .iter()
-                .filter(|(_, origin)| **origin == crate::board_load::PackOrigin::User)
-                .map(|(pack, _)| pack.clone())
-                .collect();
-            allowed.extend(ctx.installed_user_packs.iter().cloned());
-            allowed_user_packs = allowed.into_iter().collect();
-
             let missing_on: Vec<String> = found
                 .profile
                 .packs
@@ -671,26 +732,6 @@ impl FileRuns {
                             .push((pinned.name.clone(), pinned.manifest.config.clone()));
                     }
                 }
-            }
-        } else {
-            let mut pack_errors = Vec::new();
-            for pack in &found.profile.packs.on {
-                match ctx.pack_origins.get(pack) {
-                    Some(crate::board_load::PackOrigin::User) => {
-                        pack_errors.push(format!(
-                            "profile `{name}` may not switch on user pack `{pack}`"
-                        ));
-                    }
-                    Some(_) => {}
-                    None => {
-                        pack_errors.push(format!(
-                            "profile `{name}` switches on `{pack}`, which is not installed or loaded for this board"
-                        ));
-                    }
-                }
-            }
-            if !pack_errors.is_empty() {
-                return Err(pack_errors.join("; "));
             }
         }
         let packs: Vec<PackSettings<'_>> = ctx
@@ -728,7 +769,7 @@ impl FileRuns {
                 reason,
                 source: found.source,
                 profile: found.profile.clone(),
-                allowed_user_packs,
+                allowed_packs,
             }),
             ctx,
             extra_packs,
@@ -1734,4 +1775,114 @@ fn format_task_prompt(key: &str, task: &Task, workflow: &str) -> String {
         );
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board_load::PackOrigin;
+
+    fn profile_with_packs(on: &[&str], off: &[&str]) -> Profile {
+        serde_json::from_value(serde_json::json!({
+            "packs": { "on": on, "off": off }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn pack_and_repo_profiles_enforce_pack_origin_rules_on_packs_off_and_runtime_filters() {
+        let mut ctx = ProfileContext::default();
+        ctx.pack_origins
+            .insert("collide".into(), PackOrigin::Builtin);
+        ctx.pack_origins
+            .insert("gatepack".into(), PackOrigin::Repo);
+        ctx.pack_origins
+            .insert("usergate".into(), PackOrigin::User);
+        ctx.pack_origins
+            .insert("gitpack".into(), PackOrigin::Git);
+
+        // Repo profile: may switch off repo packs only.
+        let allowed_repo = check_profile_pack_origins(
+            "repo-ok",
+            &ProfileSource::Repo,
+            &profile_with_packs(&[], &["gatepack"]),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(allowed_repo, vec!["gatepack".to_string()]);
+
+        for (bad_pack, kind) in [
+            ("usergate", "user"),
+            ("collide", "built-in"),
+            ("gitpack", "git"),
+        ] {
+            let err = check_profile_pack_origins(
+                "repo-bad",
+                &ProfileSource::Repo,
+                &profile_with_packs(&[], &[bad_pack]),
+                &ctx,
+            )
+            .unwrap_err();
+            assert!(
+                err.contains("may not switch off") && err.contains(bad_pack) && err.contains(kind),
+                "unexpected repo refusal for `{bad_pack}`: {err}"
+            );
+        }
+
+        // Pack profile: may not switch on or off any pack (including user packs or collide).
+        let pack_source = ProfileSource::Pack("mine".into());
+        for bad_pack in ["usergate", "collide", "gatepack", "mine"] {
+            let err = check_profile_pack_origins(
+                "pack-bad",
+                &pack_source,
+                &profile_with_packs(&[], &[bad_pack]),
+                &ctx,
+            )
+            .unwrap_err();
+            assert!(
+                err.contains("may not switch off") && err.contains(bad_pack),
+                "unexpected pack refusal for `{bad_pack}`: {err}"
+            );
+        }
+
+        // Runtime defense-in-depth: QuickRun::disabled_packs / pack_enabled enforce allowed_packs for all sources.
+        let quick_repo = QuickRun {
+            board: "b".into(),
+            task: "scratch:1".into(),
+            workflow: default_workflow(),
+            table: None,
+            base_branch: "main".into(),
+            base_commit: "abc".into(),
+            follows: None,
+            followed_by: None,
+            from_desk: false,
+            launch: BTreeMap::new(),
+            profile: Some(ResolvedProfile {
+                name: "repo".into(),
+                reason: ProfileReason::Picked,
+                source: ProfileSource::Repo,
+                profile: profile_with_packs(&[], &["gatepack", "usergate", "collide"]),
+                allowed_packs: allowed_repo,
+            }),
+            extra_packs: Vec::new(),
+        };
+        assert_eq!(quick_repo.disabled_packs(), vec!["gatepack".to_string()]);
+        assert!(!quick_repo.pack_enabled("gatepack"));
+        assert!(quick_repo.pack_enabled("usergate"));
+        assert!(quick_repo.pack_enabled("collide"));
+
+        let quick_pack = QuickRun {
+            profile: Some(ResolvedProfile {
+                name: "pack".into(),
+                reason: ProfileReason::Picked,
+                source: pack_source,
+                profile: profile_with_packs(&[], &["usergate", "collide"]),
+                allowed_packs: Vec::new(),
+            }),
+            ..quick_repo
+        };
+        assert!(quick_pack.disabled_packs().is_empty());
+        assert!(quick_pack.pack_enabled("usergate"));
+        assert!(quick_pack.pack_enabled("collide"));
+    }
 }

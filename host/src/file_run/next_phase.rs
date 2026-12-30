@@ -20,6 +20,7 @@ use super::holds::{AGENT_REPORT, answer_tokens, gates_of};
 use super::quick_run::cannot_run;
 use super::{BudgetWait, FileRuns, Halt, Head, Live, locked, new_uuid, phase_id};
 use crate::adapters::acp::antigravity::{is_antigravity, resolve_model_id};
+use crate::builtin_roles::{BUILDER_ROLE_NAME, builder_role};
 use crate::phases::{PhaseKey, Phases};
 use crate::run_summary::{run_spend, spend_of};
 use crate::workspace::Git;
@@ -105,29 +106,19 @@ impl FileRuns {
             .split_once('/')
             .map(|(p, _)| p)
             .unwrap_or("collide");
-        let Ok((manifest, pack_dir)) = self.read_pack_files(&quick.board, &ctx.repo, pack_name)
-        else {
-            return Ok(());
-        };
-        let local_role = agent
-            .role
-            .rsplit('/')
-            .next()
-            .unwrap_or(&agent.role)
-            .to_string();
-        let role_key = format!("{pack_name}/{local_role}");
-        let Some(mut role) = manifest.roles.get(&local_role).cloned() else {
-            return Ok(());
-        };
+        let pack_loaded = self.read_pack_files(&quick.board, &ctx.repo, pack_name).ok();
         let profile = quick.profile_def();
-        if let Some(options) = profile.and_then(|p| p.roles.get(&role_key)) {
-            collide_core::profile::apply_role_options(&mut role, options);
-        }
-        let definition = role
-            .definition
-            .as_deref()
-            .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
-            .map(|text| ensure_agent_frontmatter(&local_role, &text));
+        let (role_key, role, definition) = self.resolve_phase_role(
+            &quick.board,
+            &ctx.repo,
+            pack_name,
+            pack_loaded.as_ref(),
+            &agent.role,
+            profile,
+        );
+        let Some(role) = role else {
+            return Ok(());
+        };
         if is_antigravity(&role.agent)
             && let Some(model) = role.model.as_deref()
         {
@@ -167,6 +158,52 @@ impl FileRuns {
         ctx.phase_outputs = agent.outputs.clone();
         ctx.phase_required_sections = agent.required_sections.clone();
         Ok(())
+    }
+
+    /// Resolves a phase's `role` string against the workflow pack (when unqualified or matching `pack_name`), the
+    /// built-in `collide/builder` fallback (for non-`collide` workflows declaring `role: collide/builder`), or the
+    /// named pack's manifest (for cross-pack roles), then applies any matching `profile.roles` options.
+    fn resolve_phase_role(
+        &self,
+        board: &str,
+        repo: &str,
+        pack_name: &str,
+        workflow_pack: Option<&(PackManifest, PathBuf)>,
+        agent_role: &str,
+        profile: Option<&collide_core::profile::Profile>,
+    ) -> (String, Option<collide_core::pack::Role>, Option<String>) {
+        let (role_pack, local_role) = agent_role
+            .split_once('/')
+            .unwrap_or((pack_name, agent_role));
+        let role_key = format!("{role_pack}/{local_role}");
+        let (mut role, pack_dir) = if role_pack == pack_name {
+            match workflow_pack {
+                Some((manifest, dir)) => {
+                    (manifest.roles.get(local_role).cloned(), Some(dir.clone()))
+                }
+                None => (None, None),
+            }
+        } else if role_key == BUILDER_ROLE_NAME {
+            (Some(builder_role()), None)
+        } else {
+            match self.read_pack_files(board, repo, role_pack) {
+                Ok((manifest, dir)) => (manifest.roles.get(local_role).cloned(), Some(dir)),
+                Err(_) => (None, None),
+            }
+        };
+        if let (Some(role_mut), Some(options)) = (
+            role.as_mut(),
+            profile.and_then(|p| p.roles.get(&role_key)),
+        ) {
+            collide_core::profile::apply_role_options(role_mut, options);
+        }
+        let definition = role
+            .as_ref()
+            .and_then(|r| r.definition.as_deref())
+            .zip(pack_dir.as_deref())
+            .and_then(|(rel, dir)| fs::read_to_string(dir.join(rel)).ok())
+            .map(|text| ensure_agent_frontmatter(local_role, &text));
+        (role_key, role, definition)
     }
 
     /// Resolves a Claude role's declared model alias using `profile.models` (when overriding `alias`) and the user's
@@ -657,38 +694,26 @@ impl FileRuns {
         };
 
         let profile = quick.profile_def();
-        let (role_name, role, definition, outputs, required_sections) =
-            match (phase_def, &pack_loaded) {
-                (Some(Phase::Agent(agent)), Ok((manifest, pack_dir))) => {
-                    let local_role = agent
-                        .role
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(&agent.role)
-                        .to_string();
-                    let role_key = format!("{pack_name}/{local_role}");
-                    let mut role = manifest.roles.get(&local_role).cloned();
-                    if let (Some(role_mut), Some(options)) = (
-                        role.as_mut(),
-                        profile.and_then(|p| p.roles.get(&role_key)),
-                    ) {
-                        collide_core::profile::apply_role_options(role_mut, options);
-                    }
-                    let definition = role
-                        .as_ref()
-                        .and_then(|r| r.definition.as_deref())
-                        .and_then(|rel| fs::read_to_string(pack_dir.join(rel)).ok())
-                        .map(|text| ensure_agent_frontmatter(&local_role, &text));
-                    (
-                        Some(role_key),
-                        role,
-                        definition,
-                        agent.outputs.clone(),
-                        agent.required_sections.clone(),
-                    )
-                }
-                _ => (None, None, None, Vec::new(), Vec::new()),
-            };
+        let (role_name, role, definition, outputs, required_sections) = match phase_def {
+            Some(Phase::Agent(agent)) => {
+                let (role_key, role, definition) = self.resolve_phase_role(
+                    &quick.board,
+                    &live.ctx.repo,
+                    pack_name,
+                    pack_loaded.as_ref().ok(),
+                    &agent.role,
+                    profile,
+                );
+                (
+                    Some(role_key),
+                    role,
+                    definition,
+                    agent.outputs.clone(),
+                    agent.required_sections.clone(),
+                )
+            }
+            _ => (None, None, None, Vec::new(), Vec::new()),
+        };
 
         let first_turn = compose_phase_prompt(
             live.ctx.goal(),
