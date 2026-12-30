@@ -7361,9 +7361,9 @@ fn board_imports_folder(shared: &Shared, board: &str) -> Result<Option<PathBuf>,
     let Some(root) = shared.store.board_root(board).map_err(store_failed)? else {
         return Err(no_such_board(board));
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let lines = shared.config.lines();
     Ok(crate::session_import::sessions_folder(
-        home.as_deref(),
+        lines.home(),
         Path::new(&root),
     ))
 }
