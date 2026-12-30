@@ -896,3 +896,154 @@ test('text-only MessageBox without onSendParts refuses dropped and pasted files'
   await expect(foot.getByRole('alert')).toContainText('dropped.txt')
   await expect(page.getByRole('button', { name: 'Send the message' })).toHaveAttribute('aria-disabled', 'true')
 })
+
+test('typing @ opens mentions, narrows as typed, picks by keyboard, sends id or path, and opens by name', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const list = page.getByRole('listbox', { name: 'Mention a task, run or file' })
+
+  await box(page).click()
+  await box(page).pressSequentially('Check @')
+  await expect(list).toBeVisible()
+  await expect(list.getByRole('option')).toHaveCount(5)
+
+  await box(page).pressSequentially('build')
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await expect(list.getByRole('option')).toContainText('Build one chat')
+
+  // Enter picks the highlighted mention without sending.
+  await box(page).press('Enter')
+  await expect(list).toBeHidden()
+  await expect(box(page)).toHaveValue('Check @Build one chat ')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([])
+
+  // ArrowDown and Tab pick a second mention (file).
+  await box(page).pressSequentially('and @chat')
+  await expect(list).toBeVisible()
+  await box(page).press('ArrowDown')
+  await expect(list.getByRole('option', { selected: true })).toContainText('Chat.tsx')
+  await box(page).press('Tab')
+  await expect(list).toBeHidden()
+  await expect(box(page)).toHaveValue('Check @Build one chat and @Chat.tsx ')
+
+  // Also mention a run with ArrowUp wrapping to the bottom of a narrowed list.
+  await box(page).pressSequentially('via @run')
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await box(page).press('ArrowUp')
+  await box(page).press('Enter')
+  await expect(box(page)).toHaveValue('Check @Build one chat and @Chat.tsx via @Chat polish run ')
+
+  // Sending gives the agent the ids and path, while showing names in the message that open on press.
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([
+    'Check ts-0545-ch and app/src/chat/Chat.tsx via run-42',
+  ])
+
+  const sentTask = log(page).getByRole('button', { name: 'Open Task: Build one chat' })
+  const sentFile = log(page).getByRole('button', { name: 'Open File: Chat.tsx' })
+  const sentRun = log(page).getByRole('button', { name: 'Open Run: Chat polish run' })
+  await expect(sentTask).toBeVisible()
+  await expect(sentFile).toBeVisible()
+  await expect(sentRun).toBeVisible()
+  await expect(log(page)).not.toContainText('ts-0545-ch')
+  await expect(log(page)).not.toContainText('app/src/chat/Chat.tsx')
+  await expect(log(page)).not.toContainText('run-42')
+
+  await sentTask.click()
+  await sentFile.press('Enter')
+  expect(await page.evaluate(() => window.collideChat.openedMentions())).toEqual([
+    { kind: 'task', ref: 'ts-0545-ch', name: 'Build one chat', detail: 'ts-0545-ch' },
+    { kind: 'file', ref: 'app/src/chat/Chat.tsx', name: 'Chat.tsx', detail: 'app/src/chat/Chat.tsx' },
+  ])
+})
+
+test('an @ inside an email address opens nothing, and Escape closes mentions without shrinking the large box', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const list = page.getByRole('listbox', { name: 'Mention a task, run or file' })
+
+  await box(page).click()
+  await box(page).pressSequentially('Mail alice@example.com')
+  await expect(list).toBeHidden()
+
+  // Escape closes the mention picker first and leaves the large box open.
+  await page.getByRole('button', { name: 'Write in a larger box' }).click()
+  await expect(page.locator('.chat-foot')).toHaveAttribute('data-chat', 'large')
+  await box(page).pressSequentially(' @chat')
+  await expect(list).toBeVisible()
+  await box(page).press('Escape')
+  await expect(list).toBeHidden()
+  await expect(page.locator('.chat-foot')).toHaveAttribute('data-chat', 'large')
+  await box(page).press('Escape')
+  await expect(page.locator('.chat-foot')).not.toHaveAttribute('data-chat', 'large')
+})
+
+test('picking an exact-match mention before whitespace does not leave a stale caret', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const list = page.getByRole('listbox', { name: 'Mention a task, run or file' })
+
+  await box(page).click()
+  await box(page).pressSequentially('@Chat.tsx ')
+  await box(page).press('ArrowLeft')
+  await expect(list).toBeVisible()
+  await expect(list.getByRole('option', { selected: true })).toContainText('Chat.tsx')
+
+  await box(page).press('Enter')
+  await expect(list).toBeHidden()
+  await expect(box(page)).toHaveValue('@Chat.tsx ')
+
+  await box(page).press('ArrowRight')
+  await box(page).pressSequentially('hi')
+  await expect(box(page)).toHaveValue('@Chat.tsx hi')
+  expect(await box(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe('@Chat.tsx hi'.length)
+
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual(['app/src/chat/Chat.tsx hi'])
+  await expect(log(page).getByRole('button', { name: 'Open File: Chat.tsx' })).toBeVisible()
+})
+
+test('clicking the mention picker empty state, padding, or scrollbar keeps it open and focused', async ({
+  openFake,
+}) => {
+  const page = await openFake(world(0))
+  const list = page.getByRole('listbox', { name: 'Mention a task, run or file' })
+
+  // Empty-state text and container padding.
+  await box(page).click()
+  await box(page).pressSequentially('@zzzz-no-match')
+  await expect(list).toBeVisible()
+  await list.getByText('No matching tasks, runs or files.').click()
+  await expect(list).toBeVisible()
+  await expect(box(page)).toBeFocused()
+
+  await list.click({ position: { x: 2, y: 2 } })
+  await expect(list).toBeVisible()
+  await expect(box(page)).toBeFocused()
+
+  // Overflowing list: padding and scrollbar area clicks keep the picker open and textarea focused.
+  await page.evaluate(() => {
+    window.collideChat.setMentions(
+      Array.from({ length: 20 }, (_, i) => ({
+        kind: 'file' as const,
+        ref: `app/src/file-${i}.ts`,
+        name: `file-${i}.ts`,
+        detail: `app/src/file-${i}.ts`,
+      })),
+    )
+  })
+  await box(page).fill('@')
+  await expect(list).toBeVisible()
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+
+  const bounds = (await list.boundingBox())!
+  await page.mouse.click(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2)
+  await expect(list).toBeVisible()
+  await expect(box(page)).toBeFocused()
+
+  await list.evaluate((el) => {
+    el.scrollTop = 120
+  })
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+})

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { attachmentsSummary, type ChatAttachment } from '../../src/chat/attachments.ts'
 import { Chat } from '../../src/chat/Chat.tsx'
+import type { MentionItem } from '../../src/chat/mentions.ts'
 import { MessageBox } from '../../src/chat/MessageBox.tsx'
 import type { ChatTurn } from '../../src/chat/turns.ts'
 
@@ -14,12 +15,22 @@ interface SentAttachmentInfo {
   readonly size: number
 }
 
+const DEFAULT_MENTIONS: readonly MentionItem[] = [
+  { kind: 'task', ref: 'ts-0545-ch', name: 'Build one chat', detail: 'ts-0545-ch' },
+  { kind: 'task', ref: 'ts-0549-mn', name: 'Mention with @', detail: 'ts-0549-mn' },
+  { kind: 'run', ref: 'run-42', name: 'Chat polish run', detail: 'run-42' },
+  { kind: 'file', ref: 'app/src/chat/Chat.tsx', name: 'Chat.tsx', detail: 'app/src/chat/Chat.tsx' },
+  { kind: 'file', ref: 'app/src/chat/mentions.ts', name: 'mentions.ts', detail: 'app/src/chat/mentions.ts' },
+]
+
 declare global {
   interface Window {
     collideChat: {
       reply(text: string): void
       sent(): string[]
       sentAttachments(): SentAttachmentInfo[][]
+      openedMentions(): MentionItem[]
+      setMentions(items: MentionItem[]): void
       setTurns(turns: ChatTurn[]): void
       setDraft(draft: string): void
       setNextTurnId(id: string | null): void
@@ -32,6 +43,7 @@ declare global {
 
 const sent: string[] = []
 const sentAttachments: SentAttachmentInfo[][] = []
+const openedMentions: MentionItem[] = []
 
 const sample = (n: number): ChatTurn => ({
   id: `t${n}`,
@@ -45,6 +57,7 @@ export function ChatPage({ count }: { count: number }) {
   const textOnly = new URLSearchParams(window.location.hash.slice(1)).get('textonly') === '1'
   const [turns, setTurns] = useState(() => Array.from({ length: count }, (_, index) => sample(index + 1)))
   const [draft, setDraft] = useState('')
+  const [mentions, setMentions] = useState<readonly MentionItem[]>(DEFAULT_MENTIONS)
   const nextTurnIdRef = useRef<string | null>(null)
   const sendModeRef = useRef<SendMode>('accept')
   const formatNoteRef = useRef(false)
@@ -79,6 +92,8 @@ export function ChatPage({ count }: { count: number }) {
     window.collideChat = {
       sent: () => [...sent],
       sentAttachments: () => sentAttachments.map((batch) => [...batch]),
+      openedMentions: () => [...openedMentions],
+      setMentions: (items) => setMentions(items),
       reply: (text) =>
         setTurns((was) =>
           was.at(-1)?.reply === null
@@ -133,6 +148,8 @@ export function ChatPage({ count }: { count: number }) {
         turns={turns}
         draft={draft}
         onDraft={setDraft}
+        mentions={mentions}
+        onOpenMention={(mention) => openedMentions.push(mention)}
         empty={<p>Nothing said yet</p>}
         onSend={(text, attachments = []) => {
           const mode = sendModeRef.current
