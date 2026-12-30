@@ -346,6 +346,12 @@ def main():
             write_line(sys.stdout, substitute(json.dumps(step["say"], separators=(",", ":")), words[1:]))
         elif "say_text" in step:
             write_line(sys.stdout, substitute(step["say_text"], words[1:]))
+        elif "say_file" in step:
+            with open(step["say_file"]) as handle:
+                for line in handle:
+                    line = line.strip()
+                    if line:
+                        write_line(sys.stdout, substitute(line, words[1:]))
         elif "stderr" in step:
             write_line(sys.stderr, step["stderr"])
         elif "expect" in step:

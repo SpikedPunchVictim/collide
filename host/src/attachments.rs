@@ -632,12 +632,20 @@ pub fn stage_inputs(
 }
 
 /// Formats a chat message with its staged attachments listed explicitly by name, kind, and readable path.
+/// When any attachment was copied into the run's private attachments folder, the note instructs the agent to open
+/// it with the `Read` tool because shell/Bash access to staged attachments stays restricted.
 pub fn format_note_with_attachments(note: &str, staged: &[StagedAttachment]) -> String {
     if staged.is_empty() {
         return note.to_string();
     }
     let mut lines = Vec::with_capacity(staged.len() + 1);
-    lines.push("Attached files:".to_string());
+    let has_copied = staged.iter().any(|item| item.copied);
+    let heading = if has_copied {
+        "Attached files (open copied attachments with the Read tool; shell/Bash access to staged attachments is restricted):"
+    } else {
+        "Attached files:"
+    };
+    lines.push(heading.to_string());
     for item in staged {
         lines.push(format!(
             "- {} ({}): {}",

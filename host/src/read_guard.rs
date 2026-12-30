@@ -92,6 +92,37 @@ impl ReadGuard {
             })
     }
 
+    /// Whether the request is a plain `Read` of exact canonical attachment file(s) listed in `allowed.json`
+    /// (`ts-0548-at`). Never matches searches (`Grep`/`Glob`), writes/edits, directories, symlinks escaping the
+    /// allowlist, `allowed.json`, sibling files, or requests that mix an attachment with another path.
+    pub fn allows_exact_attachment(&self, request: &PermissionRequest) -> bool {
+        if !is_read_tool(request) || is_search(request) {
+            return false;
+        }
+        let Some(attachments) = &self.attachments else {
+            return false;
+        };
+        let paths = paths_of(request);
+        if paths.is_empty() {
+            return false;
+        }
+        paths.iter().all(|raw| {
+            let joined = self.absolute(raw);
+            let plain = lexical(&joined);
+            let Ok(real_joined) = crate::os::fs::canonicalize(&joined) else {
+                return false;
+            };
+            let Ok(real_plain) = crate::os::fs::canonicalize(&plain) else {
+                return false;
+            };
+            [real_joined, real_plain].iter().all(|real| {
+                real.starts_with(&attachments.dir)
+                    && std::fs::symlink_metadata(real).is_ok_and(|meta| meta.is_file())
+                    && attachments.allowed.iter().any(|allowed| allowed == real)
+            })
+        })
+    }
+
     fn denies(&self, real: &Path) -> bool {
         (self.deny.iter().any(|row| real.starts_with(row)) || self.in_another_session(real))
             && !self.keep.iter().any(|kept| real.starts_with(kept))

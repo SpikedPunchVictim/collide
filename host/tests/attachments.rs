@@ -571,3 +571,178 @@ fn svg_with_image_svg_xml_mime_is_staged_as_text_and_nul_sniffed() {
         .contains("binary")
     );
 }
+
+#[test]
+fn mid_phase_staging_keeps_sandbox_closed_and_guard_allows_only_exact_read() {
+    let rig = Rig::new();
+    let git_dir = rig.base.join("repo/.git");
+    let wt_git_dir = git_dir.join("worktrees/mine");
+    let run_temp = rig.run_dir.join("tmp");
+    let home = rig.base.join("home");
+    let token = rig.base.join("data/run/token");
+    let socket = rig.base.join("data/run/daemon.sock");
+    for dir in [&wt_git_dir, &run_temp, &home, token.parent().unwrap()] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(&token, "tok").unwrap();
+
+    // Build launch snapshot settings and Seatbelt profile BEFORE any attachment is staged (mid-phase send).
+    let plan = build_plan(&PlanInputs {
+        mode: GuardMode::Contained,
+        worktree: &rig.worktree,
+        worktree_git_dir: &wt_git_dir,
+        run_temp: &run_temp,
+        toolchain_cache: None,
+        write_paths: &[],
+        hosts: &[],
+        guard_hook: Path::new("/usr/bin/true"),
+        daemon_socket: &socket,
+        home: &home,
+        data_dir: &rig.base.join("data"),
+        workspaces_dir: &rig.base.join("data/workspaces"),
+        run_dir: &rig.run_dir,
+        token_file: &token,
+    })
+    .unwrap();
+    let launch_allow_read = read_allow(&plan).unwrap();
+    let launch_settings = sandbox_settings(&plan).unwrap();
+    let sb = build_seatbelt_config(plan.clone(), Some(0), false).unwrap();
+    let profile = render_profile(&sb).unwrap();
+
+    // Now stage a mid-phase attachment outside the project.
+    let sent = rig.outside.join("late.txt");
+    let secret = rig.outside.join("secret.txt");
+    let in_repo = rig.worktree.join("notes.md");
+    fs::write(&sent, "mid-phase-content").unwrap();
+    fs::write(&secret, "do-not-read").unwrap();
+    fs::write(&in_repo, "in repo").unwrap();
+
+    let staged = stage_inputs(
+        &rig.run_dir,
+        Some(&rig.worktree),
+        "msg-mid",
+        &[ChatAttachmentInput {
+            name: "late.txt".into(),
+            mime_type: Some("text/plain".into()),
+            path: Some(text(&sent).into()),
+            data_base64: None,
+        }],
+    )
+    .unwrap();
+    let allowed_path = &staged[0].path;
+    let staged_dir = allowed_path.parent().unwrap();
+    let att_dir = attachments_dir(&rig.run_dir);
+    let sibling = staged_dir.join("unsent.txt");
+    let escape = staged_dir.join("escape.txt");
+    let wt_link = rig.worktree.join("sneaky.txt");
+    fs::write(&sibling, "forbidden-sibling").unwrap();
+    symlink(&secret, &escape).unwrap();
+    symlink(&sibling, &wt_link).unwrap();
+
+    // Note directs the agent to use the Read tool and never leaks the source directory.
+    let note = format_note_with_attachments("Please inspect this", &staged);
+    assert!(note.contains(text(allowed_path)));
+    assert!(note.contains("Read tool"));
+    assert!(!note.contains(text(&rig.outside)));
+
+    // Launch-frozen settings never reopen attachments_dir or allow the mid-phase file in Bash/Seatbelt.
+    assert!(!launch_allow_read.contains(&att_dir));
+    assert!(!launch_allow_read.contains(allowed_path));
+    let perm_allow = launch_settings["permissions"]["allow"].as_array().unwrap();
+    assert!(!perm_allow.iter().any(|v| v.as_str().is_some_and(|s| s.contains("attachments"))));
+    let perm_deny = launch_settings["permissions"]["deny"].as_array().unwrap();
+    assert!(!perm_deny.iter().any(|v| v.as_str().is_some_and(|s| s.contains("attachments"))));
+    assert!(!profile.contains(text(allowed_path)));
+    assert!(!profile.contains(text(&sibling)));
+
+    // Dynamic ReadGuard allows ONLY plain Read of the exact canonical attachment file.
+    let guard = rig.guard();
+    let exact_read = request("Read", json!({ "file_path": text(allowed_path) }));
+    assert!(!guard.holds(&exact_read));
+    assert!(guard.allows_exact_attachment(&exact_read));
+
+    // In-project files are not auto-allowed as staged attachments.
+    let repo_read = request("Read", json!({ "file_path": text(&in_repo) }));
+    assert!(!guard.holds(&repo_read));
+    assert!(!guard.allows_exact_attachment(&repo_read));
+
+    // Mixed path keys, missing paths, and nonexistent `..` segments are never auto-allowed.
+    assert!(!guard.allows_exact_attachment(&request(
+        "Read",
+        json!({ "file_path": text(allowed_path), "path": "/etc/hosts" })
+    )));
+    assert!(!guard.allows_exact_attachment(&request("Read", json!({}))));
+    assert!(!guard.allows_exact_attachment(&request(
+        "Read",
+        json!({ "file_path": format!("{}/missing/../msg-mid/late.txt", text(&att_dir)) })
+    )));
+
+    // Sibling, manifest, directory, escaping symlink, worktree symlink, `..` traversal, searches, and writes stay held.
+    for denied in [
+        request("Read", json!({ "file_path": text(&sibling) })),
+        request("Read", json!({ "file_path": text(&att_dir.join(MANIFEST_FILE)) })),
+        request("Read", json!({ "file_path": text(staged_dir) })),
+        request("Read", json!({ "file_path": text(&escape) })),
+        request("Read", json!({ "file_path": text(&wt_link) })),
+        request(
+            "Read",
+            json!({ "file_path": format!("{}/../msg-mid/unsent.txt", text(allowed_path)) }),
+        ),
+        request("Grep", json!({ "pattern": "mid", "path": text(staged_dir) })),
+        request("Grep", json!({ "pattern": "mid", "path": text(&att_dir) })),
+        request("Glob", json!({ "pattern": format!("{}/*", text(&att_dir)) })),
+        request("Write", json!({ "file_path": text(allowed_path) })),
+        request("Edit", json!({ "file_path": text(allowed_path) })),
+        request("MultiEdit", json!({ "file_path": text(allowed_path) })),
+        request("NotebookEdit", json!({ "notebook_path": text(allowed_path) })),
+    ] {
+        assert!(guard.holds(&denied), "expected denied: {denied:?}");
+        assert!(
+            !guard.allows_exact_attachment(&denied),
+            "expected not auto-allowed: {denied:?}"
+        );
+    }
+
+    // Kernel-level Seatbelt stays closed to the entire attachments folder (never reopened mid-phase).
+    #[cfg(target_os = "macos")]
+    {
+        let probe = r#"
+import errno, os, sys
+att_dir, manifest, sibling, late = sys.argv[1:5]
+for label, fn in [
+    ("manifest", lambda: open(manifest).read()),
+    ("list_dir", lambda: os.listdir(att_dir)),
+    ("sibling", lambda: open(sibling).read()),
+    ("late", lambda: open(late).read()),
+]:
+    try:
+        fn()
+    except OSError as e:
+        assert e.errno in (errno.EPERM, errno.EACCES), f"{label}: unexpected errno {e.errno}"
+        print(f"DENIED:{label}")
+    else:
+        raise AssertionError(f"{label} unexpectedly succeeded!")
+"#;
+        let bound = collide_core::seatbelt::bind_proxy_port(&profile, 1);
+        let out = std::process::Command::new("/usr/bin/sandbox-exec")
+            .args([
+                "-p",
+                &bound,
+                "/usr/bin/python3",
+                "-c",
+                probe,
+                text(&att_dir),
+                text(&att_dir.join(MANIFEST_FILE)),
+                text(&sibling),
+                text(allowed_path),
+            ])
+            .output()
+            .expect("run sandbox-exec probe");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "stdout={stdout}\nstderr={stderr}");
+        for label in ["manifest", "list_dir", "sibling", "late"] {
+            assert!(stdout.contains(&format!("DENIED:{label}")), "stdout={stdout}");
+        }
+    }
+}
