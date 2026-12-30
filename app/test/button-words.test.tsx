@@ -261,6 +261,7 @@ describe('the buttons of a run and of what waits', () => {
     const html = loopOf(withBoard)
     expect([...new Set(buttons(html))]).toEqual([
       'Start the run',
+      'Lines: All lines',
       'All 0',
       'Running 0',
       'Finished 0',

@@ -123,18 +123,20 @@ export function linesReducer(state: LinesState, action: LinesAction): LinesState
   switch (action.type) {
     case 'set_choice':
       return action.surface === 'tracks'
-        ? { ...state, tracks: action.choice }
-        : { ...state, queue: action.choice }
+        ? { ...state, tracks: action.choice, revealed: [] }
+        : { ...state, queue: action.choice, revealed: [] }
     case 'set_both':
-      return { ...state, tracks: action.choice, queue: action.choice }
+      return { ...state, tracks: action.choice, queue: action.choice, revealed: [] }
     case 'toggle_line': {
       const current = action.surface === 'tracks' ? state.tracks : state.queue
       const next = toggleInChoice(current, action.target, action.boards, action.boardId)
-      return action.surface === 'tracks' ? { ...state, tracks: next } : { ...state, queue: next }
+      return action.surface === 'tracks'
+        ? { ...state, tracks: next, revealed: [] }
+        : { ...state, queue: next, revealed: [] }
     }
     case 'toggle_both_line': {
       const next = toggleInChoice(state.tracks, action.target, action.boards, action.boardId)
-      return { ...state, tracks: next, queue: next }
+      return { ...state, tracks: next, queue: next, revealed: [] }
     }
     case 'sync_boards': {
       // A line that disappeared or whose board is missing leaves hand-picked sets; `all` and `selected` stay as set.

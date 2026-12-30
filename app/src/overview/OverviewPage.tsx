@@ -113,10 +113,11 @@ export function OverviewPage(props: OverviewPageProps) {
   const { run } = state
   const kept = useKeptStore(null)
   const [linesState, dispatchLines] = useReducer(linesReducer, kept, loadLinesState)
+  const [openedRuns, setOpenedRuns] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
-    if (state.loading) return
+    if (state.loading || state.readAt === null) return
     dispatchLines({ type: 'sync_boards', boards: state.boards })
-  }, [state.loading, state.boards])
+  }, [state.loading, state.readAt, state.boards])
   useEffect(() => {
     saveLinesChoice(kept, 'tracks', linesState.tracks)
     saveLinesChoice(kept, 'queue', linesState.queue)
@@ -124,6 +125,21 @@ export function OverviewPage(props: OverviewPageProps) {
   useEffect(() => {
     dispatchLines({ type: 'clear_revealed', items: state.items })
   }, [state.items])
+  const lastBoardId = useRef(state.boardId)
+  useEffect(() => {
+    if (lastBoardId.current === state.boardId) return
+    lastBoardId.current = state.boardId
+    if (linesState.tracks.mode === 'selected' || linesState.queue.mode === 'selected') {
+      for (const id of linesState.revealed) dispatchLines({ type: 'hide_revealed', id })
+      setOpenedRuns(new Set())
+    }
+  }, [state.boardId, linesState.tracks.mode, linesState.queue.mode, linesState.revealed])
+  const lastTracksChoice = useRef(linesState.tracks)
+  useEffect(() => {
+    if (lastTracksChoice.current === linesState.tracks) return
+    lastTracksChoice.current = linesState.tracks
+    setOpenedRuns(new Set())
+  }, [linesState.tracks])
   // The run that is followed has its row, though the list stops at the newest runs.
   const runs = run === null || state.runs.some((each) => each.id === run.id) ? state.runs : [...state.runs, run]
   const sections = overviewSections(state.boards, runs, state.items, nowMs)
@@ -252,7 +268,10 @@ export function OverviewPage(props: OverviewPageProps) {
     takenRunReq.current = openRunRequest.n
     arrived.current = true
     onOpenRunRequestTaken?.()
-    if (!listed.has(openRunRequest.id)) onFilter('all')
+    if (!listed.has(openRunRequest.id)) {
+      onFilter('all')
+      setOpenedRuns((prev) => (prev.has(openRunRequest.id) ? prev : new Set(prev).add(openRunRequest.id)))
+    }
     const holds = sections.find((each) => each.runs.some((one) => one.run.id === openRunRequest.id))
     if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
     setFull(false)
@@ -595,7 +614,7 @@ export function OverviewPage(props: OverviewPageProps) {
             const shown = section.runs.filter((each) =>
               full && open !== null
                 ? each.run.id === open.id
-                : listed.has(each.run.id) || revealedRunIds.has(each.run.id),
+                : listed.has(each.run.id) || revealedRunIds.has(each.run.id) || openedRuns.has(each.run.id),
             )
             const shownItems =
               full && open !== null
@@ -668,7 +687,11 @@ export function OverviewPage(props: OverviewPageProps) {
                     })}
                     {section.runs.length > 0 && shown.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
-                        {filter === 'running' ? 'No run is going.' : 'No run has finished.'}
+                        {filter === 'running'
+                          ? 'No run is going.'
+                          : filter === 'finished'
+                            ? 'No run has finished.'
+                            : 'No run on the shown lines.'}
                       </p>
                     ) : null}
                     {shown.map((each) => {
