@@ -1,7 +1,7 @@
 ---
 id: ts-0417-gj
 kind: task
-status: ready
+status: active
 title: "Choose which lines Tracks and the Queue show"
 owners: []
 links:
