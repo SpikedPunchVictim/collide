@@ -27,7 +27,7 @@ import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
 import type { OptimizeDiscussNote } from '../runs/OptimizeDialog.tsx'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { isQuiet } from '../runs/working.ts'
-import { type UiStore, arrangeTracks, tracksBandsOf } from '../ui/index.ts'
+import { type UiState, type UiStore, arrangeTracks, tracksBandsOf } from '../ui/index.ts'
 import { LinesControl } from './LinesControl.tsx'
 import {
   itemMatchesLines,
@@ -52,6 +52,57 @@ import {
   overviewSections,
 } from './model.ts'
 import { useTitles } from './useTitles.ts'
+
+export interface OpenRunRequest {
+  readonly id: string
+  readonly n: number
+  /** Where the request came from; agent opens follow `ui.screen.selection.tracks` instead of `openedRuns`. */
+  readonly source?: 'user' | 'agent'
+}
+
+export type AgentOpenEffect =
+  | { readonly kind: 'ignore' }
+  | { readonly kind: 'open_run'; readonly chipId: string; readonly id: string }
+  | { readonly kind: 'open_item'; readonly chipId: string; readonly id: string }
+  | { readonly kind: 'show_overview'; readonly chipId: string; readonly clearAgentRun: boolean }
+
+/** Maps the newest `open` chip in `ui` to the Overview navigation effect, skipping handled or undone chips. */
+export function resolveAgentOpenChip(state: UiState | null, seenChipId: string | null): AgentOpenEffect {
+  const chip = state?.chips.at(-1)
+  if (chip === undefined || chip.undone || chip.tool !== 'open' || chip.id === seenChipId) {
+    return { kind: 'ignore' }
+  }
+  const { surface, selection } = state!.screen
+  if (surface !== 'tracks' && surface !== 'queue') return { kind: 'ignore' }
+  const hasId = chip.statement.startsWith(`open: ${surface}, `)
+  if (hasId && surface === 'tracks' && selection.tracks !== null) {
+    return { kind: 'open_run', chipId: chip.id, id: selection.tracks }
+  }
+  if (hasId && surface === 'queue' && selection.queue !== null) {
+    return { kind: 'open_item', chipId: chip.id, id: selection.queue }
+  }
+  return { kind: 'show_overview', chipId: chip.id, clearAgentRun: surface === 'tracks' }
+}
+
+/** Updates user-opened runs for a run request; agent opens stay tied to `ui.screen.selection.tracks`. */
+export function nextOpenedRuns(
+  prev: ReadonlySet<string>,
+  request: OpenRunRequest,
+  hidden: boolean,
+): ReadonlySet<string> {
+  if (!hidden || request.source === 'agent' || prev.has(request.id)) return prev
+  return new Set(prev).add(request.id)
+}
+
+/** Whether a run stays visible outside a lens or `tracksView.filter` via user open or agent `open`. */
+export function isRunPinnedOpen(
+  runId: string,
+  openedRuns: ReadonlySet<string>,
+  uiState: UiState | null,
+): boolean {
+  if (openedRuns.has(runId)) return true
+  return uiState?.screen.surface === 'tracks' && uiState.screen.selection.tracks === runId
+}
 
 export interface OverviewPageProps {
   readonly owner: OwnerClient
@@ -92,7 +143,7 @@ export interface OverviewPageProps {
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
   readonly waitingSignal?: number
   /** Request to open a specific run from outside the page (e.g., command palette, ts-0431-nc). */
-  readonly openRunRequest?: { readonly id: string; readonly n: number } | null
+  readonly openRunRequest?: OpenRunRequest | null
   readonly onOpenRunRequestTaken?: () => void
   /** Request to open a specific Queue item (including runless items) from outside the page (ts-0415-he). */
   readonly openItemRequest?: { readonly id: string; readonly n: number } | null
@@ -314,7 +365,7 @@ export function OverviewPage(props: OverviewPageProps) {
     const hiddenByLens = bands !== null && !bandedRunIds.has(openRunRequest.id)
     if (!listed.has(openRunRequest.id) || hiddenByLens) {
       if (!listed.has(openRunRequest.id)) onFilter('all')
-      setOpenedRuns((prev) => (prev.has(openRunRequest.id) ? prev : new Set(prev).add(openRunRequest.id)))
+      setOpenedRuns((prev) => nextOpenedRuns(prev, openRunRequest, true))
     }
     const holds = sections.find((each) => each.runs.some((one) => one.run.id === openRunRequest.id))
     if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
@@ -500,12 +551,7 @@ export function OverviewPage(props: OverviewPageProps) {
   const openedOutsideLens =
     bands === null
       ? []
-      : runs.filter(
-          (each) =>
-            !bandedRunIds.has(each.id) &&
-            (openedRuns.has(each.id) ||
-              (uiState?.screen.surface === 'tracks' && uiState.screen.selection.tracks === each.id)),
-        )
+      : runs.filter((each) => !bandedRunIds.has(each.id) && isRunPinnedOpen(each.id, openedRuns, uiState))
   /** The open row is drawn: no filter, lens, or folded project hides it. */
   const openShows =
     bands !== null
@@ -515,7 +561,10 @@ export function OverviewPage(props: OverviewPageProps) {
           (each) =>
             !folded.has(each.id) &&
             ((open !== null &&
-              (full || listed.has(open.id) || revealedRunIds.has(open.id)) &&
+              (full ||
+                listed.has(open.id) ||
+                revealedRunIds.has(open.id) ||
+                isRunPinnedOpen(open.id, openedRuns, uiState)) &&
               each.runs.some((one) => one.run.id === open.id)) ||
               each.items.some(
                 (one) =>
@@ -863,7 +912,9 @@ export function OverviewPage(props: OverviewPageProps) {
             const shownBase = section.runs.filter((each) =>
               full && open !== null
                 ? each.run.id === open.id
-                : listed.has(each.run.id) || revealedRunIds.has(each.run.id) || openedRuns.has(each.run.id),
+                : listed.has(each.run.id) ||
+                  revealedRunIds.has(each.run.id) ||
+                  isRunPinnedOpen(each.run.id, openedRuns, uiState),
             )
             const shown =
               tracksView?.sort == null

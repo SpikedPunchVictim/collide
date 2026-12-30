@@ -67,7 +67,11 @@ import { buildScreenContext, describeSharedContext } from './desk/context.ts'
 import { resolveDiscussBoard } from './desk/discuss.ts'
 import { type FocusState, WHOLE_BOARD, applyDeskFocus } from './desk/focus.ts'
 import { useDeskSync } from './desk/useDeskSync.ts'
-import { OverviewPage } from './overview/OverviewPage.tsx'
+import {
+  type OpenRunRequest,
+  OverviewPage,
+  resolveAgentOpenChip,
+} from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
 import {
@@ -384,7 +388,7 @@ function Window({
   })
   const [openTaskRequest, setOpenTaskRequest] = useState<{ key: string; n: number } | null>(null)
   const nextRunReq = useRef(0)
-  const [openRunRequest, setOpenRunRequest] = useState<{ id: string; n: number } | null>(null)
+  const [openRunRequest, setOpenRunRequest] = useState<OpenRunRequest | null>(null)
   const nextItemReq = useRef(0)
   const [openItemRequest, setOpenItemRequest] = useState<{ id: string; n: number } | null>(null)
   const nextFiltersReq = useRef(0)
@@ -507,13 +511,14 @@ function Window({
     setTab('tasks')
     setOpenTaskRequest((now) => ({ key, n: (now?.n ?? 0) + 1 }))
   }
-  const onPaletteOpenRun = useCallback((runId: string) => {
+  const requestOpenRun = useCallback((runId: string, source: 'user' | 'agent') => {
     setSettingsOpen(false)
     setRunFilter('all')
     setOpenItemRequest(null)
-    setOpenRunRequest({ id: runId, n: ++nextRunReq.current })
+    setOpenRunRequest({ id: runId, n: ++nextRunReq.current, source })
     setTab(tabOfAction('show-overview') ?? 'overview')
   }, [])
+  const onPaletteOpenRun = useCallback((runId: string) => requestOpenRun(runId, 'user'), [requestOpenRun])
   const onOpenItem = useCallback((itemId: string) => {
     setSettingsOpen(false)
     setRunFilter('all')
@@ -525,22 +530,20 @@ function Window({
   const seenOpenChip = useRef<string | null>(null)
   useEffect(() => {
     const sync = () => {
-      const chip = ui.get().chips.at(-1)
-      if (chip === undefined || chip.undone || chip.tool !== 'open' || chip.id === seenOpenChip.current) return
-      const { surface, selection } = ui.get().screen
-      if (surface !== 'tracks' && surface !== 'queue') return
-      seenOpenChip.current = chip.id
-      const hasId = chip.statement.startsWith(`open: ${surface}, `)
-      if (hasId && surface === 'tracks' && selection.tracks !== null) onPaletteOpenRun(selection.tracks)
-      else if (hasId && surface === 'queue' && selection.queue !== null) onOpenItem(selection.queue)
+      const action = resolveAgentOpenChip(ui.get(), seenOpenChip.current)
+      if (action.kind === 'ignore') return
+      seenOpenChip.current = action.chipId
+      if (action.kind === 'open_run') requestOpenRun(action.id, 'agent')
+      else if (action.kind === 'open_item') onOpenItem(action.id)
       else {
+        if (action.clearAgentRun) setOpenRunRequest((now) => (now?.source === 'agent' ? null : now))
         setSettingsOpen(false)
         setTab(tabOfAction('show-overview') ?? 'overview')
       }
     }
     sync()
     return ui.subscribe(sync)
-  }, [ui, onPaletteOpenRun, onOpenItem])
+  }, [ui, requestOpenRun, onOpenItem])
   // Tray icon reopen support (ts-0415-he): handle hash params when reopening a destroyed window, and live
   // `shell.open_item` events when the main window is already open.
   useEffect(() => {

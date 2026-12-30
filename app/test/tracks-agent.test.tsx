@@ -3,7 +3,13 @@ import { isValidElement, type ReactNode } from 'react'
 import { describe, expect, test } from 'vitest'
 import { shownChip, shownTracksChip } from '../src/ask/chip.ts'
 import type { QueueItem, RunSummary } from '../src/loop/types.ts'
-import { OverviewPage } from '../src/overview/OverviewPage.tsx'
+import {
+  type OpenRunRequest,
+  OverviewPage,
+  isRunPinnedOpen,
+  nextOpenedRuns,
+  resolveAgentOpenChip,
+} from '../src/overview/OverviewPage.tsx'
 import { TracksChip } from '../src/overview/TracksChip.tsx'
 import { FakeOwner } from '../src/owner/fake.ts'
 import { memoryStore } from '../src/tasks/folds.ts'
@@ -571,6 +577,93 @@ describe('show_groups bands, highlight, and open', () => {
     store.dispatch({ type: 'user/undo' })
     expect(store.get().screen.surface).toBe('tasks')
     expect(store.get().screen.selection.tracks).toBe('R-110')
+  })
+
+  test('live open transitions clear agent-opened pins on id-less tracks open without clearing user-opened runs', () => {
+    const store = makeStore()
+    let seenChipId: string | null = null
+    let openedRuns: ReadonlySet<string> = new Set()
+    let pendingRunReq: OpenRunRequest | null = null
+    let nextN = 0
+
+    const syncFromUi = () => {
+      const effect = resolveAgentOpenChip(store.get(), seenChipId)
+      if (effect.kind === 'ignore') return
+      seenChipId = effect.chipId
+      if (effect.kind === 'open_run') {
+        pendingRunReq = { id: effect.id, n: ++nextN, source: 'agent' }
+        openedRuns = nextOpenedRuns(openedRuns, pendingRunReq, true)
+        pendingRunReq = null
+      } else if (effect.kind === 'show_overview' && effect.clearAgentRun && pendingRunReq?.source === 'agent') {
+        pendingRunReq = null
+      }
+    }
+
+    // Active Tracks lens hides R-110.
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Only R-102',
+      groups: [{ name: 'Picked', ids: ['R-102'], reason: 'focus' }],
+      rest: 'hide',
+    })
+
+    // User opens R-105 via command palette (source: 'user') and R-110 is opened by the agent.
+    openedRuns = nextOpenedRuns(openedRuns, { id: 'R-105', n: ++nextN, source: 'user' }, true)
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    syncFromUi()
+    expect(openedRuns.has('R-105')).toBe(true)
+    expect(openedRuns.has('R-110')).toBe(false)
+    expect(isRunPinnedOpen('R-110', openedRuns, store.get())).toBe(true)
+    expect(isRunPinnedOpen('R-105', openedRuns, store.get())).toBe(true)
+    expect(renderOverview(store)).toContain(larder(10))
+
+    // Agent navigates to tasks, then back to tracks without an id: R-110 unpins, R-105 stays pinned.
+    call(store, 'open', { surface: 'tasks' })
+    syncFromUi()
+    call(store, 'open', { surface: 'tracks' })
+    syncFromUi()
+    expect(isRunPinnedOpen('R-110', openedRuns, store.get())).toBe(false)
+    expect(isRunPinnedOpen('R-105', openedRuns, store.get())).toBe(true)
+    expect(renderOverview(store)).not.toContain('aria-label="Opened outside lens"')
+    expect(renderOverview(store)).not.toContain(larder(10))
+
+    // If a run is hidden by tracksView.filter (no lens), agent open reveals it until id-less tracks open.
+    store.dispatch({ type: 'user/lens_cleared', surface: 'tracks' })
+    expect(store.get().screen.lens.tracks).toBeNull()
+    call(store, 'set_view', { surface: 'tracks', title: 'Only R-102', filter: { task: [larder(2)] } })
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    syncFromUi()
+    expect(isRunPinnedOpen('R-110', openedRuns, store.get())).toBe(true)
+    expect(renderOverview(store)).toContain(larder(10))
+
+    call(store, 'open', { surface: 'tracks' })
+    syncFromUi()
+    expect(isRunPinnedOpen('R-110', openedRuns, store.get())).toBe(false)
+    expect(renderOverview(store)).not.toContain(larder(10))
+
+    // If the user opened R-110 directly too, id-less agent open on tracks keeps it pinned.
+    openedRuns = nextOpenedRuns(openedRuns, { id: 'R-110', n: ++nextN }, true)
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    syncFromUi()
+    call(store, 'open', { surface: 'tracks' })
+    syncFromUi()
+    expect(isRunPinnedOpen('R-110', openedRuns, store.get())).toBe(true)
+
+    // Unconsumed pending agent request is cleared on id-less tracks open, not on queue open.
+    call(store, 'open', { surface: 'tracks', id: 'R-108' })
+    const openEffect = resolveAgentOpenChip(store.get(), seenChipId)
+    expect(openEffect.kind).toBe('open_run')
+    if (openEffect.kind === 'open_run') {
+      seenChipId = openEffect.chipId
+      pendingRunReq = { id: openEffect.id, n: ++nextN, source: 'agent' }
+    }
+    call(store, 'open', { surface: 'queue' })
+    const queueEffect = resolveAgentOpenChip(store.get(), seenChipId)
+    expect(queueEffect).toMatchObject({ kind: 'show_overview', clearAgentRun: false })
+    if (queueEffect.kind === 'show_overview') seenChipId = queueEffect.chipId
+    call(store, 'open', { surface: 'tracks' })
+    syncFromUi()
+    expect(pendingRunReq).toBeNull()
   })
 
   test('id-less open on queue after a prior id clears selection instead of preserving stale item id', () => {
