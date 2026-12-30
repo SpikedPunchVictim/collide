@@ -1,15 +1,17 @@
 // The Overview (ts-0540-ov, ts-0566-rw): what runs and what waits on every open board, as rows in a section for each
 // board. One row is open at a time, where it is, with its decision first. A decision is the Queue's own card, and the
 // rest is the run's detail, so there is one way to answer and one way to look at a run.
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useReducer, useRef, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { ChoiceGroup } from '@/components/choice-group'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useKeptStore } from '../defaults/mode.ts'
 import { Drawer, type DrawerProps } from '../drawer/Drawer.tsx'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { boardName } from '../frame/boards.ts'
+import { isTyping } from '../frame/tabs.ts'
 import { Chips } from '../loop/Chips.tsx'
 import { PromptBox } from '../loop/PromptBox.tsx'
 import { Queue, answersInList, queueListState, type QueueActions } from '../loop/Queue.tsx'
@@ -22,6 +24,17 @@ import { versionChips } from '../loop/words.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
+import { LinesControl } from './LinesControl.tsx'
+import {
+  itemMatchesLines,
+  lineTag,
+  linesReducer,
+  linesSummary,
+  loadLinesState,
+  resolveItemLine,
+  runMatchesLines,
+  saveLinesChoice,
+} from './lines.ts'
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
 import { RunRow } from './RunRow.tsx'
@@ -98,19 +111,44 @@ export function OverviewPage(props: OverviewPageProps) {
     loadingDelayMs,
   } = props
   const { run } = state
+  const kept = useKeptStore(null)
+  const [linesState, dispatchLines] = useReducer(linesReducer, kept, loadLinesState)
+  useEffect(() => {
+    if (state.loading) return
+    dispatchLines({ type: 'sync_boards', boards: state.boards })
+  }, [state.loading, state.boards])
+  useEffect(() => {
+    saveLinesChoice(kept, 'tracks', linesState.tracks)
+    saveLinesChoice(kept, 'queue', linesState.queue)
+  }, [kept, linesState.tracks, linesState.queue])
+  useEffect(() => {
+    dispatchLines({ type: 'clear_revealed', items: state.items })
+  }, [state.items])
   // The run that is followed has its row, though the list stops at the newest runs.
   const runs = run === null || state.runs.some((each) => each.id === run.id) ? state.runs : [...state.runs, run]
   const sections = overviewSections(state.boards, runs, state.items, nowMs)
+  const { selected: selectedLine, hiddenItems, nextHiddenItem } = linesSummary(
+    linesState,
+    state.boards,
+    runs,
+    state.items,
+    state.boardId,
+  )
+  const revealedSet = new Set(linesState.revealed)
+  const revealedRunIds = new Set(
+    state.items.filter((each) => revealedSet.has(each.id) && each.run != null).map((each) => each.run!),
+  )
+  const lineMatchedRuns = state.runs.filter((each) => runMatchesLines(each, linesState.tracks, selectedLine))
   const [promptOpen, setPromptOpen] = useState(false)
   const chips = versionChips(state.versions, nowMs)
   const board = state.boards.find((each) => each.id === state.boardId)
-  const count = (each: RunFilter) => runsShown(state.runs, each).length
+  const count = (each: RunFilter) => runsShown(lineMatchedRuns, each).length
   const filters = [
     { id: 'all', word: `All ${count('all')}` },
     { id: 'running', word: `Running ${count('running')}` },
     { id: 'finished', word: `Finished ${count('finished')}` },
   ] as const
-  const filtered = runsShown(state.runs, filter)
+  const filtered = runsShown(lineMatchedRuns, filter)
   const listed = new Set(filtered.map((each) => each.id))
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -168,14 +206,43 @@ export function OverviewPage(props: OverviewPageProps) {
 
   const needs = state.items.filter((each) => run !== null && each.run === run.id)
   const items = itemsOf(sections)
+  const visibleItems = state.items.filter((each) =>
+    itemMatchesLines(each, runs, state.boards, linesState.queue, selectedLine),
+  )
   // With no run to show, what waits is shown without being picked.
-  const item = items.find((each) => each.id === loose) ?? (run === null ? (items[0] ?? null) : null)
+  const item = items.find((each) => each.id === loose) ?? (run === null ? (visibleItems[0] ?? null) : null)
 
   // An answer that leaves nothing on the run goes on to the run that has waited longest.
   const waited = useRef<string | null>(null)
-  const next = longestWaiting(state.items)
+  const next = longestWaiting(visibleItems)
   const shownId = run?.id ?? null
   const openId = shut ? null : (item?.id ?? shownId)
+
+  const revealHiddenItem = (target: QueueItem) => {
+    dispatchLines({ type: 'reveal_item', id: target.id })
+    const holds = sections.find(
+      (each) => each.items.some((one) => one.id === target.id) || each.runs.some((one) => one.run.id === target.run),
+    )
+    if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    setFull(false)
+    pickItem(target)
+  }
+
+  // `o` shows the next waiting item hidden by the Lines control without changing the selector or the control.
+  useEffect(() => {
+    if (nextHiddenItem === null) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.key !== 'o' && event.key !== 'O') return
+      if (isTyping(event.target as HTMLElement | null)) return
+      const above = document.querySelector('dialog[open], [role="dialog"], [role="menu"]') !== null
+      if (above) return
+      event.preventDefault()
+      revealHiddenItem(nextHiddenItem)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   // An explicit run request (e.g. from the command palette) clears obscuring state and wins over the arrival effect.
   const arrived = useRef(false)
@@ -244,6 +311,13 @@ export function OverviewPage(props: OverviewPageProps) {
     setFull(false)
     const holds = sections.find((each) => each.runs.some((one) => one.run.id === target.run))
     if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    if (!itemMatchesLines(target, runs, state.boards, linesState.queue, selectedLine)) {
+      const tag = lineTag(resolveItemLine(target, runs, state.boards))
+      setWaitingNote(
+        `What has waited longest is hidden by the Lines filter${tag === '' ? '' : ` (${tag})`}. Press o to show it.`,
+      )
+      return
+    }
     if (target.run != null && !listed.has(target.run)) {
       // Per ts-0569-wk: say which filter hides it, and do not clear the filter.
       setWaitingNote(`What has waited longest is hidden by the "${filter}" filter.`)
@@ -319,8 +393,14 @@ export function OverviewPage(props: OverviewPageProps) {
   const openShows = sections.some(
     (each) =>
       !folded.has(each.id) &&
-      ((open !== null && (full || listed.has(open.id)) && each.runs.some((one) => one.run.id === open.id)) ||
-        each.items.some((one) => one.id === openId)),
+      ((open !== null &&
+        (full || listed.has(open.id) || revealedRunIds.has(open.id)) &&
+        each.runs.some((one) => one.run.id === open.id)) ||
+        each.items.some(
+          (one) =>
+            one.id === openId &&
+            (itemMatchesLines(one, runs, state.boards, linesState.queue, selectedLine) || revealedSet.has(one.id)),
+        )),
   )
   // What the last thing done says is on the row it was done to, or above the rows when that one is not drawn.
   const words = (
@@ -354,6 +434,15 @@ export function OverviewPage(props: OverviewPageProps) {
             ].join(' · ')}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <LinesControl
+              boards={state.boards}
+              selected={selectedLine}
+              choice={linesState.tracks}
+              onChoose={(choice) => dispatchLines({ type: 'set_both', choice })}
+              onToggleLine={(target) =>
+                dispatchLines({ type: 'toggle_both_line', target, boards: state.boards, boardId: state.boardId })
+              }
+            />
             <ChoiceGroup label="Runs shown" choices={filters} chosen={filter} onChoose={onFilter} />
             <Button
               variant="outline"
@@ -429,6 +518,63 @@ export function OverviewPage(props: OverviewPageProps) {
             {waitingNote}
           </Callout>
         )}
+        {hiddenItems.length === 0 ? null : (
+          <div
+            role="status"
+            aria-label="Hidden waiting items"
+            className="flex flex-col gap-2 rounded-md border border-ask-edge bg-ask-tint px-3 py-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                {hiddenItems.length === 1
+                  ? '1 waiting item hidden on another line'
+                  : `${hiddenItems.length} waiting items hidden on other lines`}
+              </span>
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs"
+                onClick={() => dispatchLines({ type: 'toggle_hidden' })}
+              >
+                {linesState.showHidden ? 'Hide' : 'Show'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto h-auto px-2 py-0.5 text-xs"
+                onClick={() => nextHiddenItem !== null && revealHiddenItem(nextHiddenItem)}
+              >
+                Open next (o)
+              </Button>
+            </div>
+            {!linesState.showHidden ? null : (
+              <ul className="flex flex-col gap-1.5 border-t border-ask-edge/60 pt-2">
+                {hiddenItems.map((hidden) => {
+                  const tag = lineTag(resolveItemLine(hidden, runs, state.boards))
+                  return (
+                    <li key={hidden.id} className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">{hidden.title}</span>
+                      {tag === '' ? null : (
+                        <Badge variant="outline" className="text-xs">
+                          {tag}
+                        </Badge>
+                      )}
+                      <span className="text-muted-foreground">{QUEUE_KIND_WORDS[hidden.kind]}</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="ml-auto h-6 px-2 text-xs"
+                        onClick={() => revealHiddenItem(hidden)}
+                      >
+                        Open
+                      </Button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        )}
         {unread ? queue(null, []) : null}
         {openShows ? null : words}
         {!unread && runs.length === 0 && items.length === 0 ? (
@@ -446,8 +592,28 @@ export function OverviewPage(props: OverviewPageProps) {
         ) : null}
         <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5">
           {sections.map((section) => {
-            const shown = section.runs.filter((each) => (full ? each.run.id === open?.id : listed.has(each.run.id)))
+            const shown = section.runs.filter((each) =>
+              full && open !== null
+                ? each.run.id === open.id
+                : listed.has(each.run.id) || revealedRunIds.has(each.run.id),
+            )
+            const shownItems =
+              full && open !== null
+                ? []
+                : section.items.filter(
+                    (each) =>
+                      itemMatchesLines(each, runs, state.boards, linesState.queue, selectedLine) ||
+                      revealedSet.has(each.id),
+                  )
             if (full && open !== null && shown.length === 0) return null
+            if (
+              linesState.tracks.mode !== 'all' &&
+              shown.length === 0 &&
+              shownItems.length === 0 &&
+              !section.missing
+            ) {
+              return null
+            }
             return (
               <section key={section.id ?? ''} aria-label={section.name} className="flex flex-col gap-2">
                 <h2>
@@ -483,33 +649,45 @@ export function OverviewPage(props: OverviewPageProps) {
                     ) : section.runs.length + section.items.length === 0 ? (
                       <p className="text-xs text-muted-foreground">No runs yet.</p>
                     ) : null}
-                    {full && open !== null
-                      ? null
-                      : section.items.map((each) => (
-                          <Row
-                            key={each.id}
-                            name={each.title}
-                            under=""
-                            open={openId === each.id}
-                            state={<span className="font-semibold text-waiting">{QUEUE_KIND_WORDS[each.kind]}</span>}
-                            onToggle={() => (openId === each.id ? setShut(true) : pickItem(each))}
-                          >
-                            {words}
-                            {queue(null, [each])}
-                          </Row>
-                        ))}
+                    {shownItems.map((each) => {
+                      const tag = lineTag(resolveItemLine(each, runs, state.boards))
+                      const hiddenByLines = !itemMatchesLines(each, runs, state.boards, linesState.queue, selectedLine)
+                      return (
+                        <Row
+                          key={each.id}
+                          name={each.title}
+                          under={hiddenByLines && tag !== '' ? `Hidden line · ${tag}` : tag}
+                          open={openId === each.id}
+                          state={<span className="font-semibold text-waiting">{QUEUE_KIND_WORDS[each.kind]}</span>}
+                          onToggle={() => (openId === each.id ? setShut(true) : pickItem(each))}
+                        >
+                          {words}
+                          {queue(null, [each])}
+                        </Row>
+                      )
+                    })}
                     {section.runs.length > 0 && shown.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
                         {filter === 'running' ? 'No run is going.' : 'No run has finished.'}
                       </p>
                     ) : null}
-                    {shown.map((each) => (
+                    {shown.map((each) => {
+                      const hiddenByLines = !runMatchesLines(each.run, linesState.tracks, selectedLine)
+                      const hiddenLineTag = hiddenByLines
+                        ? `Hidden · ${lineTag({
+                            board: each.run.board ?? null,
+                            boardName: section.id === null ? null : section.name,
+                            line: each.run.line,
+                          })}`
+                        : undefined
+                      return (
                       <Fragment key={each.run.id}>
                         <RunRow
                           entry={each}
                           title={titleOf(each.run)}
                           nowMs={nowMs}
                           open={open?.id === each.run.id}
+                          hiddenLineTag={hiddenLineTag}
                           onToggle={() => {
                             if (open?.id !== each.run.id) return pickRun(each.run.id)
                             setShut(true)
@@ -544,7 +722,8 @@ export function OverviewPage(props: OverviewPageProps) {
                           </p>
                         ) : null}
                       </Fragment>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </section>
