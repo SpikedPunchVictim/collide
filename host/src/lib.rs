@@ -36,6 +36,7 @@ pub mod corpus_store;
 pub mod daemon;
 pub mod desk;
 pub mod desk_cli;
+pub mod desk_watch;
 pub mod disk;
 pub mod disk_cli;
 pub mod ecosystems;

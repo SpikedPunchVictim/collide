@@ -3,7 +3,7 @@
 
 use super::launch::ALLOWED_TOOLS;
 use super::sandbox_settings::transcript_folder;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The tools a session may not use: code is changed by a run, which has a worktree and a review.
 pub const DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
@@ -45,16 +45,20 @@ pub fn session_argv(
     argv.into_iter().map(String::from).collect()
 }
 
-/// Whether Claude kept the conversation. One that ended before its first message has none, and cannot be resumed.
-pub fn has_transcript(home: Option<&Path>, root: &Path, session_id: &str) -> bool {
+/// The path where Claude keeps a session's transcript JSONL file, when `home` is known.
+pub fn transcript_path(home: Option<&Path>, root: &Path, session_id: &str) -> Option<PathBuf> {
     // Claude names the folder after the path with its links resolved.
     let root = crate::os::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    home.is_some_and(|home| {
+    home.map(|home| {
         home.join(".claude/projects")
             .join(transcript_folder(&root))
             .join(format!("{session_id}.jsonl"))
-            .is_file()
     })
+}
+
+/// Whether Claude kept the conversation. One that ended before its first message has none, and cannot be resumed.
+pub fn has_transcript(home: Option<&Path>, root: &Path, session_id: &str) -> bool {
+    transcript_path(home, root, session_id).is_some_and(|path| path.is_file())
 }
 
 #[cfg(test)]

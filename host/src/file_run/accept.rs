@@ -163,6 +163,13 @@ impl FileRuns {
                     .ok()
             })
             .flatten();
+        let _watch_guard = (!already)
+            .then(|| {
+                self.task_ops
+                    .get()
+                    .and_then(|ops| ops.pause_desk_watch(&checkout))
+            })
+            .flatten();
         let merged = if already {
             git.text(&checkout, &["rev-parse", "--verify", &refs.base])
                 .map_err(|error| git_failed(&error))
@@ -172,10 +179,17 @@ impl FileRuns {
         let commit = match merged {
             Ok(commit) => commit,
             Err(message) => {
+                drop(_watch_guard);
                 self.write_outcome(phases, &run, StepResult::Failed, &message);
                 return Err(message);
             }
         };
+        if let Some(before) = &base_before
+            && let Some(ops) = self.task_ops.get()
+        {
+            ops.note_own_merge(&checkout, before, &commit);
+        }
+        drop(_watch_guard);
         self.write_outcome(phases, &run, StepResult::Succeeded, &commit);
         self.finish_merged(phases, &mut live, &commit);
         let repo = live.ctx.repo.clone();

@@ -44,7 +44,11 @@ pub enum PromoteError {
     BadTargetPath { path: String, reason: &'static str },
     SymlinkRefused(PathBuf),
     Io(io::Error),
-    RecordFailed(String),
+    RecordFailed {
+        message: String,
+        /// Normalized relative path inside `repo_root` when this call wrote the file before committing failed.
+        written_rel_path: Option<String>,
+    },
 }
 
 impl fmt::Display for PromoteError {
@@ -64,7 +68,7 @@ impl fmt::Display for PromoteError {
                 write!(f, "refused to write through symlink `{}`", path.display())
             }
             PromoteError::Io(err) => write!(f, "{err}"),
-            PromoteError::RecordFailed(msg) => f.write_str(msg),
+            PromoteError::RecordFailed { message, .. } => f.write_str(message),
         }
     }
 }
@@ -244,11 +248,12 @@ pub fn promote_to_instructions(req: &PromoteRequest) -> Result<PromoteResult, Pr
             let sha = record_touched(
                 &req.repo_root,
                 None,
-                &[rel_str],
+                &[rel_str.clone()],
                 "Promote owner review ruling to repository instructions",
             )
-            .map_err(|e| {
-                PromoteError::RecordFailed(format!("the rule was written but not committed: {e}"))
+            .map_err(|e| PromoteError::RecordFailed {
+                message: format!("the rule was written but not committed: {e}"),
+                written_rel_path: added.then_some(rel_str),
             })?;
             commit = Some(sha);
         }
@@ -376,15 +381,27 @@ mod tests {
         let refused = || {
             assert!(matches!(
                 promote_to_instructions(&request),
-                Err(PromoteError::RecordFailed(_))
+                Err(PromoteError::RecordFailed { .. })
             ));
         };
 
-        // A rebase in progress.
+        // A rebase in progress: the first call writes the file, the second finds it already there.
         let rebase = dir.0.join(".git/rebase-merge");
         fs::create_dir(&rebase).unwrap();
-        refused();
-        refused();
+        assert!(matches!(
+            promote_to_instructions(&request),
+            Err(PromoteError::RecordFailed {
+                written_rel_path: Some(ref p),
+                ..
+            }) if p == "CLAUDE.md"
+        ));
+        assert!(matches!(
+            promote_to_instructions(&request),
+            Err(PromoteError::RecordFailed {
+                written_rel_path: None,
+                ..
+            })
+        ));
         fs::remove_dir(&rebase).unwrap();
         // An ignored file, which a plain `git status` does not show.
         fs::write(dir.0.join(".gitignore"), "CLAUDE.md\n").unwrap();
