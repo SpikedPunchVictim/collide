@@ -353,6 +353,7 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunGuardResult>();
     registry.add::<owner::UserFlag>();
     registry.add::<owner::UserFlagKind>();
+    registry.add::<owner::ChatAttachmentInput>();
     registry.add::<owner::RunIntervenParams>();
     registry.add::<owner::RunPauseParams>();
     registry.add::<owner::RunResumeParams>();

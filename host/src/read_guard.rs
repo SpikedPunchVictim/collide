@@ -29,6 +29,16 @@ pub const FILE_TOOLS: [&str; 7] = [
 /// The keys of a request's input that name a path.
 const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
 
+/// The run's staged chat attachments folder and the exact files inside it the agent may read (`ts-0548-at`).
+/// Everything else under `dir` (sibling files, the manifest, directories, searches, writes/edits) is held.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AttachmentGuard {
+    /// The real path of `<run_dir>/attachments`.
+    pub dir: PathBuf,
+    /// Exact real paths of files that were sent.
+    pub allowed: Vec<PathBuf>,
+}
+
 /// What the daemon knows of a phase's read-deny list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadGuard {
@@ -43,6 +53,9 @@ pub struct ReadGuard {
     /// The folders that hold the sessions of the person's Claude: a path in a folder of theirs whose name starts with
     /// `-` is another session's, each a real path (the `<folder>/-**` glob of the snapshot's `denyRead`).
     pub sessions: Vec<PathBuf>,
+    /// The run's staged chat attachments (`ts-0548-at`): inside `dir`, only `Read` of an exact path in `allowed`
+    /// passes.
+    pub attachments: Option<AttachmentGuard>,
 }
 
 /// Whether the request is one of a file tool.
@@ -54,23 +67,64 @@ pub fn is_file_tool(request: &PermissionRequest) -> bool {
 }
 
 impl ReadGuard {
-    /// Whether the request is one of a file tool for a path under a row of the list and not under a kept path, or of a
-    /// search (Grep, Glob) over a folder that holds a row: the search would read what the row holds. A request that
-    /// names no path (a Grep or a Glob in the working folder) is not. A path whose real path cannot be read is not
-    /// either: the request asks as it always did.
+    /// Whether the request is one of a file tool for a path under a row of the list and not under a kept path, a path
+    /// inside the run's attachments folder that is not an exact sent file (or a write/search there), or a search
+    /// (Grep, Glob) over a folder that holds a row or the attachments folder: the search would read what it holds.
+    /// A request that names no path (a Grep or a Glob in the working folder) is not. A path whose real path cannot be
+    /// read is not either (outside the attachments folder): the request asks as it always did.
     pub fn holds(&self, request: &PermissionRequest) -> bool {
         let search = is_search(request);
+        let read_only = is_read_tool(request);
         is_file_tool(request)
             && paths_of(request).iter().any(|path| {
-                self.candidates(path)
-                    .iter()
-                    .any(|real| self.denies(real) || (search && self.holds_a_row(real)))
+                if self.holds_attachment_path(path, read_only, search) {
+                    return true;
+                }
+                self.candidates(path).iter().any(|real| {
+                    self.denies(real)
+                        || self.denies_attachment(real, read_only, search)
+                        || (search && self.holds_a_row(real))
+                })
             })
     }
 
     fn denies(&self, real: &Path) -> bool {
         (self.deny.iter().any(|row| real.starts_with(row)) || self.in_another_session(real))
             && !self.keep.iter().any(|kept| real.starts_with(kept))
+    }
+
+    /// Catches paths written directly inside the attachments folder, including symlinks that point outside it.
+    fn holds_attachment_path(&self, raw: &str, read_only: bool, search: bool) -> bool {
+        let Some(attachments) = &self.attachments else {
+            return false;
+        };
+        let joined = self.absolute(raw);
+        let plain = lexical(&joined);
+        if !joined.starts_with(&attachments.dir) && !plain.starts_with(&attachments.dir) {
+            return false;
+        }
+        if search || !read_only {
+            return true;
+        }
+        let candidates = self.candidates(raw);
+        candidates.is_empty()
+            || candidates
+                .iter()
+                .any(|real| !attachments.allowed.iter().any(|allowed| allowed == real))
+    }
+
+    /// Inside the attachments folder, only `Read` of an exact allowed file passes.
+    fn denies_attachment(&self, real: &Path, read_only: bool, search: bool) -> bool {
+        let Some(attachments) = &self.attachments else {
+            return false;
+        };
+        if !real.starts_with(&attachments.dir) {
+            return false;
+        }
+        if search || !read_only {
+            return true;
+        }
+        !attachments.allowed.iter().any(|allowed| allowed == real)
     }
 
     /// Whether `real` is in a folder of a session: a folder of a sessions folder whose name starts with `-`. A file
@@ -84,12 +138,16 @@ impl ReadGuard {
         })
     }
 
-    /// Whether a row of the list, or a sessions folder, is inside the folder `real`.
+    /// Whether a row of the list, a sessions folder, or the attachments folder is inside the folder `real`.
     fn holds_a_row(&self, real: &Path) -> bool {
         self.deny
             .iter()
             .chain(&self.sessions)
             .any(|row| row.starts_with(real))
+            || self
+                .attachments
+                .as_ref()
+                .is_some_and(|attachments| attachments.dir.starts_with(real))
     }
 
     /// The real paths `raw` can name: as written, and with its `..` taken out first, since a tool may do that before it
@@ -145,6 +203,11 @@ mod windows_tests {
         assert_eq!(windows_path("notes/a.txt"), "notes/a.txt");
         assert_eq!(windows_path("C:"), "C:");
     }
+}
+
+/// Whether the request is a plain read (`Read`), not a search or a write/edit.
+fn is_read_tool(request: &PermissionRequest) -> bool {
+    request.tool.as_deref() == Some("Read")
 }
 
 /// Whether the request is a search, which reads every file under the folder it names.

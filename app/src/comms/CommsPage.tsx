@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { type ChatAttachment, readAttachmentBase64 } from '../chat/attachments.ts'
 import { Chat } from '../chat/Chat.tsx'
 import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
@@ -104,19 +105,29 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: Com
     return <ListState kind="empty" title="No board is open." hint="Open one to talk to its Desk." />
   }
 
-  const sendMessage = (text: string): Promise<boolean> => {
-    if (activeRun === null || text.trim() === '') return Promise.resolve(false)
+  const sendMessage = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
+    if (activeRun === null || (text.trim() === '' && attachments.length === 0)) return false
     setSendError(null)
-    return owner.rpc('run.intervene', { run: activeRun.id, phase: activePhase, note: text }).then(
-      () => {
-        setDraft('')
-        return true
-      },
-      (failure: unknown) => {
-        setSendError(toOwnerError(failure).message)
-        return false
-      },
-    )
+    try {
+      const encoded = await Promise.all(
+        attachments.map(async (attachment) => ({
+          name: attachment.name,
+          mime_type: attachment.mimeType,
+          data_base64: await readAttachmentBase64(attachment),
+        })),
+      )
+      await owner.rpc('run.intervene', {
+        run: activeRun.id,
+        phase: activePhase,
+        note: text,
+        ...(encoded.length > 0 ? { attachments: encoded } : {}),
+      })
+      setDraft('')
+      return true
+    } catch (failure: unknown) {
+      setSendError(toOwnerError(failure).message)
+      return false
+    }
   }
 
   const markUnread = () => {

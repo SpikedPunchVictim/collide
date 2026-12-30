@@ -2,6 +2,7 @@
 // Comms and Planning. It takes the conversation and what sending does, and knows nothing of the page it is on. The page
 // owns the draft, so what is typed survives an update and can show in two places.
 import {
+  type DragEvent,
   type KeyboardEvent,
   memo,
   type ReactNode,
@@ -17,6 +18,15 @@ import { countOf } from '@/lib/format.ts'
 import { cn } from '@/lib/utils'
 import { dollarsWords } from '../loop/budget.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
+import {
+  attachmentsSummary,
+  type ChatAttachment,
+  filesFromDataTransfer,
+  hasDraggedFiles,
+  type RawAttachmentEntry,
+  revokePreview,
+} from './attachments.ts'
+import { AttachmentChip } from './AttachmentChip.tsx'
 import { Icon } from './Icon.tsx'
 import { isPromiseLike, MessageBox, type SendResult } from './MessageBox.tsx'
 import { buildMessage, type SentPasteParts } from './paste.ts'
@@ -31,8 +41,8 @@ export interface ChatProps {
   turns: readonly ChatTurn[]
   draft: string
   onDraft: (draft: string) => void
-  /** Sends the person's words. The page clears the draft once it has them, so words that were not sent stay. */
-  onSend: (text: string) => SendResult
+  /** Sends the person's words and any attached files or pictures. The page clears the draft once it has them. */
+  onSend: (text: string, attachments?: readonly ChatAttachment[]) => SendResult
   /** The page's own actions under a reply. */
   actions?: (turn: ChatTurn) => ReactNode
   /** What a conversation with no message shows. */
@@ -64,13 +74,23 @@ interface RecallState {
   readonly text: string
 }
 
-const matchingSentParts = (parts: SentPasteParts | undefined, mine: string | null): SentPasteParts | undefined =>
-  parts !== undefined &&
-  parts.pastes.length > 0 &&
-  mine !== null &&
-  buildMessage(parts.body, parts.pastes).full === mine
-    ? parts
-    : undefined
+interface SentMessageParts extends SentPasteParts {
+  readonly attachments: readonly ChatAttachment[]
+}
+
+const matchingSentParts = (
+  parts: SentMessageParts | undefined,
+  mine: string | null,
+): SentMessageParts | undefined => {
+  if (parts === undefined || mine === null) return undefined
+  if (parts.pastes.length === 0 && parts.attachments.length === 0) return undefined
+  const composed = buildMessage(parts.body, parts.pastes).full
+  if (composed === mine) return parts
+  if (composed === '' && parts.attachments.length > 0 && mine === attachmentsSummary(parts.attachments)) {
+    return parts
+  }
+  return undefined
+}
 
 const matchesRecall = (turns: readonly ChatTurn[], recall: RecallState) => {
   let index = 0
@@ -85,6 +105,8 @@ const matchesRecall = (turns: readonly ChatTurn[], recall: RecallState) => {
 export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empty, className }: ChatProps) {
   const logRef = useRef<HTMLDivElement>(null)
   const talkRef = useRef<HTMLDivElement>(null)
+  const dropFilesRef = useRef<((entries: readonly RawAttachmentEntry[]) => void) | null>(null)
+  const dragDepthRef = useRef(0)
   // Where the person reads. Refs, because a scroll must not draw the conversation again.
   const following = useRef(true)
   const lastTop = useRef(0)
@@ -96,14 +118,24 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const pendingRecallRef = useRef<string[]>([])
   const hasPastesRef = useRef(false)
   const seenTurnsRef = useRef<Map<string, string | null> | null>(null)
-  const pendingSentRef = useRef<Array<{ text: string; parts: SentPasteParts }>>([])
-  const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentPasteParts>>(() => new Map())
+  const pendingSentRef = useRef<Array<{ text: string; parts: SentMessageParts }>>([])
+  const ownedPreviewsRef = useRef<ChatAttachment[]>([])
+  const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentMessageParts>>(() => new Map())
+  const [dragOver, setDragOver] = useState(false)
   const [hops, setHops] = useState(NO_HOPS)
   const [lit, setLit] = useState<{ index: number; time: number } | null>(null)
   const [unread, setUnread] = useState(false)
   // Only what comes after the first draw moves into place.
   const [first] = useState(
     () => new Set(turns.flatMap((turn) => (turn.reply === null ? [turn.id] : [turn.id, `${turn.id} reply`]))),
+  )
+
+  useEffect(
+    () => () => {
+      for (const attachment of ownedPreviewsRef.current) revokePreview(attachment)
+      ownedPreviewsRef.current = []
+    },
+    [],
   )
 
   const look = useCallback(() => {
@@ -175,21 +207,29 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     }
     const prevSeen = seenTurnsRef.current
     const nextSeen = new Map<string, string | null>()
-    const added: Array<[string, SentPasteParts]> = []
+    const added: Array<[string, SentMessageParts]> = []
     for (const turn of turns) {
       nextSeen.set(turn.id, turn.mine)
       if (prevSeen.has(turn.id) && prevSeen.get(turn.id) === turn.mine) continue
       if (turn.mine === null) continue
-      const index = pendingSentRef.current.findIndex((entry) => entry.text === turn.mine)
+      const index = pendingSentRef.current.findIndex(
+        (entry) =>
+          entry.text === turn.mine ||
+          (entry.text === '' &&
+            entry.parts.attachments.length > 0 &&
+            turn.mine === attachmentsSummary(entry.parts.attachments)),
+      )
       if (index >= 0) {
         const [entry] = pendingSentRef.current.splice(index, 1)
-        if (entry!.parts.pastes.length > 0) added.push([turn.id, entry!.parts])
+        if (entry!.parts.pastes.length > 0 || entry!.parts.attachments.length > 0) {
+          added.push([turn.id, entry!.parts])
+        }
       }
     }
     seenTurnsRef.current = nextSeen
     setSentParts((prev) => {
       if (prev.size === 0 && added.length === 0) return prev
-      let next: Map<string, SentPasteParts> | null = null
+      let next: Map<string, SentMessageParts> | null = null
       for (const [id, parts] of prev) {
         if (matchingSentParts(parts, nextSeen.get(id) ?? null) === undefined) {
           next ??= new Map(prev)
@@ -199,6 +239,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
       for (const [id, parts] of added) {
         next ??= new Map(prev)
         next.set(id, parts)
+        for (const attachment of parts.attachments) ownedPreviewsRef.current.push(attachment)
       }
       return next ?? prev
     })
@@ -247,8 +288,9 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     scrolled()
   }
 
-  const send = (text: string, parts: SentPasteParts): SendResult => {
-    const entry = parts.pastes.length > 0 ? { text, parts } : null
+  const send = (text: string, parts: SentPasteParts, attachments: readonly ChatAttachment[]): SendResult => {
+    const combined: SentMessageParts = { body: parts.body, pastes: parts.pastes, attachments }
+    const entry = combined.pastes.length > 0 || combined.attachments.length > 0 ? { text, parts: combined } : null
     if (entry !== null) pendingSentRef.current.push(entry)
     const dropPending = () => {
       if (entry === null) return
@@ -264,7 +306,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     }
     let result: SendResult
     try {
-      result = onSend(text)
+      result = attachments.length > 0 ? onSend(text, attachments) : onSend(text)
     } catch {
       dropPending()
       return false
@@ -342,9 +384,59 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     }
   }
 
+  const chatDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setDragOver(true)
+  }
+
+  const chatDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    event.preventDefault()
+    setDragOver(true)
+  }
+
+  const chatDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event.dataTransfer)) return
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0 || !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      dragDepthRef.current = 0
+      setDragOver(false)
+    }
+  }
+
+  const chatDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = filesFromDataTransfer(event.dataTransfer)
+    dragDepthRef.current = 0
+    setDragOver(false)
+    if (files.length === 0) return
+    event.preventDefault()
+    dropFilesRef.current?.(files)
+  }
+
   let mine = -1
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
+    <div
+      data-drop={dragOver ? 'active' : undefined}
+      onDragEnter={chatDragEnter}
+      onDragOver={chatDragOver}
+      onDragLeave={chatDragLeave}
+      onDrop={chatDrop}
+      className={cn(
+        'relative flex min-h-0 flex-1 flex-col',
+        dragOver && 'ring-2 ring-primary ring-inset',
+        className,
+      )}
+    >
+      {dragOver && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-3 top-3 z-10 rounded-md border border-primary/40 bg-card/95 px-3 py-1.5 text-center text-xs font-medium text-primary"
+        >
+          Drop files or pictures to attach
+        </div>
+      )}
       <div
         ref={logRef}
         role="log"
@@ -382,6 +474,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
         onDraft={changeDraft}
         onSend={onSend}
         onSendParts={send}
+        dropFilesRef={dropFilesRef}
         onPastesChange={(hasPastes) => {
           hasPastesRef.current = hasPastes
         }}
@@ -455,7 +548,7 @@ const Turn = memo(function Turn({
   actions,
 }: {
   turn: ChatTurn
-  parts: SentPasteParts | undefined
+  parts: SentMessageParts | undefined
   isNew: boolean
   isReplyNew: boolean
   /** When an arrow went to it, so that a second time lights it again. */
@@ -480,9 +573,12 @@ const Turn = memo(function Turn({
               lit !== null ? 'chat-lit' : isNew && 'chat-in',
             )}
           >
-            {parts !== undefined && parts.pastes.length > 0 ? (
+            {parts !== undefined && (parts.pastes.length > 0 || parts.attachments.length > 0) ? (
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap gap-1.5">
+                  {parts.attachments.map((attachment) => (
+                    <AttachmentChip key={attachment.id} attachment={attachment} />
+                  ))}
                   {parts.pastes.map((paste) => (
                     <PasteChip key={paste.id} paste={paste} />
                   ))}

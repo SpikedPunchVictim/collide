@@ -628,3 +628,165 @@ test('a failed paste-only send keeps the chip for retry and succeeds when accept
   await expect(log(page).getByRole('group', { name: 'Pasted 240 lines' })).toBeVisible()
   expect(await page.evaluate(() => window.collideChat.sent())).toEqual([long])
 })
+
+interface SyntheticFile {
+  name: string
+  type: string
+  size?: number
+  content?: string
+}
+
+const dropFiles = (page: Page, files: SyntheticFile[]) =>
+  log(page).evaluate((el, items) => {
+    const dataTransfer = new DataTransfer()
+    for (const item of items) {
+      const data = item.size !== undefined ? new Uint8Array(item.size) : (item.content ?? 'sample')
+      dataTransfer.items.add(new File([data], item.name, { type: item.type }))
+    }
+    el.dispatchEvent(new DragEvent('dragenter', { dataTransfer, bubbles: true, cancelable: true }))
+    el.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }))
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  }, files)
+
+const pasteFiles = (page: Page, files: SyntheticFile[]) =>
+  box(page).evaluate((el: HTMLTextAreaElement, items) => {
+    el.focus()
+    const clipboardData = new DataTransfer()
+    for (const item of items) {
+      const data = item.size !== undefined ? new Uint8Array(item.size) : (item.content ?? 'sample')
+      clipboardData.items.add(new File([data], item.name, { type: item.type }))
+    }
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+  }, files)
+
+test('dropping a file and a picture on the chat shows them with names and sends them', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  await dropFiles(page, [
+    { name: 'screen.png', type: 'image/png', content: 'png-bytes' },
+    { name: 'error.log', type: 'text/plain', content: 'boom' },
+  ])
+
+  const foot = page.locator('.chat-foot')
+  await expect(foot.getByRole('group', { name: 'screen.png' })).toBeVisible()
+  await expect(foot.getByRole('group', { name: 'screen.png' }).locator('img')).toBeVisible()
+  await expect(foot.getByRole('group', { name: 'error.log' })).toBeVisible()
+
+  await box(page).fill('Take a look')
+  await box(page).press('Enter')
+
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual(['Take a look'])
+  expect(await page.evaluate(() => window.collideChat.sentAttachments())).toEqual([
+    [
+      { name: 'screen.png', kind: 'image', mimeType: 'image/png', size: 9 },
+      { name: 'error.log', kind: 'file', mimeType: 'text/plain', size: 4 },
+    ],
+  ])
+  await expect(foot.getByRole('group', { name: 'screen.png' })).toHaveCount(0)
+  await expect(foot.getByRole('group', { name: 'error.log' })).toHaveCount(0)
+
+  const sentImg = log(page).getByRole('group', { name: 'screen.png' })
+  const sentFile = log(page).getByRole('group', { name: 'error.log' })
+  await expect(sentImg).toBeVisible()
+  await expect(sentImg.locator('img')).toBeVisible()
+  await expect(sentImg.getByRole('button', { name: /Take out/ })).toHaveCount(0)
+  await expect(sentFile).toBeVisible()
+  await expect(log(page).getByText('Take a look', { exact: true })).toBeVisible()
+})
+
+test('pasting a picture or a file attaches it and can send with no text', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  expect(await pasteFiles(page, [{ name: '', type: 'image/png', content: 'img' }])).toBe(true)
+
+  const foot = page.locator('.chat-foot')
+  await expect(foot.getByRole('group', { name: 'pasted-image.png' })).toBeVisible()
+  await expect(foot.getByRole('group', { name: 'pasted-image.png' }).locator('img')).toBeVisible()
+
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sent())).toEqual([''])
+  expect(await page.evaluate(() => window.collideChat.sentAttachments())).toEqual([
+    [{ name: 'pasted-image.png', kind: 'image', mimeType: 'image/png', size: 3 }],
+  ])
+  await expect(foot.getByRole('group', { name: 'pasted-image.png' })).toHaveCount(0)
+  await expect(log(page).getByRole('group', { name: 'pasted-image.png' })).toBeVisible()
+})
+
+test('an attached file can be taken out before sending', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const sendButton = page.getByRole('button', { name: 'Send the message' })
+
+  await dropFiles(page, [
+    { name: 'keep.txt', type: 'text/plain', content: 'keep' },
+    { name: 'drop-me.txt', type: 'text/plain', content: 'remove' },
+  ])
+  const foot = page.locator('.chat-foot')
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'false')
+
+  await foot.getByRole('button', { name: 'Take out drop-me.txt' }).click()
+  await expect(foot.getByRole('group', { name: 'drop-me.txt' })).toHaveCount(0)
+  await expect(foot.getByRole('group', { name: 'keep.txt' })).toBeVisible()
+
+  // Sending only sends what was kept.
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sentAttachments())).toEqual([
+    [{ name: 'keep.txt', kind: 'file', mimeType: 'text/plain', size: 4 }],
+  ])
+
+  // Taking out the only attachment disables Send again.
+  await pasteFiles(page, [{ name: 'only.txt', type: 'text/plain', content: 'only' }])
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'false')
+  await foot.getByRole('button', { name: 'Take out only.txt' }).click()
+  await expect(foot.getByRole('group', { name: 'only.txt' })).toHaveCount(0)
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'true')
+  await expect(box(page)).toBeFocused()
+})
+
+test('a refused file or oversized picture is rejected before sending with the reason', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const sendButton = page.getByRole('button', { name: 'Send the message' })
+  const foot = page.locator('.chat-foot')
+
+  await dropFiles(page, [
+    { name: 'clip.mp4', type: 'video/mp4', content: 'video' },
+    { name: 'huge.png', type: 'image/png', size: 5 * 1024 * 1024 + 1 },
+  ])
+
+  const alert = foot.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('clip.mp4')
+  await expect(alert).toContainText('video/mp4')
+  await expect(alert).toContainText('huge.png')
+  await expect(alert).toContainText('5.0 MB')
+  await expect(foot.getByRole('group', { name: 'clip.mp4' })).toHaveCount(0)
+  await expect(foot.getByRole('group', { name: 'huge.png' })).toHaveCount(0)
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'true')
+
+  // Dismissing clears the refusal notice.
+  await alert.getByRole('button', { name: 'Dismiss clip.mp4' }).click()
+  await expect(alert).not.toContainText('clip.mp4')
+  await expect(alert).toContainText('huge.png')
+
+  // A valid file can still be pasted and sent; refusal is cleared on successful send.
+  await pasteFiles(page, [{ name: 'ok.md', type: 'text/markdown', content: '# ok' }])
+  await expect(foot.getByRole('group', { name: 'ok.md' })).toBeVisible()
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sentAttachments())).toEqual([
+    [{ name: 'ok.md', kind: 'file', mimeType: 'text/markdown', size: 4 }],
+  ])
+  await expect(alert).toHaveCount(0)
+})
+
+test('a failed send keeps attached files in the box for retry', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  await dropFiles(page, [{ name: 'retry.png', type: 'image/png', content: 'img' }])
+  await page.evaluate(() => window.collideChat.setSendMode('reject'))
+  await box(page).press('Enter')
+  const foot = page.locator('.chat-foot')
+  await expect(foot.getByRole('group', { name: 'retry.png' })).toBeVisible()
+
+  await page.evaluate(() => window.collideChat.setSendMode('accept'))
+  await box(page).press('Enter')
+  await expect(foot.getByRole('group', { name: 'retry.png' })).toHaveCount(0)
+  await expect(log(page).getByRole('group', { name: 'retry.png' })).toBeVisible()
+})

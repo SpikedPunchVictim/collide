@@ -5862,7 +5862,8 @@ fn run_rewind(
 }
 
 /// `run.intervene` (ts-0555-ot): a person's message to the agent of a running phase. Only a person may: a run's agent
-/// is refused, for its own run too. It is never an answer to a permission.
+/// is refused, for its own run too. It is never an answer to a permission. Files and pictures (`ts-0548-at`) are
+/// validated before any is staged, and copied into the run's private attachments folder when outside the project.
 fn run_intervene(
     shared: &Shared,
     session: &Session,
@@ -5875,7 +5876,7 @@ fn run_intervene(
             format!("the agent of run {run} may not message a run's agent"),
         ));
     }
-    if params.note.trim().is_empty() {
+    if params.note.trim().is_empty() && params.attachments.is_empty() {
         return Err(RpcError::new(code::INVALID_PARAMS, "the message is empty"));
     }
     if shared.stopping() {
@@ -5886,10 +5887,30 @@ fn run_intervene(
     }
     let key = PhaseKey::new(&params.run, &params.phase)
         .map_err(|error| RpcError::new(code::INVALID_PARAMS, error.to_string()))?;
-    shared
-        .phases
-        .send_note(&key, &params.note)
-        .map_err(|message| RpcError::new(code::UNAVAILABLE, message))?;
+    let run_dir = shared.paths.runs_dir.join(&key.run);
+    let (note, message_id, staged) = if params.attachments.is_empty() {
+        (params.note, None, Vec::new())
+    } else {
+        let worktree = shared.file_runs.workspace_path(&key.run);
+        let message_id = crate::file_run::new_uuid().map_err(|error| {
+            RpcError::new(code::INTERNAL_ERROR, format!("making an attachment id: {error}"))
+        })?;
+        let staged = crate::attachments::stage_inputs(
+            &run_dir,
+            worktree.as_deref(),
+            &message_id,
+            &params.attachments,
+        )
+        .map_err(|message| RpcError::new(code::INVALID_PARAMS, message))?;
+        let note = crate::attachments::format_note_with_attachments(&params.note, &staged);
+        (note, Some(message_id), staged)
+    };
+    if let Err(message) = shared.phases.send_note(&key, &note) {
+        if let Some(id) = message_id.as_deref() {
+            crate::attachments::remove_staged(&run_dir, id, &staged);
+        }
+        return Err(RpcError::new(code::UNAVAILABLE, message));
+    }
     Ok(serde_json::to_value(Ack {}).expect("a result is JSON"))
 }
 
