@@ -11,6 +11,8 @@ import type { LoopState } from '../loop/state.ts'
 import type { Followed, RunSummary } from '../loop/types.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import { Breakdown, type CallRef } from './Breakdown.tsx'
+import type { SavedCommsSession } from '../comms/kept.ts'
+import type { OptimizeDiscussNote } from './OptimizeDialog.tsx'
 import { OutputPane } from './OutputPane.tsx'
 import { OutputTab } from './OutputTab.tsx'
 import { PhaseCheckpoints } from './PhaseCheckpoints.tsx'
@@ -34,6 +36,7 @@ export interface RunDetailProps {
   /** The one part to show: what the agent writes, its steps and calls, or what the run is. Left out, all of them show. */
   readonly part?: 'output' | 'workflow' | 'details'
   readonly nowMs?: number
+  readonly onDiscussOptimize?: (session: SavedCommsSession, note: OptimizeDiscussNote) => void
   readonly actions: Pick<Loop, 'rewind' | 'revokeHost' | 'messageAgent' | 'answerText'>
 }
 
@@ -44,7 +47,7 @@ const VIEWS = [
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
-export function RunDetail({ owner, board, state, run, followed, step, onStep = () => {}, part, nowMs = Date.now(), actions }: RunDetailProps) {
+export function RunDetail({ owner, board, state, run, followed, step, onStep = () => {}, part, nowMs = Date.now(), onDiscussOptimize, actions }: RunDetailProps) {
   const [transcript, setTranscript] = useState(false)
   const [focus, setFocus] = useState<CallRef | null>(null)
   const [view, setView] = useState<View>('phases')
@@ -104,8 +107,10 @@ export function RunDetail({ owner, board, state, run, followed, step, onStep = (
               owner={owner}
               board={board}
               run={run.id}
+              runTaskKeys={run.tasks.map((task) => task.key)}
               phase={phase}
               part={all || view === 'phases' ? undefined : view}
+              onDiscussOptimize={onDiscussOptimize}
               onOpenCall={(call) => {
                 setFocus(call)
                 setTranscript(true)

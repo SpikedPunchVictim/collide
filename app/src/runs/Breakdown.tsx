@@ -22,7 +22,8 @@ import {
   timeline,
   toolName,
 } from './breakdown.ts'
-import { OptimizeDialog } from './OptimizeDialog.tsx'
+import type { SavedCommsSession } from '../comms/kept.ts'
+import { OptimizeDialog, type OptimizeDiscussNote } from './OptimizeDialog.tsx'
 import { shownText } from './output.ts'
 
 export type BreakdownPart = 'timeline' | 'calls'
@@ -44,19 +45,25 @@ export function Breakdown({
   owner,
   board,
   run,
+  runTaskKeys,
   phase,
   part,
   onOpenCall,
+  onDiscussOptimize,
 }: {
   readonly owner: OwnerClient
   /** The board this run belongs to, used to launch Optimize… against the board's Claude entry. */
   readonly board?: string | null | undefined
   readonly run: string
+  /** Task keys belonging to the run, used when scheduling Optimize options. */
+  readonly runTaskKeys?: readonly string[] | undefined
   /** The one phase shown, or null for the whole run. */
   readonly phase: string | null
   /** One half alone: the bars over time, or the table with its filters. Both when absent. */
   readonly part?: BreakdownPart | undefined
   readonly onOpenCall: (call: CallRef) => void
+  /** Opens a Comms session named for the step, run, and phase with the Optimize notes pre-filled. */
+  readonly onDiscussOptimize?: ((session: SavedCommsSession, note: OptimizeDiscussNote) => void) | undefined
 }) {
   const [filters, setFilters] = useState<CallFilters>(NO_FILTERS)
   const [read, setRead] = useState<Read | null>(null)
@@ -148,6 +155,8 @@ export function Breakdown({
           run={run}
           phase={phase}
           row={optimizeRow}
+          runTaskKeys={runTaskKeys}
+          onDiscussOptimize={onDiscussOptimize}
           onClose={() => setOptimizeRow(null)}
         />
       ) : null}

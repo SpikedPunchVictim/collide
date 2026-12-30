@@ -2,7 +2,7 @@
 // once, a failed one, and the output log that holds each call far enough back to be off its newest page.
 import type { OutputEntry } from '../../src/components/types.ts'
 import type { Call } from '../../src/runs/breakdown.ts'
-import { TasksWorld } from './tasks-world.ts'
+import { TasksWorld, task } from './tasks-world.ts'
 import { run } from './loop-world.ts'
 
 export const AT = Date.UTC(2026, 10, 13, 9, 0, 0)
@@ -58,6 +58,24 @@ export function callsWorld(): TasksWorld {
     gate_results: {},
   })
   world.seed('b-alpha', 'scratch:1', 'A timed task', run('r-1', 'scratch:1', { phases: [phase('implement'), phase('review')] }))
+  world.listing.push(task('plan:ep-001-aa', 'Build speed', 'ready', 'ready', { kind: 'epic' }))
+  let createdCount = 0
+  world.owner.handle('task.create', (params) => {
+    createdCount += 1
+    const suffix = ['aa', 'bb', 'cc', 'dd'][createdCount - 1] ?? 'zz'
+    const id = `ts-${String(createdCount).padStart(4, '0')}-${suffix}`
+    const key = `plan:${id}`
+    const created = task(key, params.title, 'ready', 'ready', {
+      kind: params.kind ?? 'task',
+      collections: params.epic ? [`plan:${params.epic}`] : [],
+      fields: {
+        ...(params.root ? { root: params.root } : {}),
+        ...(typeof params.args?.run === 'string' ? { run: params.args.run } : {}),
+      },
+    })
+    world.listing.push(created)
+    return { result: { outcome: 'ok', task: created, version: 'v2', files: [], items: [] } }
+  })
   world.calls.set('r-1', CALLS)
   // The fake serves one log for all the phases of a run.
   world.outputs.set('r-1', log('implement'))

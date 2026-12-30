@@ -4,9 +4,11 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { SavedCommsSession } from '../comms/kept.ts'
 import { DiscussButton } from '../desk/DiscussButton.tsx'
 import { budgetWords } from '../loop/RunCard.tsx'
 import type { QueueItem, RunSummary } from '../loop/types.ts'
+import type { OptimizeDiscussNote } from '../runs/OptimizeDialog.tsx'
 import { RunDetail, type RunDetailProps } from '../runs/RunDetail.tsx'
 import { Track } from '../runs/Track.tsx'
 import { runIsOver } from '../runs/runFilter.ts'
@@ -26,6 +28,8 @@ export interface RunPaneProps extends Pick<RunDetailProps, 'owner' | 'state' | '
   readonly onOpenTask: (() => void) | null
   /** Puts a Discuss reference line for this finished run in the Desk without sending (ts-0462-ap). */
   readonly onDiscuss?: (line: string, boardId?: string | null) => void
+  /** Opens a Comms session named for the step, run, and phase with the Optimize notes pre-filled. */
+  readonly onDiscussOptimize?: (session: SavedCommsSession, note: OptimizeDiscussNote) => void
   /** Incremented by key 3 (`show-waiting`) to switch back to the Needs you tab. */
   readonly focusNeedsSignal?: number
   readonly actions: RunDetailProps['actions'] & RunControlsProps['actions']
@@ -40,6 +44,7 @@ export function RunPane({
   onFull,
   onOpenTask,
   onDiscuss,
+  onDiscussOptimize,
   focusNeedsSignal = 0,
   ...rest
 }: RunPaneProps) {
@@ -50,7 +55,7 @@ export function RunPane({
   }, [focusNeedsSignal, needs.length])
   const waits = needs.length > 0
   const tab = picked === null || (picked === 'needs' && !waits) ? (waits ? 'needs' : 'workflow') : picked
-  const detail = { ...rest, board: discussRunBoard(run, rest.followed), run, nowMs, step, onStep: setStep }
+  const detail = { ...rest, board: discussRunBoard(run, rest.followed), run, nowMs, step, onStep: setStep, ...(onDiscussOptimize === undefined ? {} : { onDiscussOptimize }) }
   const handoffPath = rest.state.record?.run === run.id ? (rest.state.record.handoff_note_path ?? null) : null
   return (
     <>

@@ -190,3 +190,123 @@ test('Optimize cancels a pending run.optimize when closed while starting', async
     .poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize_cancel')))
     .toEqual([{ optimize_id: 'opt-1' }])
 })
+
+test('Schedule files two private tasks with research and sources, Discuss opens named Comms session with notes, and Bake-off is absent', async ({
+  openFake,
+}) => {
+  const page = await openFake('run-calls')
+  await showOverview(page)
+
+  // Open the phase 'implement' breakdown so the phase name is included in both Schedule and Discuss.
+  await page.getByRole('button', { name: /implement/i }).first().click()
+  await page.getByRole('button', { name: 'Tool calls', exact: true }).click()
+  await page.getByRole('button', { name: /^Optimize / }).first().click()
+  const dialog = page.getByRole('dialog', { name: /^Optimize / })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText(/bake-off/i)).toHaveCount(0)
+
+  await dialog.getByRole('button', { name: 'Start research' }).click()
+  await expect(dialog.getByText(/Researching/)).toBeVisible()
+  await page.evaluate(() => {
+    window.collideFake.push('run.optimize_done', {
+      optimize_id: 'opt-1',
+      run: 'r-1',
+      phase: 'implement',
+      step: 'Bash · cargo',
+      end: {
+        type: 'finished',
+        answer: {
+          summary: 'Most time was rebuilding between test calls.',
+          options: [
+            {
+              id: 'opt-1',
+              title: 'Use cargo-nextest',
+              how: 'Run each test binary in parallel.',
+              effort: 'Medium',
+              saving: '2 to 3 min a phase',
+              risk: 'Tests sharing temp paths fail.',
+              sources: ['https://nexte.st/'],
+            },
+            {
+              id: 'opt-2',
+              title: 'Share target dir via sccache',
+              how: 'Cache compiled crates across worktrees.',
+              effort: 'Small',
+              saving: '1 to 2 min a phase',
+              risk: 'Cold cache adds overhead.',
+              sources: ['https://github.com/mozilla/sccache'],
+            },
+          ],
+          sources: ['Cargo.toml'],
+        },
+      },
+      cost: { type: 'reported', cost: { amount: 0.18, currency: 'USD' } },
+      quality: 'reported',
+      duration_ms: 5400,
+      files_read: 4,
+      web_searches: 2,
+      budget_usd: 0.5,
+      budget_from_repo: false,
+    })
+  })
+
+  await expect(dialog.getByText('1. Use cargo-nextest')).toBeVisible()
+  await expect(dialog.getByText('2. Share target dir via sccache')).toBeVisible()
+  // Bake-off must not be shown before Stage 15.
+  await expect(dialog.getByText(/bake-off/i)).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /bake/i })).toHaveCount(0)
+
+  const scheduleBtn = dialog.getByRole('button', { name: 'Schedule as a task' })
+  await expect(scheduleBtn).toBeDisabled()
+
+  // Pick both options and schedule them.
+  await dialog.getByLabel('1. Use cargo-nextest').check()
+  await dialog.getByLabel('2. Share target dir via sccache').check()
+  const scheduleTwoBtn = dialog.getByRole('button', { name: 'Schedule 2 as tasks' })
+  await expect(scheduleTwoBtn).toBeEnabled()
+  await scheduleTwoBtn.click()
+
+  await expect(dialog.getByText(/Filed 2 tasks in private \(ep-001-aa\):/)).toBeVisible()
+  const created = await page.evaluate(() => window.collideFake.callsTo('task.create'))
+  expect(created).toHaveLength(2)
+  expect(created[0]).toMatchObject({
+    board: 'b-alpha',
+    kind: 'task',
+    root: 'private',
+    epic: 'ep-001-aa',
+    title: expect.stringContaining('Use cargo-nextest'),
+    args: expect.objectContaining({
+      goal: expect.stringContaining('Run each test binary in parallel.'),
+      notes: expect.stringContaining('https://nexte.st/'),
+      run: 'r-1',
+    }),
+  })
+  expect(created[1]).toMatchObject({
+    board: 'b-alpha',
+    kind: 'task',
+    root: 'private',
+    epic: 'ep-001-aa',
+    title: expect.stringContaining('Share target dir via sccache'),
+    args: expect.objectContaining({
+      goal: expect.stringContaining('Cache compiled crates across worktrees.'),
+      notes: expect.stringContaining('https://github.com/mozilla/sccache'),
+      run: 'r-1',
+    }),
+  })
+  // Both also carry the top-level source and what was seen.
+  expect((created[0] as { args: { notes: string } }).args.notes).toContain('Cargo.toml')
+  expect((created[0] as { args: { notes: string } }).args.notes).toContain('80.0 s in all')
+  expect((created[1] as { args: { notes: string } }).args.notes).toContain('Cargo.toml')
+
+  // Discuss opens a Comms session named for the step, run, and phase with what was seen and sources in its notes.
+  await dialog.getByRole('button', { name: 'Discuss in Comms' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Optimize: Bash · cargo (r-1 · implement)' })).toBeVisible()
+  const aside = page.getByLabel('Kept from this session')
+  await expect(aside).toContainText('What you saw')
+  await expect(aside).toContainText('80.0 s in all')
+  await expect(aside).toContainText('nexte.st')
+  await expect(aside).toContainText('github.com')
+  await expect(aside).toContainText('Cargo.toml')
+  await expect(aside.getByText(/bake-off/i)).toHaveCount(0)
+})
