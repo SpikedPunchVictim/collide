@@ -1,7 +1,7 @@
 ---
 id: ts-0392-wd
 kind: task
-status: active
+status: ready
 title: "Keep a run's questions where the board says"
 owners: []
 links:
