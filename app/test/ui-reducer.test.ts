@@ -24,6 +24,7 @@ const corpus = {
   inView: ['T-01', 'T-02', 'T-03', 'T-04'],
   runs: ['R-1', 'R-2', 'R-3'],
   phases: ['build', 'review'],
+  features: [],
   epics: ['E-01'],
   statuses: ['open', 'done'],
   labels: ['ui'],
@@ -285,6 +286,29 @@ describe("a person's pick in the Columns menu (ts-0304-xv)", () => {
   test('is forgotten when the Tasks page changes view', () => {
     const picked = applied(applied(loaded(), { type: 'user/tasks_scoped', scope: 'b\nnull' }), pick('label'))
     expect(applied(picked, { type: 'user/tasks_scoped', scope: 'b\nready' }).screen.tasks.groupBy).toBeNull()
+  })
+
+  test('keeps the features Sort lens across view switches on one board and clears it on board switch', () => {
+    const withFeatures = applyAction(loaded(), {
+      type: 'user/corpus_loaded',
+      corpus: { ...corpus, features: ['plan:pr-0001-aa#F1'] },
+    }).state
+    const onAlpha = applied(withFeatures, { type: 'user/tasks_scoped', scope: 'b-alpha\nnull' })
+    const sorted = applied(
+      onAlpha,
+      call('agent/show_groups', {
+        surface: 'features',
+        title: 'Sort alpha',
+        groups: [{ name: 'Core', ids: ['plan:pr-0001-aa#F1'], reason: 'core feature' }],
+      }),
+    )
+    expect(sorted.screen.lens.features?.title).toBe('Sort alpha')
+
+    const sameBoardNewView = applied(sorted, { type: 'user/tasks_scoped', scope: 'b-alpha\nready' })
+    expect(sameBoardNewView.screen.lens.features?.title).toBe('Sort alpha')
+
+    const otherBoard = applied(sameBoardNewView, { type: 'user/tasks_scoped', scope: 'b-beta\nnull' })
+    expect(otherBoard.screen.lens.features).toBeNull()
   })
 })
 

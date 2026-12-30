@@ -6,16 +6,19 @@
 import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError } from './actions.ts'
 import {
+  BUILT_GROUPS_SURFACES,
   BUILT_SUBJECTS,
   BUILT_SURFACES,
   BUILT_VIEW_SURFACES,
   TASKS_SORT_KEYS,
   GROUP_BYS,
+  GROUPS_SURFACES,
   QUERY_SUBJECTS,
   type ClockWindow,
   type Corpus,
   type TasksSortKey,
   type GroupBy,
+  type GroupsSurface,
   type LensGroup,
   type Sort,
   type SortDir,
@@ -129,7 +132,7 @@ export function toolObject(raw: unknown, tool: ToolName, known: readonly string[
  * A surface of `known` that a tool may reach today (`built`). One that exists but is not built yet is refused with the
  * supported ones listed, as is one that does not exist (0.11).
  */
-export function surfaceOf<S extends SurfaceId>(
+export function surfaceOf<S extends string>(
   raw: unknown,
   tool: ToolName,
   built: readonly S[],
@@ -144,20 +147,24 @@ export function surfaceOf<S extends SurfaceId>(
 
 export const viewSurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<ViewSurface>(raw, tool, BUILT_VIEW_SURFACES, VIEW_SURFACES)
+export const groupsSurfaceOf = (raw: unknown, tool: ToolName) =>
+  surfaceOf<GroupsSurface>(raw, tool, BUILT_GROUPS_SURFACES, GROUPS_SURFACES)
 export const anySurfaceOf = (raw: unknown, tool: ToolName) =>
   surfaceOf<SurfaceId>(raw, tool, BUILT_SURFACES, SURFACES)
 
-/** Which ids a surface's items have: tasks on the Tasks page, runs on Tracks. */
-export function idKindOf(surface: ViewSurface): 'task' | 'run' {
+/** Which ids a surface's items have: tasks on the Tasks page, runs on Tracks, features on the Planning view. */
+export function idKindOf(surface: GroupsSurface): 'task' | 'run' | 'feature' {
+  if (surface === 'features') return 'feature'
   return surface === 'tasks' ? 'task' : 'run'
 }
 
-function knownIds(corpus: Corpus, kind: 'task' | 'run'): ReadonlySet<string> {
+function knownIds(corpus: Corpus, kind: 'task' | 'run' | 'feature'): ReadonlySet<string> {
+  if (kind === 'feature') return new Set(corpus.features)
   return new Set(kind === 'task' ? corpus.tasks : corpus.runs)
 }
 
 /** Rejects every id the window does not have, never repairing one to the nearest (0.9). */
-function checkKnown(ids: readonly string[], kind: 'task' | 'run', corpus: Corpus): ActionError | null {
+function checkKnown(ids: readonly string[], kind: 'task' | 'run' | 'feature', corpus: Corpus): ActionError | null {
   const known = knownIds(corpus, kind)
   const unknown = [...new Set(ids.filter((id) => !known.has(id)))]
   if (unknown.length === 0) return null
@@ -183,7 +190,7 @@ function stringList(raw: unknown, what: string, max: number): Parsed<string[]> {
 }
 
 /** A list of ids of `kind`, at most 500, each one the window has. Repeats are dropped, in order. */
-export function idsOf(raw: unknown, what: string, kind: 'task' | 'run', corpus: Corpus): Parsed<string[]> {
+export function idsOf(raw: unknown, what: string, kind: 'task' | 'run' | 'feature', corpus: Corpus): Parsed<string[]> {
   if (Array.isArray(raw) && raw.length > MAX_IDS) {
     return fail('invalid_input', `${what} holds at most ${MAX_IDS} ids`)
   }
@@ -317,15 +324,21 @@ export function sortOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pars
 }
 
 /** A `query` that is valid: what to read, the filter it narrows by, the keys of a row, how many rows (0.11, 0.9). */
-export interface Query {
-  readonly subject: 'tasks'
-  readonly filter: Filters
-  readonly limit: number
-  /** The keys asked for, or null for every key but the body. */
-  readonly fields: readonly QueryField[] | null
-  /** The cursor of the page before, as the agent gave it; it is read by `page.ts`. Null for the first page. */
-  readonly cursor: string | null
-}
+export type Query =
+  | {
+      readonly subject: 'tasks'
+      readonly filter: Filters
+      readonly limit: number
+      /** The keys asked for, or null for every key but the body. */
+      readonly fields: readonly QueryField[] | null
+      /** The cursor of the page before, as the agent gave it; it is read by `page.ts`. Null for the first page. */
+      readonly cursor: string | null
+    }
+  | {
+      readonly subject: 'features'
+      readonly limit: number
+      readonly cursor: string | null
+    }
 
 function fieldsOf(raw: unknown): Parsed<readonly QueryField[] | null> {
   if (raw === undefined) return pass(null)
@@ -347,21 +360,35 @@ export function queryOf(raw: unknown, corpus: Corpus): Parsed<Query> {
   if (subject === 'runs') {
     return fail('invalid_input', `subject "runs" is not built yet for query; supported: ${list(BUILT_SUBJECTS)}`)
   }
-  if (subject !== 'tasks') {
+  if (subject !== 'tasks' && subject !== 'features') {
     return fail(
       'invalid_input',
       `unknown subject "${shown(subject)}" for query; ` +
         `supported: ${list(BUILT_SUBJECTS)} (known: ${list(QUERY_SUBJECTS)})`,
     )
   }
-  const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'tasks', corpus)
-  if (!parsed.ok) return parsed
   if (limit !== undefined && (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_ROWS)) {
     return fail('invalid_input', `limit must be a whole number from 1 to ${MAX_ROWS}`)
   }
+  if (cursor !== undefined && typeof cursor !== 'string') return fail('invalid_input', 'cursor must be text')
+  if (subject === 'features') {
+    if (filter !== undefined) {
+      const object = plainObject(filter, 'filter')
+      if (!object.ok) return object
+      if (Object.keys(object.value).length > 0) {
+        return fail('invalid_input', 'filter is not supported for subject "features"; pass {} or omit it')
+      }
+    }
+    return pass({
+      subject,
+      limit: (limit as number | undefined) ?? DEFAULT_ROWS,
+      cursor: (cursor as string | undefined) ?? null,
+    })
+  }
+  const parsed = filter === undefined ? pass(NO_FILTERS) : filterOf(filter, 'tasks', corpus)
+  if (!parsed.ok) return parsed
   const keys = fieldsOf(fields)
   if (!keys.ok) return keys
-  if (cursor !== undefined && typeof cursor !== 'string') return fail('invalid_input', 'cursor must be text')
   return pass({
     subject,
     filter: parsed.value,
@@ -402,7 +429,7 @@ export function optionalWordsOf(raw: unknown, what: string, max: number): Parsed
 }
 
 /** A lens's groups: 1 to 12, each with a name, at least one id and a reason, and an id in one group only. */
-export function groupsOf(raw: unknown, kind: 'task' | 'run', corpus: Corpus): Parsed<LensGroup[]> {
+export function groupsOf(raw: unknown, kind: 'task' | 'run' | 'feature', corpus: Corpus): Parsed<LensGroup[]> {
   if (!Array.isArray(raw) || raw.length < MIN_GROUPS || raw.length > MAX_GROUPS) {
     return fail('invalid_input', `groups must be an array of ${MIN_GROUPS} to ${MAX_GROUPS} groups`)
   }

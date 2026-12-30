@@ -2045,6 +2045,46 @@ fn sections_leave_out_a_rejected_proposal_and_a_task() {
 }
 
 #[test]
+fn merging_a_near_duplicate_pair_leaves_one_section_in_collide_sections() {
+    let (path_a, text_a) = proposal_in_alpha(
+        "pr-0003-km",
+        "### Field\n- **F1 One**: a\n- **F2 Two**: b\n- **F3 Three**: c\n\
+         ### Drawer\n- **F4 Four**: d\n- **F5 Five**: e\n- **F6 Six**: f\n",
+    );
+    let (path_b, text_b) = proposal_in_alpha(
+        "pr-0004-lm",
+        "### Settings\n- **F1 Seven**: g\n- **F2 Eight**: h\n- **F3 Nine**: i\n\
+         ### Setting\n- **F4 Ten**: j\n- **F5 Eleven**: k\n- **F6 Twelve**: l\n",
+    );
+    let rig = Rig::with_files(&[(path_a.as_str(), text_a), (path_b.as_str(), text_b)]);
+
+    let (code, before_out, err) = rig.cli(&["sections", "--json"]);
+    assert_eq!(code, exit::OK, "{err}");
+    let before = json(&before_out);
+    assert_eq!(before["sections"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        before["nearDuplicates"],
+        json!([{ "names": ["Setting", "Settings"] }])
+    );
+
+    let (code, _, err) = rig.cli(&["task", "renameSection", "Setting", "Settings"]);
+    assert_eq!(code, exit::OK, "{err}");
+
+    let (code, after_out, err) = rig.cli(&["sections", "--json"]);
+    assert_eq!(code, exit::OK, "{err}");
+    let after = json(&after_out);
+    assert_eq!(after["sections"].as_array().unwrap().len(), 3);
+    assert_eq!(after["nearDuplicates"], json!([]));
+    let settings = after["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Settings")
+        .expect("merged Settings section");
+    assert_eq!(settings["featureCount"], 6);
+}
+
+#[test]
 fn a_short_id_in_a_write_resolves_by_the_boards_corpus_and_an_ambiguous_one_exits_3() {
     let rig = Rig::new();
 

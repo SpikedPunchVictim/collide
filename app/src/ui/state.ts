@@ -14,17 +14,22 @@ export type SurfaceId = (typeof SURFACES)[number]
 export const VIEW_SURFACES = ['tasks', 'tracks'] as const
 export type ViewSurface = (typeof VIEW_SURFACES)[number]
 
+/** The surfaces that have a lens from `show_groups` (0.11, `show_groups`; revision 14, features Sort). */
+export const GROUPS_SURFACES = ['tasks', 'tracks', 'features'] as const
+export type GroupsSurface = (typeof GROUPS_SURFACES)[number]
+
 /**
  * The surfaces a tool call may reach today. A call for another one is refused with these listed (0.11: a surface a
  * stage has not built is refused). `tracks` stays refused: runs are on the Overview, which the
  * person opens (ts-0543-rt).
  */
 export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['tasks']
+export const BUILT_GROUPS_SURFACES: readonly GroupsSurface[] = ['tasks', 'features']
 export const BUILT_SURFACES: readonly SurfaceId[] = ['tasks', 'queue', 'experiments']
 
 /** What `query` may be asked for today. Runs come with Tracks (Stage 9). */
-export const BUILT_SUBJECTS = ['tasks'] as const
-export const QUERY_SUBJECTS = ['tasks', 'runs'] as const
+export const BUILT_SUBJECTS = ['tasks', 'features'] as const
+export const QUERY_SUBJECTS = ['tasks', 'runs', 'features'] as const
 
 export type SortDir = 'asc' | 'desc'
 
@@ -113,6 +118,7 @@ export interface Highlight {
 }
 
 export type PerViewSurface<T> = { readonly [S in ViewSurface]: T }
+export type PerGroupsSurface<T> = { readonly [S in GroupsSurface]: T }
 
 /**
  * Everything an agent tool call may change, and so everything a snapshot holds. A snapshot is a reference to the
@@ -124,7 +130,7 @@ export interface ScreenState {
   readonly selection: { readonly [S in SurfaceId]: string | null }
   readonly tasks: TasksView
   readonly tracks: TracksView
-  readonly lens: PerViewSurface<Lens | null>
+  readonly lens: PerGroupsSurface<Lens | null>
   readonly highlight: PerViewSurface<Highlight | null>
 }
 
@@ -139,6 +145,8 @@ export interface Corpus {
   readonly inView: readonly string[]
   readonly runs: readonly string[]
   readonly phases: readonly string[]
+  /** Feature ids (`<proposalKey>#<F<n>>`) of proposals that are not dropped, for Sort (revision 14). */
+  readonly features: readonly string[]
   readonly epics: readonly string[]
   readonly statuses: readonly string[]
   readonly labels: readonly string[]
@@ -150,6 +158,7 @@ export const NO_CORPUS: Corpus = {
   inView: [],
   runs: [],
   phases: [],
+  features: [],
   epics: [],
   statuses: [],
   labels: [],
@@ -180,6 +189,8 @@ export interface Chip {
    * after a later change of the screen (ts-0204-ea). Never a view: a lens has no expression to save.
    */
   readonly lens?: Lens
+  /** Which surface a `show_groups` chip changed, so the Tasks page ignores a `features` Sort lens. */
+  readonly surface?: GroupsSurface
   /** Set on the chip of a snapshot opened again: its name, and when it was saved (ISO). Its Undo is not offered. */
   readonly snapshot?: { readonly name: string; readonly savedAt: string }
   /** The person closed the chip with Keep, Close the lens or Clear the marks: no chip shows until a new change. */
@@ -218,7 +229,7 @@ export function initialState(): UiState {
       selection: { tasks: null, tracks: null, queue: null, experiments: null },
       tasks: { filter: NO_FILTERS, sort: null, groupBy: null },
       tracks: { filter: {}, sort: null, window: null },
-      lens: { tasks: null, tracks: null },
+      lens: { tasks: null, tracks: null, features: null },
       highlight: { tasks: null, tracks: null },
     },
     tasksScope: null,

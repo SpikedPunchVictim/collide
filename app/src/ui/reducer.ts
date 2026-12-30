@@ -14,6 +14,7 @@ import { type Filters, NO_FILTERS, celOf } from '../filters/model.ts'
 import type { ActionError, ActionResult, AgentAction, UiAction, UserAction } from './actions.ts'
 import {
   type Chip,
+  type GroupsSurface,
   type TasksView,
   type Highlight,
   type Lens,
@@ -33,6 +34,7 @@ import {
   filterOf,
   groupByOf,
   groupsOf,
+  groupsSurfaceOf,
   idKindOf,
   idsOf,
   optionalWordsOf,
@@ -219,14 +221,27 @@ function sameScreen(a: ScreenState, b: ScreenState): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+export function boardOfScope(scope: string): string {
+  return scope.split('\n', 1)[0] ?? ''
+}
+
+/** The features Sort lens when it belongs to `boardId`, or null when another board (or none) owns `tasksScope`. */
+export function featuresLensOf(state: UiState, boardId: string | null): Lens | null {
+  if (boardId === null || state.tasksScope === null) return null
+  return boardOfScope(state.tasksScope) === boardId ? state.screen.lens.features : null
+}
+
 /**
  * The Tasks page's view is the view of one board and one saved view: when either changes, its filter, sort and grouping
- * start again, and the Undo that belonged to them goes. The same scope leaves the state as it was.
+ * start again, and the Undo that belonged to them goes. When the board itself changes, the features Sort lens clears
+ * too, so switching boards never leaks one board's Sort lens onto another. The same scope leaves the state as it was.
  */
 function scoped(state: UiState, scope: string): UiState {
   if (state.tasksScope === scope) return state
   const tasks = { filter: NO_FILTERS, sort: null, groupBy: null }
-  return { ...state, tasksScope: scope, screen: { ...state.screen, tasks }, undo: null }
+  const boardChanged = state.tasksScope !== null && boardOfScope(state.tasksScope) !== boardOfScope(scope)
+  const lens = boardChanged ? { ...state.screen.lens, features: null } : state.screen.lens
+  return { ...state, tasksScope: scope, screen: { ...state.screen, tasks, lens }, undo: null }
 }
 
 function undo(state: UiState): ActionResult {
@@ -253,6 +268,7 @@ interface ChipText {
   readonly reason: string | null
   readonly view?: TasksView
   readonly lens?: Lens
+  readonly surface?: GroupsSurface
 }
 
 /**
@@ -367,12 +383,12 @@ function describeFilter(filter: Filters | TracksFilter): string {
 const isTasksFilter = (filter: Filters | TracksFilter): filter is Filters => 'epics' in filter
 
 const counted = countOf
-const nounOf = (surface: ViewSurface) => idKindOf(surface)
+const nounOf = (surface: GroupsSurface) => idKindOf(surface)
 
 function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'agent/show_groups' }>): ActionResult {
   const input = toolObject(action.input, 'show_groups', ['surface', 'title', 'groups', 'rest'])
   if (!input.ok) return refused(state, input.error)
-  const surface = viewSurfaceOf(input.value.surface, 'show_groups')
+  const surface = groupsSurfaceOf(input.value.surface, 'show_groups')
   if (!surface.ok) return refused(state, surface.error)
   const title = wordsOf(input.value.title, 'title', MAX_TITLE)
   if (!title.ok) return refused(state, title.error)
@@ -386,15 +402,22 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
   const lens: Lens = { title: title.value, groups: groups.value, rest: rest ?? 'dim', source: action.source, at: action.at }
   const named = new Set(groups.value.flatMap((group) => group.ids))
   // Counted over what the lens's Not grouped column holds (`tasks/lens.ts`), so the chip and the column agree.
-  const left = (surface.value === 'tasks' ? state.corpus.inView : state.corpus.runs).filter((id) => !named.has(id))
+  const universe =
+    surface.value === 'tasks'
+      ? state.corpus.inView
+      : surface.value === 'features'
+        ? state.corpus.features
+        : state.corpus.runs
+  const left = universe.filter((id) => !named.has(id))
   const next: ScreenState = { ...state.screen, lens: { ...state.screen.lens, [surface.value]: lens } }
-  const tasks = counted(named.size, nounOf(surface.value))
+  const items = counted(named.size, nounOf(surface.value))
   return change(state, action, 'show_groups', next, {
     // Note 50: dimmed or hidden is shown by the lens itself, so the statement leaves it out.
-    statement: `${counted(groups.value.length, 'group')}, ${tasks}; ${countWords(left.length)} not grouped`,
+    statement: `${counted(groups.value.length, 'group')}, ${items}; ${countWords(left.length)} not grouped`,
     title: title.value,
     reason: null,
     lens,
+    surface: surface.value,
   })
 }
 

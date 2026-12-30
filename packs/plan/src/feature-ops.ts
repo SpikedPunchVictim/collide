@@ -122,10 +122,29 @@ export const FEATURE_OPS: Record<string, OpSpec> = {
       if (typeof args.feature !== 'string' || !featureRegex.test(args.feature)) {
         return 'feature must be F<n>, such as F2, with n from 1'
       }
-      return wantedSectionProblem(args) ?? onlyKeys(args, ['feature', 'section'])
+      if (args.before !== undefined && (typeof args.before !== 'string' || !featureRegex.test(args.before))) {
+        return 'before must be F<n>, such as F2, with n from 1'
+      }
+      if (args.beforeSection !== undefined) {
+        if (typeof args.beforeSection !== 'string' || args.beforeSection.trim() === '') {
+          return 'beforeSection must be a section name, as text'
+        }
+        const problem = sectionProblem(args.beforeSection)
+        if (problem !== null) return problem
+      }
+      if (args.pruneEmpty !== undefined && typeof args.pruneEmpty !== 'boolean') {
+        return 'pruneEmpty must be a boolean'
+      }
+      return wantedSectionProblem(args) ?? onlyKeys(args, ['feature', 'section', 'before', 'beforeSection', 'pruneEmpty'])
     },
     prepare: (found, _scan, args, frontmatter) => {
-      const run: Run = (where, body, eol) => moveEntry(where, body, eol, args.feature as string, args.section as string)
+      const options = {
+        ...(args.before === undefined ? {} : { before: args.before as string }),
+        ...(args.beforeSection === undefined ? {} : { beforeSection: args.beforeSection as string }),
+        ...(args.pruneEmpty === true ? { pruneEmpty: true } : {}),
+      }
+      const run: Run = (where, body, eol) =>
+        moveEntry(where, body, eol, args.feature as string, args.section as string, options)
       return bodyEdit(MOVE_FEATURE, found, frontmatter, run)
     },
   },

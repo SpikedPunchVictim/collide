@@ -336,6 +336,89 @@ describe('moveFeature', () => {
     expect(reply.result).toMatchObject({ outcome: 'conflict', current: { id: 'pr-0001-aa' } })
     expect(read(root, 'pr-0001-aa')).toBe(before)
   })
+
+  test('Undo with before restores a non-last feature in an existing section byte for byte', async () => {
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', TWO_SECTIONS) })
+    const before = readFileSync(pathOf(root, 'pr-0001-aa'))
+    const moved = await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon' })
+    expect(moved.result).toMatchObject({ outcome: 'ok' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).not.toBe(0)
+    const undone = await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Packs', before: 'F2' })
+    expect(undone.result).toMatchObject({ outcome: 'ok' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+  })
+
+  test('Undo with before and pruneEmpty removes a newly created section and restores the file byte for byte', async () => {
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', TWO_SECTIONS) })
+    const before = readFileSync(pathOf(root, 'pr-0001-aa'))
+    const moved = await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Sockets' })
+    expect(moved.result).toMatchObject({ outcome: 'ok' })
+    expect(read(root, 'pr-0001-aa')).toContain('### Sockets\n')
+    const undone = await move(root, 'pr-0001-aa', {
+      feature: 'F1',
+      section: 'Packs',
+      before: 'F2',
+      pruneEmpty: true,
+    })
+    expect(undone.result).toMatchObject({ outcome: 'ok' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+  })
+
+  test('Undo with pruneEmpty restores a single-entry section move and CRLF file byte for byte', async () => {
+    const root = repoOf({ 'pr-0001-aa': crlf(proposalText('pr-0001-aa', 'draft', TWO_SECTIONS)) })
+    const before = readFileSync(pathOf(root, 'pr-0001-aa'))
+    await move(root, 'pr-0001-aa', { feature: 'F3', section: 'Sockets' })
+    await move(root, 'pr-0001-aa', { feature: 'F3', section: 'Daemon', pruneEmpty: true })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+  })
+
+  test('refuses invalid before or pruneEmpty and preserves non-empty heading', async () => {
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', TWO_SECTIONS) })
+    const before = read(root, 'pr-0001-aa')
+    expect((await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon', before: 'F1' })).result?.outcome).toBe('refused')
+    expect((await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon', before: 'F2' })).result?.outcome).toBe('refused')
+    expect((await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon', before: 'bad' })).result?.outcome).toBe('refused')
+    expect((await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon', pruneEmpty: 'yes' })).result?.outcome).toBe('refused')
+    expect(read(root, 'pr-0001-aa')).toBe(before)
+
+    await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Daemon', pruneEmpty: true })
+    expect(read(root, 'pr-0001-aa')).toContain('### Packs\n')
+  })
+
+  test('moving into a pre-existing empty heading or empty Unsorted restores byte for byte without pruneEmpty', async () => {
+    const body =
+      '## Features\n\n### Packs\n- **F1 One**: a\n- **F2 Two**: b\n\n### Empty\n\n### Unsorted\n\n## Decision\n'
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', body) })
+    const before = readFileSync(pathOf(root, 'pr-0001-aa'))
+
+    await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Empty' })
+    await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Packs', before: 'F2' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+
+    await move(root, 'pr-0001-aa', { feature: 'F1', section: '' })
+    await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Packs', before: 'F2' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+  })
+
+  test('beforeSection inserts a missing heading back in its original position and validates arguments', async () => {
+    const body = '## Features\n\n### Setting\n- **F1 One**: a\n\n### Settings\n- **F2 Two**: b\n\n### Other\n- **F3 Three**: c\n'
+    const root = repoOf({ 'pr-0001-aa': proposalText('pr-0001-aa', 'draft', body) })
+    const before = readFileSync(pathOf(root, 'pr-0001-aa'))
+
+    const bad = await move(root, 'pr-0001-aa', { feature: 'F1', section: 'Setting', beforeSection: '  ' })
+    expect(bad.result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('beforeSection') })
+
+    await call(root, 'apply', { op: 'renameSection', args: { from: 'Setting', to: 'Settings' } })
+    expect(read(root, 'pr-0001-aa')).not.toContain('### Setting\n')
+
+    const undone = await move(root, 'pr-0001-aa', {
+      feature: 'F1',
+      section: 'Setting',
+      beforeSection: 'Settings',
+    })
+    expect(undone.result).toMatchObject({ outcome: 'ok' })
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before)).toBe(0)
+  })
 })
 
 describe('renameSection', () => {
@@ -403,6 +486,44 @@ describe('renameSection', () => {
     expect(read(root, 'pr-0003-cc')).toContain('status: rejected\n')
     expect(bodyOf(root, 'pr-0003-cc')).toContain('### Libraries\n')
     expect(read(root, 'pr-0003-cc').split('---\n\n')[0]).toBe(before.split('---\n\n')[0])
+  })
+
+  test('cross-proposal merge Undo with scoped ids restores onlyFrom in place and leaves other proposals untouched', async () => {
+    const root = repoOf({
+      'pr-0001-aa': proposalText(
+        'pr-0001-aa',
+        'draft',
+        '## Features\n\n### Setting\n- **F1 One**: a\n\n### Other\n- **F2 Two**: b\n',
+      ),
+      'pr-0002-bb': proposalText(
+        'pr-0002-bb',
+        'draft',
+        '## Features\n\n### Settings\n- **F1 Three**: c\n\n### Extra\n- **F2 Four**: d\n',
+      ),
+      'pr-0003-cc': proposalText(
+        'pr-0003-cc',
+        'draft',
+        '## Features\n\n### Setting\n- **F1 Five**: e\n- **F2 Six**: f\n\n### Settings\n- **F3 Seven**: g\n',
+      ),
+    })
+    const before1 = readFileSync(pathOf(root, 'pr-0001-aa'))
+    const before2 = readFileSync(pathOf(root, 'pr-0002-bb'))
+    const before3 = readFileSync(pathOf(root, 'pr-0003-cc'))
+
+    expect((await rename(root, { from: 'Setting', to: 'Settings' })).result?.outcome).toBe('ok')
+    expect(bodyOf(root, 'pr-0001-aa')).toContain('### Settings\n- **F1 One**: a\n\n### Other\n')
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0002-bb')), before2)).toBe(0)
+
+    const badIds = await rename(root, { from: 'Settings', to: 'Setting', ids: [] })
+    expect(badIds.result).toMatchObject({ outcome: 'refused', message: expect.stringContaining('ids must be') })
+
+    expect((await rename(root, { from: 'Settings', to: 'Setting', ids: ['pr-0001-aa'] })).result?.outcome).toBe('ok')
+    await move(root, 'pr-0003-cc', { feature: 'F2', section: 'Setting', beforeSection: 'Settings' })
+    await move(root, 'pr-0003-cc', { feature: 'F1', section: 'Setting', before: 'F2' })
+
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0001-aa')), before1)).toBe(0)
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0002-bb')), before2)).toBe(0)
+    expect(Buffer.compare(readFileSync(pathOf(root, 'pr-0003-cc')), before3)).toBe(0)
   })
 
   test('a case change alone renames the heading, and headings that match each other merge', async () => {

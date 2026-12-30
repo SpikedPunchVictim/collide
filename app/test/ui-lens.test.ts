@@ -23,6 +23,7 @@ const corpus = {
   inView: ['T-09-001', 'T-09-002', 'T-09-011', 'T-09-012', 'T-09-004'],
   runs: [],
   phases: [],
+  features: [],
   epics: [],
   statuses: [],
   labels: [],

@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { distinct, boardOf } from '../epics/model.ts'
+import { sourceOf } from '../tasks/model.ts'
 import type { TasksData } from '../tasks/types.ts'
+import type { Lens } from '../ui/state.ts'
 import { type Apply, type Drafts, PlanDoc } from './PlanDoc.tsx'
 import { linkClass } from './Part.tsx'
 import {
@@ -20,6 +22,7 @@ import {
   planRowsOf,
   tilesOf,
 } from './model.ts'
+import { type SortChip, nearDuplicateGroupsOf, sortChipsOf } from './sort.ts'
 
 /** What the page shows beside the plans: a new plan, every plan's parts, or one plan by its key. */
 export type Shown = 'new' | 'all' | (string & {})
@@ -47,6 +50,20 @@ export interface PlanningViewProps {
   /** Why the last plan did not start, in the daemon's words. */
   readonly problem?: string | null
   readonly apply?: Apply
+  /** Merges a near-duplicate section group into `keep`. Resolves to an error message or null. */
+  readonly onMergeSection?: (names: readonly string[], keep: string, source: string) => Promise<string | null>
+  /** Starts the Sort ask over the features. */
+  readonly onSort?: () => void
+  /** The active Sort lens from `show_groups` on `features`, if any. */
+  readonly sortLens?: Lens | null
+  /** Clears the Sort lens. */
+  readonly onCloseSort?: () => void
+  /** Applies a Sort chip through `moveFeature` or `renameSection`. Resolves to an error message or null. */
+  readonly onApplySortChip?: (chip: SortChip) => Promise<string | null>
+  /** The label of the last applied Sort chip that can be undone, or null. */
+  readonly undoSortLabel?: string | null
+  /** Undoes the last applied Sort chip. Resolves to an error message or null. */
+  readonly onUndoSort?: () => Promise<string | null>
   /** The shown plan's conversation, when it is open. */
   readonly conversation?: ReactNode
   readonly onTalk?: () => void
@@ -98,7 +115,18 @@ export function PlanningView(props: PlanningViewProps) {
         </button>
       </nav>
       {shown === 'all' ? (
-        <Building rows={features} onOpenTask={onOpenTask} />
+        <Building
+          rows={features}
+          sections={sections}
+          onOpenTask={onOpenTask}
+          onMergeSection={props.onMergeSection}
+          onSort={props.onSort}
+          sortLens={props.sortLens ?? null}
+          onCloseSort={props.onCloseSort}
+          onApplySortChip={props.onApplySortChip}
+          undoSortLabel={props.undoSortLabel ?? null}
+          onUndoSort={props.onUndoSort}
+        />
       ) : shown === 'new' ? (
         <NewPlan {...props} />
       ) : plan === undefined ? (
@@ -202,9 +230,36 @@ function NewPlan({ data, drafts, onStart, starting = false, problem = null }: Pl
   )
 }
 
-function Building({ rows, onOpenTask }: { readonly rows: readonly FeatureRow[]; readonly onOpenTask: (key: string) => void }) {
+interface BuildingProps {
+  readonly rows: readonly FeatureRow[]
+  readonly sections: Sections | null
+  readonly onOpenTask: (key: string) => void
+  readonly onMergeSection?: (names: readonly string[], keep: string, source: string) => Promise<string | null>
+  readonly onSort?: () => void
+  readonly sortLens: Lens | null
+  readonly onCloseSort?: () => void
+  readonly onApplySortChip?: (chip: SortChip) => Promise<string | null>
+  readonly undoSortLabel: string | null
+  readonly onUndoSort?: () => Promise<string | null>
+}
+
+function Building(props: BuildingProps) {
+  const { rows, sections, onOpenTask, onMergeSection, onSort, sortLens, onCloseSort, onApplySortChip, undoSortLabel, onUndoSort } = props
   const [onlyGaps, setOnlyGaps] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const shown = onlyGaps ? rows.filter((row) => row.tasks.length === 0) : rows
+  const groups = nearDuplicateGroupsOf(sections)
+  const chips = sortLens === null ? [] : sortChipsOf(sortLens, rows)
+  const source = rows[0] === undefined ? 'plan' : sourceOf(rows[0].proposalKey)
+  const run = (work: () => Promise<string | null>) => {
+    setBusy(true)
+    setProblem(null)
+    void work().then((err) => {
+      setBusy(false)
+      setProblem(err)
+    })
+  }
   return (
     <section aria-label="What we’re building" className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -213,7 +268,98 @@ function Building({ rows, onOpenTask }: { readonly rows: readonly FeatureRow[]; 
           <input type="checkbox" checked={onlyGaps} onChange={(event) => setOnlyGaps(event.target.checked)} />
           Show only parts with no task
         </label>
+        {onSort === undefined || rows.length === 0 ? null : (
+          <Button type="button" size="sm" variant="outline" onClick={onSort}>
+            Sort
+          </Button>
+        )}
+        {undoSortLabel === null || onUndoSort === undefined ? null : (
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => run(onUndoSort)}>
+            {`Undo ${undoSortLabel}`}
+          </Button>
+        )}
       </div>
+      {problem === null ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      {groups.length === 0 || onMergeSection === undefined ? null : (
+        <div aria-label="Near-duplicate sections" className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm">
+          {groups.map((names) => (
+            <div key={names.join('|')} className="flex flex-wrap items-center gap-2">
+              <span className="text-waiting">{`Near-duplicate sections: ${names.join(', ')}`}</span>
+              {names.map((keep) => (
+                <Button
+                  key={keep}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => run(() => onMergeSection(names, keep, source))}
+                >
+                  {`Merge into ${keep}`}
+                </Button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      {sortLens === null ? null : (
+        <div aria-label="Sort suggestions" className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="border-primary/40 text-primary">
+              Sort
+            </Badge>
+            <b>{sortLens.title}</b>
+            <span className="text-muted-foreground">
+              {`${sortLens.groups.length} ${sortLens.groups.length === 1 ? 'group' : 'groups'}, ${chips.length} ${chips.length === 1 ? 'change' : 'changes'}`}
+            </span>
+            {onCloseSort === undefined ? null : (
+              <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onCloseSort}>
+                Close sort
+              </Button>
+            )}
+          </div>
+          <ul aria-label="Sort groups" className="list-disc pl-5">
+            {sortLens.groups.map((group) => (
+              <li key={group.name}>
+                <b>{group.name}</b>
+                {` (${group.ids.length}): ${group.reason}`}
+              </li>
+            ))}
+          </ul>
+          {chips.length === 0 ? (
+            <p className="text-muted-foreground">Every feature is already in its suggested section.</p>
+          ) : (
+            <div aria-label="Sort chips" className="flex flex-wrap gap-2">
+              {chips.map((chip) => (
+                <div key={chip.id} className="flex items-center gap-2 rounded-md border px-2 py-1">
+                  <Badge variant="outline" className="font-normal">
+                    {chip.kind === 'move' ? 'Move' : chip.kind === 'merge' ? 'Merge' : 'Rename'}
+                  </Badge>
+                  <span>
+                    {chip.kind === 'move'
+                      ? `${chip.shortFeatureId} ${chip.title}: ${chip.from} → ${chip.to}`
+                      : `${chip.from} → ${chip.to}`}
+                  </span>
+                  {onApplySortChip === undefined ? null : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => run(() => onApplySortChip(chip))}
+                    >
+                      Apply
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {shown.length === 0 ? (
         <p className="text-muted-foreground">{onlyGaps ? 'Every part has a task.' : 'No plan has a part yet.'}</p>
       ) : (

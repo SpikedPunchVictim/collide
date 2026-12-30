@@ -44,10 +44,17 @@ function lastContent(lines: string[], from: number, end: number): number {
   return from
 }
 
-/** Lines to remove and lines to put after an index: the whole of an edit. */
+/** Lines to remove and lines to put before or after an index: the whole of an edit. */
 interface Splice {
   remove: Set<number>
+  before?: Map<number, string[]>
   after: Map<number, string[]>
+}
+
+function insertBefore(edit: Splice, index: number, lines: string[]): void {
+  const before = edit.before ?? new Map<number, string[]>()
+  edit.before = before
+  before.set(index, [...(before.get(index) ?? []), ...lines])
 }
 
 function insertAfter(edit: Splice, index: number, lines: string[]): void {
@@ -58,6 +65,8 @@ function insertAfter(edit: Splice, index: number, lines: string[]): void {
 function applySplice(lines: string[], edit: Splice, eol: string): string {
   const out: string[] = []
   lines.forEach((line, index) => {
+    const pre = edit.before?.get(index)
+    if (pre !== undefined) out.push(...pre.map((text) => withEnding(text, eol)))
     if (!edit.remove.has(index)) out.push(line)
     const put = edit.after.get(index)
     if (put === undefined) return
@@ -135,11 +144,24 @@ const wanted = (section: string): string => (section.trim() === '' ? UNSORTED : 
  * Puts `entry` at the end of the section `name`: after the last line of its heading, or, when the part has no such
  * heading, under a new `### <name>` at the end of the part. Returns the section name that the entry has.
  */
-function place(lines: string[], part: FeaturePart, name: string, entry: string[], edit: Splice, eol: string): string {
+function place(
+  lines: string[],
+  part: FeaturePart,
+  name: string,
+  entry: string[],
+  edit: Splice,
+  eol: string,
+  beforeSection?: string,
+): string {
   const heading = headingOf(part, name)
   if (heading !== undefined) {
     insertAfter(edit, lastContent(lines, heading.line, endOfSection(part, heading.line)), entry)
     return sectionOf(heading.name)
+  }
+  const anchorHeading = beforeSection === undefined ? undefined : headingOf(part, beforeSection)
+  if (anchorHeading !== undefined) {
+    insertBefore(edit, anchorHeading.line, [`### ${name}${eol}`, ...entry, eol])
+    return sectionOf(name)
   }
   const last = lastContent(lines, part.start, part.end)
   insertAfter(edit, last, [eol, `### ${name}${eol}`, ...entry])
@@ -176,8 +198,22 @@ export function addEntry(
   return checkAfter(where, applySplice(lines, edit, eol), [...features, added])
 }
 
-/** Moves a feature, with its continuation lines, to the end of `section`. A feature already there is left alone. */
-export function moveEntry(where: Where, body: string, eol: string, feature: string, section: string): TextResult {
+/** Optional positioning and empty-heading cleanup for `moveEntry` (used by Undo to restore exact bytes). */
+export interface MoveOptions {
+  before?: string
+  beforeSection?: string
+  pruneEmpty?: boolean
+}
+
+/** Moves a feature, with its continuation lines, to the end of `section` (or before `options.before`). */
+export function moveEntry(
+  where: Where,
+  body: string,
+  eol: string,
+  feature: string,
+  section: string,
+  options: MoveOptions = {},
+): TextResult {
   const read = readPart(where, body)
   if (!('part' in read)) return read
   const { part, features } = read
@@ -187,12 +223,52 @@ export function moveEntry(where: Where, body: string, eol: string, feature: stri
     return fail(`${where.id} has no feature ${feature}; ${describeFeatures(features)}`)
   }
   const name = wanted(section)
-  if (sectionKey(sectionOf(moved.section)) === sectionKey(sectionOf(name))) return { ok: true, body, changed: false }
+  const targetKey = sectionKey(sectionOf(name))
+  const sameSection = sectionKey(sectionOf(moved.section)) === targetKey
+  const beforeId = options.before
+  if (beforeId === undefined && sameSection) return { ok: true, body, changed: false }
+  if (beforeId !== undefined && beforeId === feature) {
+    return fail(`${where.id}: cannot move ${feature} before itself`)
+  }
   const lines = linesOf(body)
   const edit: Splice = { remove: new Set(), after: new Map() }
-  for (let at = entry.first; at <= entry.last; at++) edit.remove.add(at)
-  const text = lines.slice(entry.first, entry.last + 1).map((line) => withEnding(line, eol))
-  const into = place(lines, part, name, text, edit, eol)
+  let into: string
+  if (beforeId !== undefined) {
+    const anchorEntry = part.entries.find((candidate) => candidate.id === beforeId)
+    const anchorFeature = features.find((candidate) => candidate.id === beforeId)
+    if (anchorEntry === undefined || anchorFeature === undefined) {
+      return fail(`${where.id} has no feature ${beforeId}; ${describeFeatures(features)}`)
+    }
+    if (sectionKey(sectionOf(anchorFeature.section)) !== targetKey) {
+      return fail(`${where.id}: feature ${beforeId} is not in section ${JSON.stringify(name)}`)
+    }
+    const anchorHeading = part.headings.filter((h) => h.line < anchorEntry.first).at(-1)
+    const sameIdx = part.entries.findIndex((candidate) => candidate.id === feature)
+    const anchorIdx = part.entries.findIndex((candidate) => candidate.id === beforeId)
+    if (sameSection && sameIdx + 1 === anchorIdx) return { ok: true, body, changed: false }
+    for (let at = entry.first; at <= entry.last; at++) edit.remove.add(at)
+    const text = lines.slice(entry.first, entry.last + 1).map((line) => withEnding(line, eol))
+    insertBefore(edit, anchorEntry.first, text)
+    into = anchorHeading === undefined ? '' : sectionOf(anchorHeading.name)
+  } else {
+    for (let at = entry.first; at <= entry.last; at++) edit.remove.add(at)
+    const text = lines.slice(entry.first, entry.last + 1).map((line) => withEnding(line, eol))
+    into = place(lines, part, name, text, edit, eol, options.beforeSection)
+  }
+  if (options.pruneEmpty && !sameSection) {
+    const sourceHeading = part.headings.filter((h) => h.line < entry.first).at(-1)
+    if (sourceHeading !== undefined) {
+      const sourceEnd = endOfSection(part, sourceHeading.line)
+      const others = part.entries.some(
+        (candidate) => candidate.id !== feature && candidate.first > sourceHeading.line && candidate.first < sourceEnd,
+      )
+      if (!others) {
+        let first = sourceHeading.line
+        while (first - 1 > part.start && (lines[first - 1] as string).trim() === '') first--
+        for (let at = first; at <= sourceHeading.line; at++) edit.remove.add(at)
+      }
+    }
+  }
   const expected = features.map((candidate) => (candidate === moved ? { ...candidate, section: into } : candidate))
   return checkAfter(where, applySplice(lines, edit, eol), expected)
 }

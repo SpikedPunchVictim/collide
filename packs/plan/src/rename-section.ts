@@ -34,14 +34,19 @@ export function checkRenameSection(args: Record<string, unknown>): string | null
     return 'from cannot be Unsorted: Unsorted is the part for features with no section, which has no name to change'
   }
   if (from === to) return 'from and to are the same name'
-  const { versions } = args
+  const { versions, ids } = args
   if (versions !== undefined) {
     const map = typeof versions === 'object' && versions !== null && !Array.isArray(versions)
     if (!map || !Object.values(versions).every((version) => typeof version === 'string')) {
       return 'versions must be an object that maps an item id to the version you last read, as text'
     }
   }
-  return onlyKeys(args, ['from', 'to', 'versions'])
+  if (ids !== undefined) {
+    if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === 'string' && id.trim() !== '')) {
+      return 'ids must be a non-empty array of proposal ids, as text'
+    }
+  }
+  return onlyKeys(args, ['from', 'to', 'versions', 'ids'])
 }
 
 /** One file with its new content, worked out and checked before anything is written. */
@@ -70,8 +75,15 @@ export async function renameSectionLocked(
   const from = args.from as string
   const to = (args.to as string).trim()
   const versions = versionsOf(args)
+  const rawIds = args.ids as string[] | undefined
+  const wantedIds = rawIds === undefined ? null : new Set(rawIds.map((id) => id.trim()))
   const { items } = await scanEpics(root, null, layout, privateDir)
-  const holders = items.filter((found) => found.item.kind === PROPOSAL && hasSection(found.body, found.bodyLine, from))
+  const holders = items.filter(
+    (found) =>
+      found.item.kind === PROPOSAL &&
+      (wantedIds === null || wantedIds.has(found.item.id)) &&
+      hasSection(found.body, found.bodyLine, from),
+  )
   if (holders.length === 0) {
     return refused(`${RENAME_SECTION}: no proposal has a section named ${JSON.stringify(from.trim())}`)
   }

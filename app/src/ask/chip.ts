@@ -14,7 +14,11 @@ const TASKS_TOOLS = ['set_view', 'show_groups', 'highlight'] as const
 /** The chip the Tasks page shows: the latest change to its view that is not undone. A taken-back change shows no chip. */
 export function shownChip(state: UiState): Chip | null {
   const found = state.chips.filter(
-    (chip) => !chip.undone && chip.dismissed !== true && (TASKS_TOOLS as readonly string[]).includes(chip.tool),
+    (chip) =>
+      !chip.undone &&
+      chip.dismissed !== true &&
+      chip.surface !== 'features' &&
+      (TASKS_TOOLS as readonly string[]).includes(chip.tool),
   )
   return found.at(-1) ?? null
 }
