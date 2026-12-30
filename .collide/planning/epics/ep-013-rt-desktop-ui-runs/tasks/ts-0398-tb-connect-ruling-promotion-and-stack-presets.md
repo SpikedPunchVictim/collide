@@ -1,7 +1,7 @@
 ---
 id: ts-0398-tb
 kind: task
-status: active
+status: review
 title: "Connect ruling promotion and the stack presets banner"
 owners: []
 links: []
