@@ -94,8 +94,8 @@ export interface QueueProps {
   readonly refusal?: { readonly item: string; readonly message: string } | null
   /** The daemon's refusal of a host answer, which the card it came from shows (ts-0254-dc). */
   readonly hostRefusal: LoopState['hostRefusal']
-  /** Opens Settings on the Hosts tab (`run.hosts`, ts-0486-hk). */
-  readonly onOpenHosts?: () => void
+  /** Opens Settings on the Hosts tab for the item's run's board (`run.hosts`, ts-0486-hk). */
+  readonly onOpenHosts?: (item: QueueItem) => void
   /** What the board says of each source card, by item id (ts-0289-fe). */
   readonly sourceFacts: LoopState['sourceFacts']
   readonly confirmingDiscard: boolean
@@ -410,7 +410,7 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
           sending={props.sending}
           actions={props.actions}
           refusal={refusal}
-          onOpenHosts={props.onOpenHosts}
+          onOpenHosts={props.onOpenHosts === undefined ? undefined : () => props.onOpenHosts!(item)}
         />
         <CardFoot {...props} />
       </div>

@@ -1,7 +1,13 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { HostCard } from '../src/loop/HostCard.tsx'
+import { Queue, type QueueActions } from '../src/loop/Queue.tsx'
+import type { QueueItem } from '../src/loop/types.ts'
+import { hostSettingsBoard } from '../src/overview/model.ts'
+import type { OwnerClient } from '../src/owner/index.ts'
 import { HostsPanel } from '../src/settings/HostsTab.tsx'
+import { SettingsPage } from '../src/settings/SettingsPage.tsx'
 import {
   COMMENT_RULE_WORDS,
   HOSTS_EXPLANATION,
@@ -277,5 +283,112 @@ describe('HostCard links to Settings without adding always allow', () => {
     expect(plain).toContain('Deny the host')
     expect(plain).not.toContain('Always allow')
     expect(plain).toContain('Allow hosts for every run in Settings…')
+  })
+
+  test('resolves the host card run board instead of the active board and opens Hosts settings for that board', () => {
+    const runs = [
+      { id: 'r-alpha', board: 'b-alpha' },
+      { id: 'r-beta', board: 'b-beta' },
+      { id: 'r-noboard', board: null },
+    ]
+    const betaItem = hostItem('q-beta', 'r-beta', 'scratch:1', 'registry.example.test')
+    const missingItem = hostItem('q-missing', 'r-missing', 'scratch:1', 'registry.example.test')
+    const noBoardItem = hostItem('q-noboard', 'r-noboard', 'scratch:1', 'registry.example.test')
+    const looseItem: QueueItem = { ...betaItem, id: 'q-loose', run: null }
+
+    expect(hostSettingsBoard(runs, betaItem, 'b-alpha')).toBe('b-beta')
+    expect(hostSettingsBoard(runs, missingItem, 'b-alpha')).toBe('b-alpha')
+    expect(hostSettingsBoard(runs, noBoardItem, 'b-alpha')).toBe('b-alpha')
+    expect(hostSettingsBoard(runs, looseItem, 'b-alpha')).toBe('b-alpha')
+
+    const noopAsync = async () => {}
+    const queueActions = {
+      allowOnce: noopAsync,
+      deny: noopAsync,
+      accept: noopAsync,
+      acceptLeavingPrivate: noopAsync,
+      keepAndAccept: noopAsync,
+      cancelAccept: () => {},
+      keepFollowUp: noopAsync,
+      dismiss: noopAsync,
+      reprompt: noopAsync,
+      discard: noopAsync,
+      keep: () => {},
+      pickFile: noopAsync,
+      openItem: noopAsync,
+      dismissRefusal: () => {},
+      allowHostForRun: noopAsync,
+      allowHostForPhase: noopAsync,
+      denyHost: noopAsync,
+      retry: noopAsync,
+      dismissSourceCheck: noopAsync,
+      dismissStatusCheck: noopAsync,
+      answerSourceCheck: noopAsync,
+      answerStatusCheck: noopAsync,
+    } as unknown as QueueActions
+
+    const opened: (string | null)[] = []
+    const queueTree = Queue({
+      open: betaItem,
+      others: [],
+      diff: null,
+      diffProblem: null,
+      followUps: [],
+      followUpsProblem: null,
+      askingAccept: false,
+      picked: null,
+      patch: null,
+      sending: false,
+      hostRefusal: null,
+      onOpenHosts: (item) => opened.push(hostSettingsBoard(runs, item, 'b-alpha')),
+      sourceFacts: {},
+      confirmingDiscard: false,
+      budget: { usd: 6 },
+      record: null,
+      actions: queueActions,
+      listState: { kind: 'read' },
+    })
+
+    // Expand function components along the rendered Queue -> QueueRows -> Item -> HostCard path and click the link.
+    const findLink = (node: ReactNode): (() => void) | null => {
+      if (node == null || typeof node !== 'object') return null
+      if (Array.isArray(node)) {
+        for (const child of node) {
+          const hit = findLink(child)
+          if (hit !== null) return hit
+        }
+        return null
+      }
+      if (!isValidElement(node)) return null
+      const el = node as ReactElement<Record<string, unknown>>
+      if (el.props.children === 'Allow hosts for every run in Settings…' && typeof el.props.onClick === 'function') {
+        return el.props.onClick as () => void
+      }
+      if (typeof el.type === 'function') {
+        const rendered = (el.type as (props: Record<string, unknown>) => ReactNode)(el.props)
+        const hit = findLink(rendered)
+        if (hit !== null) return hit
+      }
+      return findLink(el.props.children as ReactNode)
+    }
+
+    const click = findLink(queueTree)
+    expect(click).not.toBeNull()
+    click!()
+    expect(opened).toEqual(['b-beta'])
+
+    const owner = { rpc: () => new Promise(() => {}) } as unknown as OwnerClient
+    const settingsHtml = renderToString(
+      <SettingsPage
+        owner={owner}
+        boardId={opened[0]!}
+        boardName="beta"
+        initialTab="hosts"
+        sources={[]}
+        onBack={() => {}}
+      />,
+    )
+    expect(text(settingsHtml)).toContain('Choices for beta and for you')
+    expect(settingsHtml).toMatch(/aria-selected="true"[^>]*>Hosts</)
   })
 })

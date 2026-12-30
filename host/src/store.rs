@@ -939,9 +939,7 @@ impl Store {
                     AskedHostAnswer::DeniedNoPerson
                 }
                 (GuardLayer::Harness, GuardVerdict::Deny, _, _) => AskedHostAnswer::Denied,
-                (GuardLayer::Harness, GuardVerdict::Allow, GuardScope::Run, _) => {
-                    AskedHostAnswer::AllowedRun
-                }
+                // Daemon `harness` allows for a held host do not ask the person and can race a Revoke (held_hosts.rs).
                 _ => continue,
             };
             let lower = host.to_lowercase();
@@ -3501,5 +3499,96 @@ mod tests {
         assert_eq!(asked[2].answer, AskedHostAnswer::DeniedNoPerson);
         assert_eq!(asked[2].last_asked_ms, 4_000);
         assert_eq!(asked[2].task.as_deref(), Some("plan:ts-3"));
+    }
+
+    #[test]
+    fn asked_hosts_ignores_harness_allow_for_run() {
+        use collide_core::change::{Actor, ActorKind};
+        use collide_core::state::RunState;
+
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        let mut seq = 0u64;
+        let mut add = |run: &str,
+                       task: Option<&str>,
+                       host: &str,
+                       layer: GuardLayer,
+                       verdict: GuardVerdict,
+                       scope: GuardScope,
+                       wall_ms: u64| {
+            let conn = store.connect().unwrap();
+            let state = serde_json::to_string(&RunState::Stopped {}).unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO runs (run, board, line, workflow, state, live, opened_seq, started_ms)
+                 VALUES (?1, 'board-1', 'main', 'collide/quick', ?2, 0, ?3, ?4)",
+                params![run, state, seq as i64, wall_ms as i64],
+            )
+            .unwrap();
+            if let Some(task) = task {
+                conn.execute(
+                    "INSERT OR IGNORE INTO run_tasks (run, ord, task, status) VALUES (?1, 0, ?2, 'ready')",
+                    params![run, task],
+                )
+                .unwrap();
+            }
+            drop(conn);
+            seq += 1;
+            let actor_kind = if layer == GuardLayer::Person {
+                ActorKind::Person
+            } else {
+                ActorKind::Workflow
+            };
+            store
+                .append_event(&Event {
+                    seq,
+                    wall_ms,
+                    actor: Actor {
+                        kind: actor_kind,
+                        run: Some(run.into()),
+                        phase: Some("build".into()),
+                    },
+                    experiment: None,
+                    body: EventBody::GuardDecision {
+                        run: run.into(),
+                        phase: "build".into(),
+                        tool_call_id: format!("tc-{seq}"),
+                        layer,
+                        verdict,
+                        rule: None,
+                        scope,
+                        actor: actor_kind,
+                        program: None,
+                        host: Some(host.into()),
+                    },
+                })
+                .unwrap();
+        };
+
+        // A daemon harness allow written after a revoke (e.g., racing allow_held) must not restore AllowedRun or move last_asked_ms.
+        add("r-1", Some("plan:ts-1"), "cdn.example", GuardLayer::Person, GuardVerdict::Allow, GuardScope::Run, 1_000);
+        add("r-1", Some("plan:ts-1"), "cdn.example", GuardLayer::Person, GuardVerdict::Deny, GuardScope::Run, 2_000);
+        add("r-2", Some("plan:ts-2"), "cdn.example", GuardLayer::Harness, GuardVerdict::Allow, GuardScope::Run, 3_000);
+
+        // A silent daemon harness allow after a person allow must not overwrite last_asked_ms, run or task.
+        add("r-1", Some("plan:ts-1"), "pypi.org", GuardLayer::Person, GuardVerdict::Allow, GuardScope::Run, 4_000);
+        add("r-2", Some("plan:ts-2"), "pypi.org", GuardLayer::Harness, GuardVerdict::Allow, GuardScope::Run, 9_000);
+
+        // A standalone daemon harness allow with no person decision must not appear as an asked host.
+        add("r-2", Some("plan:ts-2"), "silent.example", GuardLayer::Harness, GuardVerdict::Allow, GuardScope::Run, 10_000);
+
+        let asked = store.asked_hosts("board-1").unwrap();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+
+        assert_eq!(asked[0].host, "pypi.org");
+        assert_eq!(asked[0].answer, AskedHostAnswer::AllowedRun);
+        assert_eq!(asked[0].last_asked_ms, 4_000);
+        assert_eq!(asked[0].run, "r-1");
+        assert_eq!(asked[0].task.as_deref(), Some("plan:ts-1"));
+
+        assert_eq!(asked[1].host, "cdn.example");
+        assert_eq!(asked[1].answer, AskedHostAnswer::Revoked);
+        assert_eq!(asked[1].last_asked_ms, 2_000);
+        assert_eq!(asked[1].run, "r-1");
+        assert_eq!(asked[1].task.as_deref(), Some("plan:ts-1"));
     }
 }
