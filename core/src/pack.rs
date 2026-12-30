@@ -18,8 +18,8 @@ use crate::view::View;
 use crate::workflow::Workflow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
-use serde::de::{MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -267,6 +267,98 @@ pub struct Experiment {
     pub unchanged: Vec<String>,
 }
 
+/// Where a role's agent starts (0.4; revision 22): at the line root (`root`), in a workspace (`workspace`),
+/// or in a relative folder under the line root (`<folder>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartAt {
+    /// The line root (for the default line, the person's own checkout).
+    Root,
+    /// A workspace made by the workflow's implementation.
+    Workspace,
+    /// A relative folder under the line root.
+    Folder(String),
+}
+
+impl StartAt {
+    pub fn as_str(&self) -> &str {
+        match self {
+            StartAt::Root => "root",
+            StartAt::Workspace => "workspace",
+            StartAt::Folder(folder) => folder.as_str(),
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("`start:` cannot be empty".to_string());
+        }
+        match trimmed {
+            "root" => Ok(StartAt::Root),
+            "workspace" => Ok(StartAt::Workspace),
+            folder => {
+                if folder.starts_with('/')
+                    || folder.starts_with('\\')
+                    || folder
+                        .as_bytes()
+                        .get(1)
+                        .is_some_and(|b| *b == b':' && folder.as_bytes()[0].is_ascii_alphabetic())
+                {
+                    return Err(format!(
+                        "`start:` folder `{folder}` must be relative to the line root"
+                    ));
+                }
+                let cleaned = folder.trim_end_matches('/');
+                if cleaned.is_empty() || cleaned == "." {
+                    return Ok(StartAt::Root);
+                }
+                if cleaned
+                    .split(['/', '\\'])
+                    .any(|part| part.is_empty() || part == "..")
+                {
+                    return Err(format!(
+                        "`start:` folder `{folder}` cannot contain empty or `..` segments"
+                    ));
+                }
+                Ok(StartAt::Folder(cleaned.to_string()))
+            }
+        }
+    }
+}
+
+impl fmt::Display for StartAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for StartAt {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for StartAt {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        StartAt::parse(&raw).map_err(de::Error::custom)
+    }
+}
+
+impl JsonSchema for StartAt {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("StartAt")
+    }
+
+    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "minLength": 1,
+            "description": "Where a role's agent starts: `root`, `workspace`, or a relative folder under the line root."
+        })
+    }
+}
+
 /// A role (0.3, 0.7): an agent, its definition, and the options that sit beside its model and budget.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -316,6 +408,9 @@ pub struct Role {
     /// User MCP servers explicitly allowlisted when `config` is `lean` (ts-0322-gm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow_user_mcp: Vec<String>,
+    /// Where the role's agent starts (0.4; revision 22): `root`, `workspace`, or a relative folder under the line root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartAt>,
 }
 
 impl Role {

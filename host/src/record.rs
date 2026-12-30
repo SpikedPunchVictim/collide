@@ -14,6 +14,19 @@ use crate::commit::commit_files;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
+
+/// How many times `record_touched` retries when git reports `index.lock` is held.
+const INDEX_LOCK_RETRIES: usize = 20;
+const INDEX_LOCK_BACKOFF: Duration = Duration::from_millis(25);
+
+fn is_index_lock_error(msg: &str) -> bool {
+    msg.contains("index.lock")
+        && (msg.contains("Unable to create")
+            || msg.contains("File exists")
+            || msg.contains("Another git process"))
+}
 
 /// Errors returned by [`record_touched`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,5 +162,15 @@ pub fn record_touched(
     if let Some(expected) = expected_ref {
         check_ref(line_root, expected)?;
     }
-    commit_files(line_root, touched_files, message).map_err(RecordError::Failed)
+    let mut attempt = 0;
+    loop {
+        match commit_files(line_root, touched_files, message) {
+            Ok(hash) => return Ok(hash),
+            Err(msg) if is_index_lock_error(&msg) && attempt < INDEX_LOCK_RETRIES => {
+                attempt += 1;
+                thread::sleep(INDEX_LOCK_BACKOFF);
+            }
+            Err(msg) => return Err(RecordError::Failed(msg)),
+        }
+    }
 }

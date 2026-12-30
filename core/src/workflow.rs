@@ -759,6 +759,19 @@ pub struct Workflow {
     /// How the workflow's work lands on the line's ref (0.4; revision 22).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landing: Option<Landing>,
+    /// Whether this workflow's agents make their own worktrees (0.4; revision 22).
+    /// When true, roles start at the line root by default and Collide provisions nothing.
+    #[serde(
+        rename = "agentWorktrees",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub agent_worktrees: bool,
+    /// Maximum number of root-started phases that may run concurrently on one line (0.4; revision 22).
+    /// Defaults to 1 when omitted.
+    #[serde(rename = "rootPhases", default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub root_phases: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_start: Vec<WorkflowOp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -781,6 +794,11 @@ impl Workflow {
     /// The effective landing rule (`integrate` when omitted).
     pub fn landing(&self) -> Landing {
         self.landing.unwrap_or_default()
+    }
+
+    /// How many root-started phases may run concurrently on one line (`1` when omitted).
+    pub fn root_phases(&self) -> u32 {
+        self.root_phases.unwrap_or(1)
     }
 }
 

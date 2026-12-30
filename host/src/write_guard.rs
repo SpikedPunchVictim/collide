@@ -124,6 +124,54 @@ impl LivePhases {
             .map(|phase| phase.run.clone())
     }
 
+    /// Whether any live phase on `checkout` started at the root (0.4; revision 22).
+    /// Collide's writes at such a root are committed by `record` in the same step instead of queued.
+    pub fn has_at_root(&self, checkout: &Path) -> bool {
+        let checkout = canonical(checkout);
+        locked(&self.phases)
+            .iter()
+            .any(|phase| phase.checkout == checkout && phase.at_root)
+    }
+
+    /// The runs with a live root-started phase on `checkout`, in registration order.
+    pub fn root_started(&self, checkout: &Path) -> Vec<String> {
+        let checkout = canonical(checkout);
+        locked(&self.phases)
+            .iter()
+            .filter(|phase| phase.checkout == checkout && phase.at_root)
+            .map(|phase| phase.run.clone())
+            .collect()
+    }
+
+    /// Atomically registers `run` as a root-started phase on `checkout` if fewer than `max_root_phases`
+    /// other root-started phases are live there (0.4; revision 22). Returns the runs `run` must wait on
+    /// when the line is already at its limit.
+    pub fn try_start_at_root(
+        &self,
+        run: &str,
+        checkout: &Path,
+        max_root_phases: u32,
+    ) -> Result<(), Vec<String>> {
+        let checkout = canonical(checkout);
+        let limit = max_root_phases.max(1) as usize;
+        let mut phases = locked(&self.phases);
+        let holders: Vec<String> = phases
+            .iter()
+            .filter(|phase| phase.checkout == checkout && phase.at_root && phase.run != run)
+            .map(|phase| phase.run.clone())
+            .collect();
+        if holders.len() >= limit {
+            return Err(holders);
+        }
+        phases.retain(|phase| phase.run != run);
+        phases.push(LivePhase {
+            run: run.to_string(),
+            checkout,
+            at_root: true,
+        });
+        Ok(())
+    }
+
     /// Whether a phase was taken out since the last call, and forgets it: the daemon's writer looks again then, at
     /// once, and not at its next poll.
     pub fn take_released(&self) -> bool {

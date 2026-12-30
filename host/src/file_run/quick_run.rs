@@ -42,7 +42,8 @@ use crate::workspace::{BuiltinWorkspace, Git};
 use collide_core::board::BoardProfiles;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::engine::{
-    check_task_accepts, eval_workflow_when, lifecycle_when_vars, workflow_task_ref,
+    check_start_refusals, check_task_accepts, eval_workflow_when, lifecycle_when_vars, lookup_role,
+    resolve_start, root_start_warning, workflow_task_ref,
 };
 use collide_core::item::Category;
 use collide_core::owner::{
@@ -50,7 +51,7 @@ use collide_core::owner::{
     ProfileReason, QueueItem, QueueKind, RunDiffResult, RunPreviewParams, RunPreviewResult,
     RunStartParams, RunTaskRef, SettingLayer, ViewSource,
 };
-use collide_core::pack::SchemaObject;
+use collide_core::pack::{PackManifest, SchemaObject, StartAt};
 use collide_core::ports::TaskProvider;
 use collide_core::profile::{
     Profile, ProfileSource, check_profile, find_profile, pick_profile, user_profile_refusals,
@@ -536,7 +537,8 @@ impl FileRuns {
                 params.tasks.len()
             ));
         }
-        let phases = preview_phases(&table);
+        let (phases, warnings, phase_starts) =
+            preview_phases_with_starts(&table, workflow_pack, &packs_map);
         let mut launch_given = resolved_profile
             .as_ref()
             .map(|p| p.profile.launch.clone())
@@ -577,6 +579,32 @@ impl FileRuns {
                     let mut reasons = Vec::new();
                     if let Some(existing) = self.live_run_for(&params.board, key) {
                         reasons.push(format!("{key} already has a live run ({existing})"));
+                    }
+                    let cached = collide_core::domain::CachedTask {
+                        source: source.to_string(),
+                        task: task.clone(),
+                        category: task.state.category,
+                        provenance: task
+                            .provenance
+                            .as_ref()
+                            .map(collide_core::domain::Provenance::from)
+                            .unwrap_or(collide_core::domain::Provenance {
+                                author: None,
+                                trust: collide_core::domain::TrustLevel::Untrusted,
+                            }),
+                    };
+                    for (phase_name, role_name, role, effective_start, is_sandbox) in &phase_starts
+                    {
+                        reasons.extend(check_start_refusals(
+                            phase_name,
+                            role_name,
+                            role,
+                            effective_start,
+                            false,
+                            *is_sandbox,
+                            false,
+                            std::slice::from_ref(&cached),
+                        ));
                     }
                     reasons.extend(check_task_accepts(
                         workflow,
@@ -677,6 +705,7 @@ impl FileRuns {
             badges: Vec::new(),
             expected_duration_secs: None,
             external: table.external,
+            warnings,
         })
     }
 
@@ -1726,16 +1755,55 @@ fn append_layer_settings(
     }
 }
 
-/// The phases of `workflow`, as the preview lists them.
-fn preview_phases(workflow: &Workflow) -> Vec<PreviewPhase> {
-    workflow
-        .phases
-        .iter()
-        .map(|(name, phase)| PreviewPhase {
+type PhaseStartInfo<'a> = (String, String, &'a collide_core::pack::Role, StartAt, bool);
+
+/// The phases of `workflow`, as the preview lists them, along with any root-start warnings and
+/// resolved start info for checking per-task refusals (0.4; revision 22).
+fn preview_phases_with_starts<'a>(
+    workflow: &Workflow,
+    workflow_pack: Option<&str>,
+    packs: &'a BTreeMap<String, PackManifest>,
+) -> (Vec<PreviewPhase>, Vec<String>, Vec<PhaseStartInfo<'a>>) {
+    let mut phases = Vec::new();
+    let mut warnings = Vec::new();
+    let mut starts = Vec::new();
+    for (name, phase) in workflow.phases.iter() {
+        let mut start_label = None;
+        if let collide_core::workflow::Phase::Agent(agent_phase) = phase {
+            if let Some((qualified_role, role)) =
+                lookup_role(&agent_phase.role, workflow_pack, packs)
+            {
+                let effective = resolve_start(workflow, role, None);
+                if effective == StartAt::Root {
+                    warnings.push(root_start_warning(name, workflow));
+                }
+                start_label = Some(effective.as_str().to_string());
+                starts.push((
+                    name.to_string(),
+                    qualified_role,
+                    role,
+                    effective,
+                    agent_phase.sandbox.is_some(),
+                ));
+            } else {
+                let default_start = if workflow.agent_worktrees {
+                    StartAt::Root
+                } else {
+                    StartAt::Workspace
+                };
+                if default_start == StartAt::Root {
+                    warnings.push(root_start_warning(name, workflow));
+                }
+                start_label = Some(default_start.as_str().to_string());
+            }
+        }
+        phases.push(PreviewPhase {
             name: name.to_string(),
             kind: phase.kind().into(),
-        })
-        .collect()
+            start: start_label,
+        });
+    }
+    (phases, warnings, starts)
 }
 
 /// Why the daemon cannot start `workflow` yet, or `None` when it can: it runs one agent, as the built-in builder.

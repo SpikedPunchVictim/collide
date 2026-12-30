@@ -201,6 +201,9 @@ pub enum RunStartResult {
 pub struct PreviewPhase {
     pub name: String,
     pub kind: PhaseKindWire,
+    /// Where the phase starts: `root`, `workspace`, or a folder under the line root (0.4; revision 22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
 }
 
 /// One task of the preview: its status at the line's ref, and whether the workflow accepts it. `lacks` names the
@@ -292,6 +295,9 @@ pub struct RunPreviewResult {
     /// What the workflow asks to do outside the machine (ts-0504-sg).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub external: Vec<ExternalGrantWire>,
+    /// Warnings about the launch (e.g. a phase starting at the person's checkout; 0.4, revision 22).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// One task of a run, with its status when the run started.

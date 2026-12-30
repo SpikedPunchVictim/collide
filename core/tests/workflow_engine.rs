@@ -94,6 +94,8 @@ fn collide_quick_runs_start_ops_ends_done_and_runs_end_ops() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let preview = engine.preview(&req, &quick, &packs).unwrap();
     assert_eq!(
@@ -180,6 +182,8 @@ fn collide_review_loops_through_fix_to_round_two_and_gates_on_end_by_outcome() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let preview = engine.preview(&req, &review, &packs).unwrap();
     let (mut run, _) = engine
@@ -471,6 +475,8 @@ fn adopt_starts_at_named_phase_and_continues_round_numbering() {
             phase: "review".into(),
             round: 3,
         }),
+        experiment: None,
+        start_override: None,
     };
     let preview = engine.preview(&req, &review, &packs).unwrap();
     let run = engine.adopt(&req, &review, &preview).unwrap();
@@ -533,6 +539,8 @@ fn preview_refuses_missing_accepts_field_and_unmet_capability() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let errs = engine.preview(&req, &workflow, &packs).unwrap_err();
     let joined: String = errs
@@ -1160,6 +1168,8 @@ fn mixed_model_review_fanout_records_attribution_and_refuses_mutating_readonly_a
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
 
     let preview = engine
@@ -1315,6 +1325,8 @@ fn start_run_returns_a_failed_and_an_unknown_on_start_result() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     for blind in [false, true] {
         let provider = Broken {
@@ -1415,6 +1427,8 @@ fn on_start_and_on_end_fire_task_before_status_and_when_reads_outcome() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let init = default_initialize();
     let preview = engine.preview(&req, &wf, &packs).unwrap();
@@ -1619,6 +1633,8 @@ fn preview_refuses_missing_operations_and_categories_on_smaller_provider() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let errs = engine.preview(&req, &quick, &packs).unwrap_err();
     let joined: String = errs
@@ -1696,6 +1712,8 @@ fn preview_refuses_workflow_using_task_fields_for_several_tasks() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     assert!(engine.preview(&single, &wf, &packs).is_ok());
 
@@ -1710,6 +1728,8 @@ fn preview_refuses_workflow_using_task_fields_for_several_tasks() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let errs = engine.preview(&many, &wf, &packs).unwrap_err();
     let joined: String = errs
@@ -1768,6 +1788,8 @@ fn lifecycle_when_with_missing_outcome_binds_null_without_substring_skip() {
         launch: BTreeMap::from([("outcome_mode".into(), json!("fast"))]),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
     let init = default_initialize();
     let preview = engine.preview(&req, &wf, &packs).unwrap();
@@ -1813,6 +1835,8 @@ fn preview_checks_kind_custom_statuses_and_category_enum() {
         launch: BTreeMap::new(),
         profile: None,
         adoption: None,
+        experiment: None,
+        start_override: None,
     };
 
     // (a) Provider declares `review` globally and in the enum, but the task's kind has custom statuses omitting `review`.
