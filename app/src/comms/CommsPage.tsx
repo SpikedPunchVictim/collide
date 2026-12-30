@@ -29,9 +29,12 @@ export interface CommsPageProps {
   readonly boardId: string | null
   readonly runs?: readonly RunSummary[]
   readonly nowMs?: number
+  /** Words to put in the Desk's input without sending (ts-0462-ap). */
+  readonly say?: string | null
+  readonly onSaid?: () => void
 }
 
-export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: CommsPageProps) {
+export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now(), say, onSaid }: CommsPageProps) {
   const [selected, setSelected] = useState<'desk' | string>('desk')
   const [view, setView] = useState<'chat' | 'inputs' | 'terminal'>('chat')
   const [draft, setDraft] = useState('')
@@ -208,7 +211,7 @@ export function CommsPage({ owner, boardId, runs = [], nowMs = Date.now() }: Com
               Ask it anything about this board. It starts runs for code, and edits none itself.
             </p>
           </div>
-          <DeskSession owner={owner} boardId={boardId} height="h-[max(20rem,calc(100vh-17rem))]" />
+          <DeskSession owner={owner} boardId={boardId} height="h-[max(20rem,calc(100vh-17rem))]" say={say} onSaid={onSaid} />
         </section>
       ) : (
         <section aria-labelledby="session-title" className="flex min-w-0 flex-col gap-3">

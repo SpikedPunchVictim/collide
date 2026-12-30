@@ -95,6 +95,8 @@ export interface TasksPageProps {
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   /** Plan… on a task, a proposal or an epic (ts-0433-fz): the Planning tab opens its session. */
   readonly onPlan?: (target: PlanTarget) => void
+  /** Discuss with the Desk on the task shown in the drawer (ts-0462-ap). */
+  readonly onDiscuss?: (line: string) => void
   /** Opens the shared Desk session beside the board (ts-0498-hb). */
   readonly onOpenDesk?: () => void
   /** Told what the page shows, for the Desk (ts-0498-hb). */
@@ -147,6 +149,7 @@ export function TasksPage({
   onShowQueue,
   onLaunchTask,
   onPlan,
+  onDiscuss,
   onOpenDesk,
   onScreen,
   focus,
@@ -222,6 +225,7 @@ export function TasksPage({
       onShowQueue={onShowQueue}
       onLaunchTask={onLaunchTask}
       onPlan={onPlan}
+      onDiscuss={onDiscuss}
       onOpenDesk={onOpenDesk}
       onScreen={onScreen}
       focus={focus}
@@ -299,6 +303,7 @@ interface BoardProps {
   readonly onLaunchTask?: (task: { readonly key: string; readonly title: string; readonly status: string }) => void
   /** Plan… on a task, a proposal or an epic (ts-0433-fz): the Planning tab opens its session. */
   readonly onPlan?: (target: PlanTarget) => void
+  readonly onDiscuss?: (line: string) => void
   readonly onOpenDesk?: () => void
   /** Told what the page shows, for the Desk (ts-0498-hb). */
   readonly onScreen?: (screen: TasksScreen | null) => void
@@ -315,7 +320,7 @@ interface BoardProps {
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, openTaskRequest, onOpenTaskRequestTaken, openFiltersRequest, onOpenFiltersRequestTaken, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onPlan, onDiscuss, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, openTaskRequest, onOpenTaskRequestTaken, openFiltersRequest, onOpenFiltersRequestTaken, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -769,6 +774,7 @@ function Board(props: BoardProps) {
             onShowQueue={onShowQueue}
             onLaunch={onLaunchTask}
             onPlan={onPlan}
+            onDiscuss={onDiscuss}
             onOpenTask={openTask}
             onClose={closeDrawer}
             crumbs={crumbs}

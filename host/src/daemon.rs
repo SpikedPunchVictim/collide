@@ -4719,6 +4719,7 @@ fn run_record(
         sessions: shared.file_runs.sessions_of(&run),
         ref_findings: shared.file_runs.ref_findings_of(&run),
         rewound: shared.file_runs.rewound_of(&run),
+        handoff_note_path: shared.file_runs.handoff_note_path(&run),
         allowed_hosts: hosts.hosts,
         allowed_hosts_problems: hosts.problems,
         tool_calls: shared

@@ -5776,7 +5776,8 @@ export interface RunRecordParams {
  * `held_hosts` are the hosts a person allowed for the run that it still holds, by host and then role; each is absent
  * when empty, and a run that has ended holds none. `ref_findings` are the refs of the main checkout other than the
  * run's own branch that the run changed, found when its phase ended, sorted by ref name ([`RefFinding`]); absent when
- * it changed none, and for a run from before they were kept.
+ * it changed none, and for a run from before they were kept. `handoff_note_path` is the path to the run's
+ * deterministic handoff note written when the run finished, absent while running or when none was written.
  */
 export interface RunRecordResult {
   allowed_hosts?: string[]
@@ -5798,6 +5799,10 @@ export interface RunRecordResult {
   grant_checks?: GrantCheckRecordWire[]
   guard_mode?: GuardMode | null
   guard_source?: GuardSource | null
+  /**
+   * Absolute path to the deterministic handoff note written when the run finished (ts-0462-ap).
+   */
+  handoff_note_path?: string | null
   held_hosts?: HeldHostRecord[]
   /**
    * What each phase took, in the order the phases started.

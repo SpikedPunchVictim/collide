@@ -147,6 +147,37 @@ pub fn build_cold_handoff_note(input: &HandoffInput) -> String {
     out
 }
 
+/// Renders a deterministic handoff note for a finished run so the Desk can read ids, diff, and outcome from disk
+/// without putting task text into the Desk's input (ts-0462-ap; zero model calls).
+pub fn build_run_handoff_note(input: &HandoffInput, run_id: &str, outcome: &str) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# Run Handoff (`{run_id}`)\n\n"));
+    out.push_str(&format!("- **Outcome**: {outcome}\n"));
+    out.push_str(&format!("- **Task**: `{}`\n", input.task_key));
+    if !input.task_title.trim().is_empty() {
+        out.push_str(&format!("- **Title**: {}\n", input.task_title.trim()));
+    }
+    out.push_str(&format!("- **Branch**: `{}`\n\n", input.branch));
+    if !input.task_goal.trim().is_empty() {
+        out.push_str(&format!("## Goal\n{}\n\n", input.task_goal.trim()));
+    }
+    out.push_str("## Work on This Branch\n");
+    if input.diff_summary.trim().is_empty() {
+        out.push_str("- No committed diff yet.\n\n");
+    } else {
+        out.push_str(input.diff_summary.trim());
+        out.push_str("\n\n");
+    }
+    if !input.prior_outcomes.is_empty() {
+        out.push_str("## Outcomes\n");
+        for outcome in &input.prior_outcomes {
+            out.push_str(&format!("- {outcome}\n"));
+        }
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +238,26 @@ mod tests {
         assert!(a.contains("build: passed unit tests"));
         assert!(a.contains("Should cold resume default to fresh session?"));
         assert!(a.contains("Yes, default to fresh session"));
+    }
+
+    #[test]
+    fn run_handoff_note_records_outcome_ids_and_sections_without_cold_cache_text() {
+        let input = HandoffInput {
+            task_key: "plan:ts-0462-ap".into(),
+            task_title: "Discuss with the Desk".into(),
+            task_goal: "Put ids and handoff path in the Desk input.".into(),
+            branch: "collide/run-1".into(),
+            diff_summary: "1 file changed".into(),
+            prior_outcomes: vec!["The last reply:\nDone.".into()],
+            open_question: None,
+            owner_answer: String::new(),
+        };
+        let note = build_run_handoff_note(&input, "run-1", "done");
+        assert!(note.contains("# Run Handoff (`run-1`)"));
+        assert!(note.contains("- **Outcome**: done"));
+        assert!(note.contains("- **Task**: `plan:ts-0462-ap`"));
+        assert!(note.contains("## Work on This Branch\n1 file changed"));
+        assert!(note.contains("## Outcomes\n- The last reply:\nDone."));
+        assert!(!note.contains("prompt cache expired"));
     }
 }
