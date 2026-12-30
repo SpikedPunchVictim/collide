@@ -26,3 +26,4 @@ Complete the run preview (0.11, 0.3).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
+- Dogfooded via `collide/review-agy` (`run-1798629910890-299`, `92d42b20`), merged into local `main` and kept `active`. Verified: `claude_adapter -- run_preview` 7/7, `names: ok`, `@collide/app` typecheck + `run-preview` 15/15 + `runs-ui` 10/10. c2–c3 met; c1 `unverified` solely because `Phase::Script` is not runnable yet (`ts-0365-ce`), so `agentWork` badge cannot fire via live `run.preview` yet (schema, daemon, reducer, and view are wired and unit-tested).

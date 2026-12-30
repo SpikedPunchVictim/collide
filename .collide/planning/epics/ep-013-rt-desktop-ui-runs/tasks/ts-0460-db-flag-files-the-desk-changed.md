@@ -1,7 +1,7 @@
 ---
 id: ts-0460-db
 kind: task
-status: review
+status: done
 title: "Flag files the Desk changed in the main checkout"
 owners: []
 links:
@@ -24,3 +24,4 @@ Check the main checkout at the end of each Desk turn.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
+- Dogfooded via `collide/review-agy` (`run-1798629936058-300`, `3669d551`); c1–c2 both met. Verified: `desk_watch`+`desk::`+`promote_ruling` lib tests 11/11, `collide-host --test desk_watch` 29/29, `names: ok`.
