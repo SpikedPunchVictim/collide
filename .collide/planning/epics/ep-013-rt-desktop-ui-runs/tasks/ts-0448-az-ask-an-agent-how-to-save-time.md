@@ -1,7 +1,7 @@
 ---
 id: ts-0448-az
 kind: task
-status: review
+status: done
 title: "Ask an agent how to save time on a step"
 owners: []
 links:
@@ -61,3 +61,4 @@ Defined in `core/src/optimize.rs` (`OptimizeAnswer`, `OptimizeOption`, `parse_op
 - `options` may be empty only when `summary` is present and non-empty.
 - Replies that fail validation end as `OptimizeEnd::InvalidAnswer { problem, raw_text }` and are displayed as invalid
   with the reason and raw text in `OptimizeDialog`.
+- Dogfooded via `collide/review-agy` (`run-1798638906774-976`, `80d6a24a`); c1–c3 all met. Verified: `collide-core --lib optimize` 4/4, `collide-host --lib optimize` 5/5, `collide-host --test optimize` 6/6, `names: ok`, `@collide/app` typecheck + `optimize.test.ts` 5/5, Playwright `fake-optimize.spec.ts` 3/3.
