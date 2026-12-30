@@ -180,6 +180,8 @@ describe('runs export', () => {
     expect(safeCsvCell('@HYPERLINK("x")')).toBe('"\'@HYPERLINK(""x"")"')
     expect(safeCsvCell('\t=1+1')).toBe("'\t=1+1")
     expect(safeCsvCell('\r=1+1')).toBe('"\'\r=1+1"')
+    expect(safeCsvCell('\n=1+1')).toBe('"\'\n=1+1"')
+    expect(safeCsvCell(' \n=1+1')).toBe('"\' \n=1+1"')
     expect(safeCsvCell('  =1+1')).toBe("'  =1+1")
     expect(safeCsvCell('a,b')).toBe('"a,b"')
     expect(safeCsvCell(null)).toBe('')

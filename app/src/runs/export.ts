@@ -159,11 +159,11 @@ export function parseRunsJsonl(text: string): ExportRow[] {
     .map((line) => JSON.parse(line) as ExportRow)
 }
 
-const FORMULA_START = /^(?:[=+\-@\t\r]|[\t\r ]+[=+\-@])/
+const FORMULA_START = /^(?:[=+\-@\t\r\n]|[\t\r\n ]+[=+\-@])/
 
 /**
  * Encodes one CSV cell (RFC 4180) and neutralizes spreadsheet formula injection by prefixing strings that start with
- * `=`, `+`, `-`, `@`, tab, carriage return, or whitespace before a formula character with a single quote.
+ * `=`, `+`, `-`, `@`, tab, carriage return, newline, or whitespace before a formula character with a single quote.
  */
 export function safeCsvCell(value: string | number | boolean | null | undefined): string {
   if (value == null) return ''
