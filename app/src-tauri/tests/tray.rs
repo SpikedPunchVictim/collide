@@ -249,6 +249,145 @@ fn nearest_cache_countdown_and_badge_reflect_closest_expiry() {
 }
 
 #[test]
+fn nearest_cache_window_prefers_active_warm_countdown_over_cold() {
+    let cold_first = vec![
+        seeded_item("q-cold", QueueKind::Review, Some("r1"), Some(0)),
+        seeded_item("q-warm-far", QueueKind::Review, Some("r2"), Some(900)),
+        seeded_item("q-warm-soon", QueueKind::Permission, Some("r3"), Some(300)),
+    ];
+    let nearest = nearest_cache_window(&cold_first);
+    assert_eq!(nearest.map(|c| c.warm_secs_left), Some(300));
+    assert_eq!(format_tray_badge(cold_first.len(), nearest), "3 · 5m");
+    assert_eq!(format_cache_line(nearest), "Cache: expiring · 5m left");
+
+    let warm_then_cold = vec![
+        seeded_item("q-warm", QueueKind::Review, Some("r1"), Some(300)),
+        seeded_item("q-cold", QueueKind::Review, Some("r2"), Some(0)),
+    ];
+    assert_eq!(
+        nearest_cache_window(&warm_then_cold).map(|c| c.warm_secs_left),
+        Some(300)
+    );
+
+    let all_cold = vec![
+        seeded_item("q-cold-1", QueueKind::Review, Some("r1"), Some(0)),
+        seeded_item("q-cold-2", QueueKind::Review, Some("r2"), Some(0)),
+    ];
+    assert_eq!(
+        nearest_cache_window(&all_cold).map(|c| c.warm_secs_left),
+        Some(0)
+    );
+    assert_eq!(format_tray_badge(2, nearest_cache_window(&all_cold)), "2 · cold");
+}
+
+#[test]
+fn queue_notifier_dedups_cache_expiring_across_ticks_and_seeds_launch_expiring() {
+    let run = seeded_run("run-42");
+    let recorder = Arc::new(RecordingNotifier::new());
+    let dispatcher = Arc::new(NotificationDispatcher::new(
+        NotificationConfig {
+            enabled: true,
+            os_native: true,
+            show_task_titles: false,
+            events: NotificationEventKind::ALL.into_iter().collect(),
+            webhook: None,
+        },
+        recorder.clone(),
+        None,
+        Arc::new(|_| {}),
+    ));
+    let mut notifier = QueueNotifier::new(Arc::clone(&dispatcher));
+
+    // Item already expiring at launch is seeded and must not fire on the first 30s tick.
+    let at_launch = seeded_item("q-launch", QueueKind::Review, Some("run-42"), Some(400));
+    assert!(
+        notifier
+            .on_snapshot(std::slice::from_ref(&at_launch), std::slice::from_ref(&run), 0)
+            .is_empty()
+    );
+    let after_launch_tick =
+        notifier.on_snapshot(std::slice::from_ref(&at_launch), std::slice::from_ref(&run), 30_000);
+    assert!(after_launch_tick.is_empty(), "{after_launch_tick:?}");
+    assert!(recorder.taken().is_empty());
+
+    // Item transitioning from warm (>= 600s) into expiring (< 600s) fires once even past the 60s dedup window.
+    let warm = seeded_item("q-item", QueueKind::Review, Some("run-42"), Some(900));
+    let _ = notifier.on_snapshot(&[at_launch.clone(), warm], std::slice::from_ref(&run), 60_000);
+    assert_eq!(recorder.taken().len(), 1, "new queue item fires once");
+
+    let expiring = seeded_item("q-item", QueueKind::Review, Some("run-42"), Some(550));
+    let t1 = notifier.on_snapshot(
+        &[at_launch.clone(), expiring.clone()],
+        std::slice::from_ref(&run),
+        90_000,
+    );
+    assert_eq!(t1, vec![DispatchOutcome::Dispatched]);
+    assert_eq!(recorder.taken().len(), 2);
+    assert_eq!(recorder.taken()[1].kind, NotificationEventKind::CacheExpiring);
+
+    // Subsequent 30s ticks well past the 60s dispatcher dedup window must not re-dispatch.
+    for ts in [120_000, 160_000, 220_000, 300_000] {
+        let again = notifier.on_snapshot(
+            &[at_launch.clone(), expiring.clone()],
+            std::slice::from_ref(&run),
+            ts,
+        );
+        assert!(again.is_empty(), "tick {ts} re-dispatched: {again:?}");
+    }
+    assert_eq!(recorder.taken().len(), 2);
+
+    // Leaving the queue prunes the ID so a fresh expiring episode notifies again.
+    assert!(
+        notifier
+            .on_snapshot(std::slice::from_ref(&at_launch), std::slice::from_ref(&run), 330_000)
+            .is_empty()
+    );
+    let reentered = notifier.on_snapshot(
+        &[at_launch, expiring],
+        std::slice::from_ref(&run),
+        360_000,
+    );
+    assert_eq!(reentered.len(), 2, "new queue item + cache expiring: {reentered:?}");
+    assert_eq!(recorder.taken().len(), 4);
+}
+
+#[test]
+fn queue_notifier_skips_marking_expiring_while_disabled_and_fires_once_enabled() {
+    let run = seeded_run("run-42");
+    let recorder = Arc::new(RecordingNotifier::new());
+    let dispatcher = Arc::new(NotificationDispatcher::new(
+        NotificationConfig::default(),
+        recorder.clone(),
+        None,
+        Arc::new(|_| {}),
+    ));
+    let mut notifier = QueueNotifier::new(Arc::clone(&dispatcher));
+
+    let warm = seeded_item("q-item", QueueKind::Review, Some("run-42"), Some(900));
+    assert!(notifier.on_snapshot(&[warm], std::slice::from_ref(&run), 0).is_empty());
+
+    let expiring = seeded_item("q-item", QueueKind::Review, Some("run-42"), Some(500));
+    let off = notifier.on_snapshot(std::slice::from_ref(&expiring), std::slice::from_ref(&run), 30_000);
+    assert_eq!(off, vec![DispatchOutcome::Disabled]);
+    assert!(recorder.taken().is_empty());
+
+    dispatcher.update_config(NotificationConfig {
+        enabled: true,
+        os_native: true,
+        show_task_titles: false,
+        events: NotificationEventKind::ALL.into_iter().collect(),
+        webhook: None,
+    });
+    let on = notifier.on_snapshot(std::slice::from_ref(&expiring), std::slice::from_ref(&run), 60_000);
+    assert_eq!(on, vec![DispatchOutcome::Dispatched]);
+    assert_eq!(recorder.taken().len(), 1);
+    assert_eq!(recorder.taken()[0].kind, NotificationEventKind::CacheExpiring);
+
+    let later = notifier.on_snapshot(&[expiring], std::slice::from_ref(&run), 150_000);
+    assert!(later.is_empty(), "{later:?}");
+}
+
+#[test]
 fn queue_notifier_is_silent_by_default_and_never_floods_initial_snapshot() {
     let run = seeded_run("run-42");
     let first = seeded_item("q-old", QueueKind::Review, Some("run-42"), Some(1_200));

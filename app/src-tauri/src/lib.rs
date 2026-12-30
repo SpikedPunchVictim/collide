@@ -140,6 +140,10 @@ struct TrayNotificationSink {
 }
 
 impl NotificationSink for TrayNotificationSink {
+    fn get_notifications(&self) -> NotificationConfig {
+        self.dispatcher.config()
+    }
+
     fn set_notifications(&mut self, config: NotificationConfig) -> Result<(), String> {
         let mut next = config;
         // Preserve any externally configured webhook; the window cannot read or overwrite webhook secrets.
@@ -686,12 +690,7 @@ pub fn run() {
             let initial_menu = build_tauri_tray_menu(app.handle(), &initial_model)?;
             let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
                 .menu(&initial_menu)
-                .tooltip(&initial_model.tooltip)
-                .on_menu_event(|app, event| {
-                    if let Some(action) = parse_tray_action(event.id().as_ref()) {
-                        handle_tray_action(app, action);
-                    }
-                });
+                .tooltip(&initial_model.tooltip);
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray_builder = tray_builder.icon(icon);
             }

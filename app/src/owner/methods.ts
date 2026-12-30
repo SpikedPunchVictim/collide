@@ -162,6 +162,18 @@ export const SHELL_METHODS = {
    */
   'shell.set_defaults': call<{ defaults: boolean }, G.AckOutput>(),
   /**
+   * Reads the shell's persisted opt-in notification preferences (`ts-0415-he`), excluding webhook secrets.
+   */
+  'shell.get_notifications': call<
+    Record<never, never>,
+    {
+      enabled: boolean
+      os_native: boolean
+      show_task_titles: boolean
+      events: readonly string[]
+    }
+  >(),
+  /**
    * Updates the shell's opt-in notification preferences (`ts-0415-he`). Notifications start off (`enabled: false`),
    * and task titles stay off (`show_task_titles: false`) until the person turns them on.
    */

@@ -618,6 +618,10 @@ fn forward(notice: Notification, last_seq: &mut Option<u64>, channel: &dyn Event
 /// (`SHELL_METHODS`); a test keeps the two equal.
 pub const SET_DEFAULTS: &str = "shell.set_defaults";
 
+/// The method that reads the shell's persisted opt-in notification preferences (ts-0415-he), excluding webhook
+/// secrets. `app/src/owner/` has the same name (`SHELL_METHODS`); a test keeps the two equal.
+pub const GET_NOTIFICATIONS: &str = "shell.get_notifications";
+
 /// The method that updates the shell's opt-in notification preferences (ts-0415-he). The shell keeps notifications
 /// strictly off until turned on, and keeps task titles off until opted in. `app/src/owner/` has the same name
 /// (`SHELL_METHODS`); a test keeps the two equal.
@@ -1034,6 +1038,9 @@ pub fn save_file(saver: &mut dyn FileSaver, params: Option<Value>) -> Result<Val
 
 /// Applies notification preferences from the window to the shell's dispatcher and persistent store.
 pub trait NotificationSink: Send {
+    fn get_notifications(&self) -> NotificationConfig {
+        NotificationConfig::default()
+    }
     fn set_notifications(&mut self, config: NotificationConfig) -> Result<(), String>;
 }
 
@@ -1044,6 +1051,36 @@ impl NotificationSink for NoNotifications {
     fn set_notifications(&mut self, _config: NotificationConfig) -> Result<(), String> {
         Ok(())
     }
+}
+
+/// `shell.get_notifications` takes no params.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GetNotificationsParams {}
+
+/// `shell.get_notifications`: returns the shell's current notification preferences without webhook secrets.
+/// It never reaches the daemon.
+pub fn get_notifications(
+    sink: &dyn NotificationSink,
+    params: Option<Value>,
+) -> Result<Value, RpcError> {
+    let params = match params {
+        None | Some(Value::Null) => Value::Object(serde_json::Map::new()),
+        Some(other) => other,
+    };
+    serde_json::from_value::<GetNotificationsParams>(params).map_err(|error| {
+        RpcError::new(
+            code::INVALID_PARAMS,
+            format!("invalid params for `{GET_NOTIFICATIONS}`: {error}"),
+        )
+    })?;
+    let config = sink.get_notifications();
+    Ok(serde_json::json!({
+        "enabled": config.enabled,
+        "os_native": config.os_native,
+        "show_task_titles": config.show_task_titles,
+        "events": config.events,
+    }))
 }
 
 /// `shell.set_notifications`'s params. Denied unknown fields prevent unexpected keys (such as tokens or secrets).
@@ -1494,6 +1531,12 @@ impl Shell {
                     terminals.set_defaults(params["defaults"] == Value::Bool(true));
                 }
                 return Ok(Begun::Answered(answer));
+            }
+            GET_NOTIFICATIONS => {
+                return Ok(Begun::Answered(get_notifications(
+                    self.notifications.as_ref(),
+                    params,
+                )));
             }
             SET_NOTIFICATIONS => {
                 return Ok(Begun::Answered(set_notifications(

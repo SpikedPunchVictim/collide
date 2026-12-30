@@ -18,7 +18,12 @@ import { AppearanceChoice } from './AppearanceChoice.tsx'
 import { DaemonLogTab } from './DaemonLogTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { HostsTab } from './HostsTab.tsx'
-import { NOTIFICATION_EVENTS, NotificationsTab, type NotificationPrefs } from './NotificationsTab.tsx'
+import {
+  NotificationsTab,
+  type NotificationPrefs,
+  loadShellNotificationPrefs,
+  toShellNotificationParams,
+} from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
@@ -76,6 +81,17 @@ export function SettingsPage({
   const [packs, setPacks] = useState<Read<readonly Pack[]>>(LOADING)
   const [secret, setSecret] = useState<SecretRow | null>(null)
   const [adding, setAdding] = useState(false)
+  const [shellNotifications, setShellNotifications] = useState<NotificationPrefs | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void loadShellNotificationPrefs(owner).then((loaded) => {
+      if (active && loaded !== null) setShellNotifications(loaded)
+    })
+    return () => {
+      active = false
+    }
+  }, [owner])
 
   // Sent here from another place, the person is at the page's head: the box that sent them has shut.
   const heading = useRef<HTMLHeadingElement>(null)
@@ -174,18 +190,13 @@ export function SettingsPage({
             </TabsContent>
             <TabsContent value="notifications">
               <NotificationsTab
+                initialPrefs={shellNotifications ?? undefined}
+                shellPrefs={shellNotifications}
                 onChange={(prefs: NotificationPrefs) => {
-                  const events = NOTIFICATION_EVENTS.filter((ev) => prefs.events[ev.key]).map((ev) => ev.key)
-                  void owner
-                    .rpc('shell.set_notifications', {
-                      enabled: prefs.enabled,
-                      os_native: prefs.osNative,
-                      show_task_titles: prefs.showTaskTitles,
-                      events,
-                    })
-                    .catch(() => {
-                      // Non-shell owners (browser preview, unit tests) do not expose a tray notifier.
-                    })
+                  setShellNotifications(prefs)
+                  void owner.rpc('shell.set_notifications', toShellNotificationParams(prefs)).catch(() => {
+                    // Non-shell owners (browser preview, unit tests) do not expose a tray notifier.
+                  })
                 }}
               />
             </TabsContent>

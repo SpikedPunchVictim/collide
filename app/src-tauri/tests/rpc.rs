@@ -1300,3 +1300,59 @@ fn shell_set_notifications_refuses_unknown_or_invalid_params() {
     }
     assert!(link.calls().is_empty(), "{:?}", link.calls());
 }
+
+#[test]
+fn shell_get_notifications_returns_config_without_webhook_secrets() {
+    struct StoredSink {
+        config: collide_host::notifications::NotificationConfig,
+    }
+    impl collide_app::shell::NotificationSink for StoredSink {
+        fn get_notifications(&self) -> collide_host::notifications::NotificationConfig {
+            self.config.clone()
+        }
+        fn set_notifications(
+            &mut self,
+            config: collide_host::notifications::NotificationConfig,
+        ) -> Result<(), String> {
+            self.config = config;
+            Ok(())
+        }
+    }
+
+    let (shell_base, link, _) = shell();
+    let mut shell = shell_base.with_notifications(Box::new(StoredSink {
+        config: collide_host::notifications::NotificationConfig {
+            enabled: true,
+            os_native: false,
+            show_task_titles: true,
+            events: std::collections::BTreeSet::from([
+                collide_host::notifications::NotificationEventKind::ReadyToReview,
+            ]),
+            webhook: Some(collide_host::notifications::WebhookConfig {
+                url: "https://hooks.example.test/secret".to_string(),
+                secret_header: Some("X-Token".to_string()),
+                secret_value: Some("super-secret-value".to_string()),
+            }),
+        },
+    }));
+
+    let got = shell
+        .rpc("shell.get_notifications", None)
+        .expect("get_notifications succeeds");
+    assert_eq!(
+        got,
+        json!({
+            "enabled": true,
+            "os_native": false,
+            "show_task_titles": true,
+            "events": ["ready_to_review"]
+        })
+    );
+    assert!(got.get("webhook").is_none());
+
+    for bad in [Some(json!({ "extra": true })), Some(json!("nope"))] {
+        let error = failure(shell.rpc("shell.get_notifications", bad.clone()));
+        assert_eq!(error.code, code::INVALID_PARAMS, "{bad:?}");
+    }
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}

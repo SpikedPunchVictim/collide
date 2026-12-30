@@ -223,12 +223,21 @@ pub fn notification_kind_for_queue(kind: QueueKind) -> NotificationEventKind {
     }
 }
 
-/// Returns the cache window closest to going cold across all Queue items.
+/// Returns the cache window closest to going cold across all Queue items, preferring active warm countdowns
+/// (`warm_secs_left > 0`) over already-cold (`0`) ones.
 pub fn nearest_cache_window(items: &[QueueItem]) -> Option<&CacheWindow> {
-    items
-        .iter()
-        .filter_map(|item| item.cache.as_ref())
-        .min_by_key(|cache| cache.warm_secs_left)
+    let mut cold: Option<&CacheWindow> = None;
+    let mut warmest_soon: Option<&CacheWindow> = None;
+    for cache in items.iter().filter_map(|item| item.cache.as_ref()) {
+        if cache.warm_secs_left == 0 {
+            if cold.is_none() {
+                cold = Some(cache);
+            }
+        } else if warmest_soon.is_none_or(|best| cache.warm_secs_left < best.warm_secs_left) {
+            warmest_soon = Some(cache);
+        }
+    }
+    warmest_soon.or(cold)
 }
 
 /// Short countdown text for the menu bar title next to the icon.
@@ -490,12 +499,14 @@ pub fn build_cache_expiring_notification(
 
 /// Tracks seen Queue items and forwards new items and expiring caches to [`NotificationDispatcher`].
 ///
-/// The first snapshot seeds `seen_items` without dispatching so launching Collide does not flood old items; later
-/// snapshots dispatch only items not seen before (and expiring caches, deduplicated by the dispatcher).
+/// The first snapshot seeds `seen_items` and `notified_expiring` without dispatching so launching Collide does not
+/// flood old items or already-expiring caches; later snapshots dispatch only items not seen before, and at most one
+/// `CacheExpiring` notification per item per expiring episode.
 pub struct QueueNotifier {
     dispatcher: Arc<NotificationDispatcher>,
     seeded: bool,
     seen_items: BTreeSet<String>,
+    notified_expiring: BTreeSet<String>,
 }
 
 impl QueueNotifier {
@@ -504,6 +515,7 @@ impl QueueNotifier {
             dispatcher,
             seeded: false,
             seen_items: BTreeSet::new(),
+            notified_expiring: BTreeSet::new(),
         }
     }
 
@@ -519,11 +531,23 @@ impl QueueNotifier {
         now_ms: u64,
     ) -> Vec<DispatchOutcome> {
         let current_ids: BTreeSet<String> = queue.iter().map(|item| item.id.clone()).collect();
+        let current_expiring: BTreeSet<String> = queue
+            .iter()
+            .filter(|item| {
+                item.cache
+                    .as_ref()
+                    .is_some_and(|c| c.warm_secs_left > 0 && c.warm_secs_left < CACHE_EXPIRING_SECS)
+            })
+            .map(|item| item.id.clone())
+            .collect();
         if !self.seeded {
             self.seeded = true;
             self.seen_items = current_ids;
+            self.notified_expiring = current_expiring;
             return Vec::new();
         }
+        self.notified_expiring
+            .retain(|id| current_expiring.contains(id));
         let cfg = self.dispatcher.config();
         let mut outcomes = Vec::new();
         for item in queue {
@@ -532,10 +556,18 @@ impl QueueNotifier {
                 let event = build_queue_notification(item, run, cfg.show_task_titles, now_ms);
                 outcomes.push(self.dispatcher.dispatch(event));
             }
-            if let Some(event) =
-                build_cache_expiring_notification(item, run, cfg.show_task_titles, now_ms)
+            if !self.notified_expiring.contains(&item.id)
+                && let Some(event) =
+                    build_cache_expiring_notification(item, run, cfg.show_task_titles, now_ms)
             {
-                outcomes.push(self.dispatcher.dispatch(event));
+                let outcome = self.dispatcher.dispatch(event);
+                if !matches!(
+                    outcome,
+                    DispatchOutcome::Disabled | DispatchOutcome::Filtered
+                ) {
+                    self.notified_expiring.insert(item.id.clone());
+                }
+                outcomes.push(outcome);
             }
         }
         self.seen_items = current_ids;
