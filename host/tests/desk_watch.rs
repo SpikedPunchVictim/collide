@@ -6,8 +6,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::owner::{
     Ack, BoardPromoteRulingParams, BoardPromoteRulingResult, DeskOpenParams, DeskOpenResult,
-    EventListParams, EventListResult, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams,
-    TaskApplyParams, TaskApplyResult, TaskUnrecordedParams, TaskUnrecordedResult,
+    EventListParams, EventListResult, QueueAnswer, QueueAnswerParams, QueueAnswerResult,
+    QueueKind, QueueListParams, QueueListResult, RunMode, RunStartParams, RunStartResult,
+    RunStopParams, RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, TaskApplyParams,
+    TaskApplyResult, TaskUnrecordedParams, TaskUnrecordedResult,
 };
 use collide_core::provider::ApplyParams;
 use collide_host::auth::{Desks, ProcessTree};
@@ -1169,7 +1171,23 @@ fn desk_task_apply_writing_to_main_checkout_is_not_flagged() {
     let provider_src = include_str!("fixtures/corpus_pack_provider.mjs")
         .replace("__SOURCE__", "files")
         .replace("__WATCH__", "false")
-        .replace("__PAGE__", "100");
+        .replace("__PAGE__", "100")
+        .replace(
+            "const CATEGORY = { todo: 'ready', doing: 'active', done: 'done' }",
+            "const CATEGORY = { todo: 'ready', doing: 'active', review: 'review', dropped: 'dropped', done: 'done' }",
+        )
+        .replace(
+            "    { name: 'doing', category: 'active' },\n",
+            "    { name: 'doing', category: 'active' },\n    { name: 'review', category: 'review' },\n    { name: 'dropped', category: 'dropped' },\n",
+        )
+        .replace(
+            "  data.status = params.args.status",
+            "  data.status = params.args.status ?? BASE.statuses.find((s) => s.category === params.args.category)?.name",
+        );
+    fixture.write_user(
+        "models.yaml",
+        "tools:\n  claude:\n    fast: { name: haiku }\n    strong: { name: opus }\n",
+    );
     fixture.write(
         ".collide/packs/quay/pack.yaml",
         "apiVersion: collide/v0\nname: quay\nversion: 1.0.0\nproviders:\n  files: { script: providers/files.mjs }\n",
@@ -1276,6 +1294,474 @@ fn desk_task_apply_writing_to_main_checkout_is_not_flagged() {
     assert!(
         checkout_events(&fixture, &board).is_empty(),
         "desk task.apply write in main checkout was falsely flagged: {:?}",
+        checkout_events(&fixture, &board)
+    );
+}
+
+fn setup_file_pack_repo(fixture: &Fixture, board: &str, extra_pack_yaml: &str, extra_workflow: Option<(&str, &str)>) {
+    if let Some(message) = common::node_missing_message(&std::env::var_os("PATH").unwrap_or_default()) {
+        panic!("{message}");
+    }
+    let provider_src = include_str!("fixtures/corpus_pack_provider.mjs")
+        .replace("__SOURCE__", "files")
+        .replace("__WATCH__", "false")
+        .replace("__PAGE__", "100")
+        .replace(
+            "const CATEGORY = { todo: 'ready', doing: 'active', done: 'done' }",
+            "const CATEGORY = { todo: 'ready', doing: 'active', review: 'review', dropped: 'dropped', done: 'done' }",
+        )
+        .replace(
+            "    { name: 'doing', category: 'active' },\n",
+            "    { name: 'doing', category: 'active' },\n    { name: 'review', category: 'review' },\n    { name: 'dropped', category: 'dropped' },\n",
+        )
+        .replace(
+            "  data.status = params.args.status",
+            "  data.status = params.args.status ?? BASE.statuses.find((s) => s.category === params.args.category)?.name",
+        );
+    fixture.write_user(
+        "models.yaml",
+        "tools:\n  claude:\n    fast: { name: haiku }\n    strong: { name: opus }\n",
+    );
+    let pack_yaml = format!(
+        "apiVersion: collide/v0\nname: quay\nversion: 1.0.0\nproviders:\n  files: {{ script: providers/files.mjs }}\n{extra_pack_yaml}"
+    );
+    fixture.write(".collide/packs/quay/pack.yaml", &pack_yaml);
+    fixture.write(".collide/packs/quay/providers/files.mjs", &provider_src);
+    if let Some((path, content)) = extra_workflow {
+        fixture.write(path, content);
+    }
+    fixture.write(
+        ".collide/board.yaml",
+        "packs:\n  - source: repo:.collide/packs/quay\n",
+    );
+    fixture.write(
+        "tasks/1.json",
+        r#"{"short":"1","title":"One","status":"todo","version":"v1","kind":"task"}"#,
+    );
+    fixture.commit();
+    common::plan_rig::trust(fixture, board);
+    common::plan_rig::list_until(fixture, board, "files task listed", |list| {
+        list.tasks.iter().any(|t| t.key == "files:1")
+    });
+}
+
+fn open_desk_for_test(
+    fixture: &Fixture,
+    board: &str,
+    cleanup: &mut CleanupGuard,
+) -> (DeskOpenResult, collide_host::owner_client::OwnerClient, String, String) {
+    let desk: DeskOpenResult = fixture
+        .client()
+        .call(
+            "desk.open",
+            &DeskOpenParams {
+                board: board.to_string(),
+            },
+            Some(ANSWER),
+        )
+        .expect("desk opens");
+    let key = collide_host::phases::PhaseKey::new(&desk.run, &desk.phase).unwrap();
+    let phases = fixture.daemon.phases();
+    let mut shim_pid = None;
+    wait_until("desk shim started", ANSWER, || {
+        shim_pid = phases.shim_pid(&key);
+        shim_pid.is_some()
+    });
+    cleanup.push(
+        shim_pid.unwrap(),
+        fixture.daemon.paths().runs_dir.join(&desk.run).join(&desk.phase),
+    );
+    let (mut term_client, terminal, mut shown) = connect_desk_terminal(fixture, &desk);
+    wait_for_ready(&mut term_client, &mut shown);
+    (desk, term_client, terminal, shown)
+}
+
+// F11
+#[test]
+fn move_task_non_done_on_main_checkout_is_not_flagged() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(
+        desks.clone(),
+        as_desk.clone(),
+        |_| {},
+    ));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    setup_file_pack_repo(&fixture, &board, "", None);
+
+    let mut cleanup = CleanupGuard(Vec::new());
+    let (_desk, mut term_client, terminal, mut shown) =
+        open_desk_for_test(&fixture, &board, &mut cleanup);
+
+    // Start a default quick run on files:1, stop it, then discard its Review item.
+    // Discard unconditionally calls DaemonTaskOps::move_task(..., Category::Dropped, ...) — a non-Done transition.
+    let started: RunStartResult = fixture
+        .client()
+        .call(
+            "run.start",
+            &RunStartParams {
+                board: board.clone(),
+                tasks: vec!["files:1".to_string()],
+                workflow: None,
+                line: None,
+                launch: BTreeMap::new(),
+                profile: None,
+                view: None,
+                mode: RunMode::Headless,
+                budget_usd: None,
+                guard_mode: None,
+                presence: Default::default(),
+                approved_external: Vec::new(),
+            },
+            Some(ANSWER),
+        )
+        .expect("run.start rpc succeeds");
+    let run = match started {
+        RunStartResult::Started { run } => run,
+        RunStartResult::Refused { problems } => {
+            panic!("expected run.start to succeed for F11, got refused: {problems:?}");
+        }
+    };
+    let _: serde_json::Value = fixture
+        .client()
+        .call(
+            "run.stop",
+            &RunStopParams {
+                run: run.clone(),
+                grace_secs: Some(1),
+            },
+            Some(ANSWER),
+        )
+        .expect("run.stop succeeds");
+
+    let mut review_item = None;
+    wait_until("stopped run posts Review item", ANSWER, || {
+        let list: QueueListResult = fixture
+            .client()
+            .call(
+                "queue.list",
+                &QueueListParams {
+                    board: Some(board.clone()),
+                    run: Some(run.clone()),
+                    kinds: vec![QueueKind::Review],
+                },
+                Some(ANSWER),
+            )
+            .expect("queue.list succeeds");
+        review_item = list.items.into_iter().next().map(|i| i.id);
+        review_item.is_some()
+    });
+    let answer: QueueAnswerResult = fixture
+        .client()
+        .call(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: review_item.unwrap(),
+                answer: QueueAnswer::Discard {},
+            },
+            Some(ANSWER),
+        )
+        .expect("queue.answer discard succeeds");
+    assert!(
+        matches!(
+            answer,
+            QueueAnswerResult::Done {} | QueueAnswerResult::Discarded { .. }
+        ),
+        "unexpected discard result: {answer:?}"
+    );
+
+    let content = fs::read_to_string(work.join("tasks/1.json")).unwrap();
+    assert!(
+        content.contains("\"dropped\""),
+        "expected move_task(Dropped) to update tasks/1.json to dropped, got: {content}"
+    );
+    let report = fixture.daemon.check_desk_turn(&board).unwrap();
+    assert!(
+        report.is_empty(),
+        "non-Done move_task write in main checkout was falsely flagged: {report:?}"
+    );
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "non-Done move_task emitted checkout event: {:?}",
+        checkout_events(&fixture, &board)
+    );
+}
+
+// F12 (explicit checkout pointing at main checkout)
+#[test]
+fn task_apply_with_explicit_main_checkout_is_not_flagged() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(
+        desks.clone(),
+        as_desk.clone(),
+        |_| {},
+    ));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    setup_file_pack_repo(&fixture, &board, "", None);
+
+    let mut cleanup = CleanupGuard(Vec::new());
+    let (_desk, mut term_client, terminal, mut shown) =
+        open_desk_for_test(&fixture, &board, &mut cleanup);
+
+    // Explicitly pass the board's main checkout path as caller-supplied `checkout` (as Person).
+    let mut args = BTreeMap::new();
+    args.insert("status".to_string(), serde_json::json!("doing"));
+    let applied: TaskApplyResult = fixture
+        .client()
+        .call(
+            "task.apply",
+            &TaskApplyParams {
+                board: board.clone(),
+                source: Some("files".to_string()),
+                commit: false,
+                apply: ApplyParams {
+                    actor: None,
+                    op: "setStatus".to_string(),
+                    id: Some("1".to_string()),
+                    version: Some("v1".to_string()),
+                    args,
+                    checkout: Some(work.to_string_lossy().into_owned()),
+                },
+            },
+            Some(ANSWER),
+        )
+        .expect("task.apply with explicit main checkout succeeds");
+    assert!(
+        matches!(
+            applied.result,
+            Some(collide_core::provider::ApplyResult::Ok { .. })
+        ),
+        "unexpected task.apply result: {applied:?}"
+    );
+    assert!(
+        fs::read_to_string(work.join("tasks/1.json"))
+            .unwrap()
+            .contains("\"doing\"")
+    );
+
+    // Explicit checkout must preserve existing task.unrecorded semantics (not queued as unrecorded).
+    let unrec: TaskUnrecordedResult = fixture
+        .client()
+        .call(
+            "task.unrecorded",
+            &TaskUnrecordedParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .expect("task.unrecorded succeeds");
+    assert!(
+        unrec.files.is_empty(),
+        "explicit checkout write should not enter task.unrecorded: {:?}",
+        unrec.files
+    );
+
+    let report = fixture.daemon.check_desk_turn(&board).unwrap();
+    assert!(
+        report.is_empty(),
+        "explicit main-checkout task.apply was falsely flagged: {report:?}"
+    );
+
+    // Repeat as Caller::Desk with explicit checkout (setting status to done).
+    as_desk.store(true, Ordering::SeqCst);
+    let mut args2 = BTreeMap::new();
+    args2.insert("status".to_string(), serde_json::json!("done"));
+    let applied2: TaskApplyResult = fixture
+        .client()
+        .call(
+            "task.apply",
+            &TaskApplyParams {
+                board: board.clone(),
+                source: Some("files".to_string()),
+                commit: false,
+                apply: ApplyParams {
+                    actor: None,
+                    op: "setStatus".to_string(),
+                    id: Some("1".to_string()),
+                    version: Some("v2".to_string()),
+                    args: args2,
+                    checkout: Some(work.to_string_lossy().into_owned()),
+                },
+            },
+            Some(ANSWER),
+        )
+        .expect("desk task.apply with explicit main checkout succeeds");
+    as_desk.store(false, Ordering::SeqCst);
+    assert!(matches!(
+        applied2.result,
+        Some(collide_core::provider::ApplyResult::Ok { .. })
+    ));
+    assert!(
+        fs::read_to_string(work.join("tasks/1.json"))
+            .unwrap()
+            .contains("\"done\"")
+    );
+
+    let report2 = fixture.daemon.check_desk_turn(&board).unwrap();
+    assert!(
+        report2.is_empty(),
+        "desk explicit main-checkout task.apply was falsely flagged: {report2:?}"
+    );
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(checkout_events(&fixture, &board).is_empty());
+}
+
+// F12 (write_and_commit when record_touched fails after writing)
+#[test]
+fn write_and_commit_failure_on_main_checkout_is_not_flagged() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(
+        desks.clone(),
+        as_desk.clone(),
+        |_| {},
+    ));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    let workflow_yaml = "\
+workflows:
+  commit_start:
+    on_start: [{ op: setStatus, args: { category: active } }]
+    phases:
+      make: { role: collide/builder, prompt: make }
+";
+    setup_file_pack_repo(&fixture, &board, workflow_yaml, None);
+
+    let mut cleanup = CleanupGuard(Vec::new());
+    let (_desk, _term_client, _terminal, _shown) =
+        open_desk_for_test(&fixture, &board, &mut cleanup);
+
+    // Create .git/index.lock so guard.blocked() is None (write proceeds) while record_touched fails.
+    let head_before = git(&work, &["rev-parse", "HEAD"]);
+    let index_lock = work.join(".git/index.lock");
+    fs::write(&index_lock, "held").unwrap();
+
+    let started: RunStartResult = fixture
+        .client()
+        .call(
+            "run.start",
+            &RunStartParams {
+                board: board.clone(),
+                tasks: vec!["files:1".to_string()],
+                workflow: Some("quay/commit_start".to_string()),
+                line: None,
+                launch: BTreeMap::new(),
+                profile: None,
+                view: None,
+                mode: RunMode::Headless,
+                budget_usd: None,
+                guard_mode: None,
+                presence: Default::default(),
+                approved_external: Vec::new(),
+            },
+            Some(ANSWER),
+        )
+        .expect("run.start rpc succeeds");
+    let run = match started {
+        RunStartResult::Started { run } => run,
+        RunStartResult::Refused { problems } => {
+            panic!("expected run.start to succeed for F11, got refused: {problems:?}");
+        }
+    };
+    let content = fs::read_to_string(work.join("tasks/1.json")).unwrap();
+    let head_after = git(&work, &["rev-parse", "HEAD"]);
+    let task_status = git(&work, &["status", "--porcelain", "tasks/1.json"]);
+    let _ = fs::remove_file(&index_lock);
+    let report_before_stop = fixture.daemon.check_desk_turn(&board).unwrap();
+    let _: serde_json::Value = fixture
+        .client()
+        .call(
+            "run.stop",
+            &RunStopParams {
+                run,
+                grace_secs: Some(1),
+            },
+            Some(ANSWER),
+        )
+        .expect("run.stop succeeds");
+
+    // The file was written by apply_and_record, and commit_write failed to commit it.
+    assert!(
+        content.contains("\"doing\""),
+        "expected write_and_commit to leave tasks/1.json written, got: {content}"
+    );
+    assert_eq!(
+        head_after, head_before,
+        "expected record_touched to fail and leave HEAD unchanged"
+    );
+    assert!(
+        !task_status.is_empty(),
+        "expected tasks/1.json to remain uncommitted in the main checkout"
+    );
+
+    assert!(
+        report_before_stop.is_empty(),
+        "uncommitted write_and_commit file after record_touched failure was falsely flagged: {report_before_stop:?}"
+    );
+}
+
+// F13
+#[test]
+fn board_promote_ruling_record_failure_is_not_flagged() {
+    let desks: Arc<Desks> = Arc::default();
+    let as_desk = Arc::new(AtomicBool::new(false));
+    let fixture = Fixture::with_options(configure_fake_desk(desks, as_desk, |_| {}));
+    let board = fixture.board();
+    let work = fixture.repo.work().to_path_buf();
+    let mut cleanup = CleanupGuard(Vec::new());
+    let (_desk, mut term_client, terminal, mut shown) =
+        open_desk_for_test(&fixture, &board, &mut cleanup);
+
+    // Force record_touched to fail after promote_to_instructions writes AGENTS.md.
+    let index_lock = work.join(".git/index.lock");
+    fs::write(&index_lock, "held").unwrap();
+
+    let err = fixture
+        .client()
+        .call::<_, BoardPromoteRulingResult>(
+            "board.promote_ruling",
+            &BoardPromoteRulingParams {
+                board: board.clone(),
+                file: "AGENTS.md".to_string(),
+                rule: "Keep uncommitted writes registered.".to_string(),
+                source: Some("review-f13".to_string()),
+                commit: true,
+            },
+            Some(ANSWER),
+        )
+        .expect_err("promote_ruling should return CONFLICT when record_touched fails");
+    let _ = fs::remove_file(&index_lock);
+
+    assert!(
+        matches!(
+            &err,
+            collide_host::owner_client::ClientError::Rpc(rpc)
+                if rpc.code == collide_core::owner::code::CONFLICT
+        ),
+        "unexpected error: {err:?}"
+    );
+    assert!(
+        fs::read_to_string(work.join("AGENTS.md"))
+            .unwrap()
+            .contains("Keep uncommitted writes registered.")
+    );
+
+    let report = fixture.daemon.check_desk_turn(&board).unwrap();
+    assert!(
+        report.is_empty(),
+        "board.promote_ruling write after record_touched failure was falsely flagged: {report:?}"
+    );
+    send_and_wait(&mut term_client, &terminal, &mut shown, "noop", "noopdone;");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        checkout_events(&fixture, &board).is_empty(),
+        "board.promote_ruling failure emitted checkout event: {:?}",
         checkout_events(&fixture, &board)
     );
 }

@@ -2058,6 +2058,7 @@ fn apply_queued(shared: &Shared, write: QueuedWrite) -> Applied {
     {
         return Applied::Problem(error.to_string());
     }
+    let _watch_guard = shared.desk_mutation_gate.enter(&write.checkout);
     match apply_and_record(
         shared,
         &write.board,
@@ -2086,9 +2087,7 @@ fn remember_unrecorded(shared: &Shared, board: &str, files: &[String]) {
         .map_err(|error| error.message)
         .and_then(|root| {
             crate::unrecorded::add(data_dir, board, Path::new(&root), files)
-                .map_err(|error| error.to_string())?;
-            shared.note_own_write(Path::new(&root), files);
-            Ok(())
+                .map_err(|error| error.to_string())
         });
     if let Err(error) = added {
         shared.log.line(&format!(
@@ -2225,6 +2224,7 @@ fn write_and_commit(
             ));
         }
         check_ref(&checkout, &commit.line).map_err(|error| error.to_string())?;
+        let _watch_guard = shared.desk_mutation_gate.enter(&checkout);
         let result = apply_and_record(shared, board, actor, source, apply)
             .map_err(|error| source_failed(error).message)?;
         commit_write(shared, &checkout, &result, &commit);
@@ -4164,7 +4164,7 @@ impl BoardTaskOps for DaemonTaskOps {
 
     fn move_task(
         &self,
-        phases: &Phases,
+        _phases: &Phases,
         board: &str,
         key: &str,
         category: Category,
@@ -4220,25 +4220,10 @@ impl BoardTaskOps for DaemonTaskOps {
             };
             return write_and_commit(&shared, board, actor, &source, &apply, commit, true);
         }
-        let params = told_who_asked(&shared, &actor, &apply);
-        let applied = source
-            .apply(&params)
+        let applied = apply_and_record(&shared, board, actor, &source, &apply)
             .map_err(|e| source_failed(e).message)?;
         match applied {
-            ApplyResult::Ok { items, .. } => {
-                for effect in &items {
-                    let written = phases.append_event(
-                        actor.clone(),
-                        changed_event(source_name, effect, source.write_cause(), None),
-                    );
-                    if let Err(error) = written {
-                        shared.log.line(&format!(
-                            "run {run}: the change of {key} was written but its event was not: {error}"
-                        ));
-                    }
-                }
-                Ok(())
-            }
+            ApplyResult::Ok { .. } => Ok(()),
             ApplyResult::Refused { message } => Err(message),
             ApplyResult::Conflict { .. } => Err(format!("{key} changed under the run")),
         }
@@ -7708,12 +7693,19 @@ fn board_promote_ruling(
         record_commit: params.commit,
     })
     .map_err(|error| {
+        if let PromoteError::RecordFailed {
+            written_rel_path: Some(rel),
+            ..
+        } = &error
+        {
+            shared.note_own_write(&repo_root, std::slice::from_ref(rel));
+        }
         let code = match &error {
             PromoteError::EmptyRule
             | PromoteError::BadTargetPath { .. }
             | PromoteError::SymlinkRefused(_) => code::INVALID_PARAMS,
             PromoteError::NotPerson => code::NOT_PERMITTED,
-            PromoteError::RecordFailed(_) => code::CONFLICT,
+            PromoteError::RecordFailed { .. } => code::CONFLICT,
             PromoteError::Io(_) => code::INTERNAL_ERROR,
         };
         RpcError::new(code, error.to_string())
@@ -9485,6 +9477,7 @@ fn write(
                     .map_err(|message| RpcError::new(code::INTERNAL_ERROR, message))
             }
             Ok(None) => {
+                let _watch_guard = shared.desk_mutation_gate.enter(&checkout);
                 let result = apply_and_record(shared, board, actor, source, apply)
                     .map_err(source_failed)?;
                 if shared.guard.live().has_at_root(&checkout) {
@@ -9525,10 +9518,16 @@ fn apply_and_record(
     source: &Source,
     apply: &ApplyParams,
 ) -> Result<ApplyResult, SourceError> {
-    let main_root = if source.checkout_of(apply).is_none() {
-        board_root(shared, board).ok().map(PathBuf::from)
-    } else {
-        None
+    let explicit_checkout = source.checkout_of(apply);
+    let board_main_root = board_root(shared, board).ok().map(PathBuf::from);
+    let main_root = match (explicit_checkout, board_main_root) {
+        (None, Some(root)) => Some(root),
+        (Some(path), Some(root))
+            if write_guard::canonical(Path::new(path)) == write_guard::canonical(&root) =>
+        {
+            Some(root)
+        }
+        _ => None,
     };
     let _watch_guard = main_root
         .as_deref()
@@ -9540,16 +9539,16 @@ fn apply_and_record(
         task, items, files, ..
     } = &result
     {
-        if source.checkout_of(apply).is_none() {
-            if actor.kind == ActorKind::Person {
-                remember_unrecorded(shared, board, files);
-            } else if !files.is_empty() {
-                match main_root.as_deref() {
-                    Some(root) => shared.note_own_write(root, files),
-                    None => shared.log.line(&format!(
-                        "board {board}: could not note own write for Desk watch: board root unavailable"
-                    )),
-                }
+        if explicit_checkout.is_none() && actor.kind == ActorKind::Person {
+            remember_unrecorded(shared, board, files);
+        }
+        if !files.is_empty() {
+            match main_root.as_deref() {
+                Some(root) => shared.note_own_write(root, files),
+                None if explicit_checkout.is_none() => shared.log.line(&format!(
+                    "board {board}: could not note own write for Desk watch: board root unavailable"
+                )),
+                None => {}
             }
         }
         for effect in items {
