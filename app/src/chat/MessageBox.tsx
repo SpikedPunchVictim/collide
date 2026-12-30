@@ -10,6 +10,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -28,6 +29,17 @@ import {
 } from './attachments.ts'
 import { AttachmentChip } from './AttachmentChip.tsx'
 import { Icon } from './Icon.tsx'
+import { MentionPicker } from './MentionPicker.tsx'
+import {
+  adjustMentionSpans,
+  applyMention,
+  filterMentions,
+  findMentionQuery,
+  type MentionItem,
+  type MentionSpan,
+  type MessageSegment,
+  resolveMentions,
+} from './mentions.ts'
 import {
   buildMessage,
   type FoldedPaste,
@@ -57,8 +69,15 @@ export interface MessageBoxProps {
   onDraft: (draft: string) => void
   /** Sends the words. The page clears the draft once it has them. */
   onSend: (text: string) => SendResult
-  /** Sends the whole text, any folded paste chips, and any attached files or pictures. */
-  onSendParts?: (full: string, parts: SentPasteParts, attachments: readonly ChatAttachment[]) => SendResult
+  /** Sends the whole text, any folded paste chips, any attached files or pictures, and any picked mention segments. */
+  onSendParts?: (
+    full: string,
+    parts: SentPasteParts,
+    attachments: readonly ChatAttachment[],
+    segments?: readonly MessageSegment[],
+  ) => SendResult
+  /** Things the person can mention with `@`: tasks, runs, and files. */
+  mentions?: readonly MentionItem[]
   /** Reports whether folded paste chips or attachments are currently in the box. */
   onPastesChange?: (hasPastes: boolean) => void
   /** Optional ref assigned a callback so a parent container (such as the whole chat) can hand dropped files in. */
@@ -76,18 +95,23 @@ export function MessageBox({
   onDraft,
   onSend,
   onSendParts,
+  mentions,
   onPastesChange,
   dropFilesRef,
   onKeyDown,
   children,
 }: MessageBoxProps) {
   const inputId = useId()
+  const mentionListId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nextPasteId = useRef(0)
   const nextAttachmentId = useRef(0)
   const nextRefusedId = useRef(0)
   const pastesRef = useRef<readonly FoldedPaste[]>([])
   const attachmentsRef = useRef<readonly ChatAttachment[]>([])
+  const mentionSpansRef = useRef<readonly MentionSpan[]>([])
+  const ownDraftRef = useRef<string | null>(null)
+  const pendingCaretRef = useRef<number | null>(null)
   const handedOffPreviewsRef = useRef<Set<string>>(new Set())
   const mountedRef = useRef(true)
   const onPastesChangeRef = useRef(onPastesChange)
@@ -95,6 +119,7 @@ export function MessageBox({
   const awaitingClearRef = useRef<{
     pasteIds: ReadonlySet<string>
     attachmentIds: ReadonlySet<string>
+    mentionSpans: ReadonlySet<MentionSpan>
   } | null>(null)
   const [focused, setFocused] = useState(false)
   const [large, setLarge] = useState(false)
@@ -102,9 +127,84 @@ export function MessageBox({
   const [pastes, setPastes] = useState<readonly FoldedPaste[]>([])
   const [attachments, setAttachments] = useState<readonly ChatAttachment[]>([])
   const [refused, setRefused] = useState<readonly RefusedAttachment[]>([])
+  const [mentionSpans, setMentionSpans] = useState<readonly MentionSpan[]>([])
+  const [caret, setCaret] = useState<{ start: number; hasSelection: boolean }>({ start: 0, hasSelection: false })
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null)
+  const [activeMentionIndex, setActiveMentionIndex] = useState(0)
   const message = buildMessage(draft, pastes)
   const hasContent = message.full !== '' || attachments.length > 0
   const open = focused || large || hasContent || refused.length > 0
+
+  const updateMentionSpans = useCallback((next: readonly MentionSpan[]) => {
+    mentionSpansRef.current = next
+    setMentionSpans(next)
+  }, [])
+
+  const mentionQuery = useMemo(
+    () =>
+      mentions === undefined || !focused || caret.hasSelection
+        ? null
+        : findMentionQuery(draft, caret.start, mentionSpans),
+    [mentions, focused, caret, draft, mentionSpans],
+  )
+  const pickerOpen = mentionQuery !== null && dismissedAt !== mentionQuery.start
+  const filteredMentions = useMemo(
+    () => (pickerOpen && mentions !== undefined ? filterMentions(mentions, mentionQuery.query) : []),
+    [pickerOpen, mentions, mentionQuery],
+  )
+  const safeActiveMentionIndex =
+    filteredMentions.length === 0 ? 0 : Math.min(activeMentionIndex, filteredMentions.length - 1)
+  const mentionTriggerKey = mentionQuery === null ? null : `${mentionQuery.start}:${mentionQuery.query}`
+  const prevMentionTriggerKeyRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (prevMentionTriggerKeyRef.current !== mentionTriggerKey) {
+      prevMentionTriggerKeyRef.current = mentionTriggerKey
+      setActiveMentionIndex(0)
+      if (mentionQuery === null) setDismissedAt(null)
+    }
+  }, [mentionTriggerKey, mentionQuery])
+
+  const lastDraftRef = useRef(draft)
+  useLayoutEffect(() => {
+    const changed = lastDraftRef.current !== draft
+    lastDraftRef.current = draft
+    if (changed && draft !== ownDraftRef.current) {
+      if (mentionSpansRef.current.length > 0) updateMentionSpans([])
+      setDismissedAt(null)
+    }
+    ownDraftRef.current = null
+    const nextCaret = pendingCaretRef.current
+    if (nextCaret !== null) {
+      pendingCaretRef.current = null
+      const el = inputRef.current
+      if (el !== null && document.activeElement === el) {
+        const clamped = Math.min(nextCaret, draft.length)
+        el.setSelectionRange(clamped, clamped)
+      }
+    }
+  }, [draft, updateMentionSpans])
+
+  const syncCaret = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0
+    const hasSelection = (el.selectionEnd ?? start) !== start
+    setCaret((prev) =>
+      prev.start === start && prev.hasSelection === hasSelection ? prev : { start, hasSelection },
+    )
+  }
+
+  const pickMention = (item: MentionItem) => {
+    if (mentionQuery === null) return
+    const applied = applyMention(draft, mentionQuery, item, mentionSpansRef.current)
+    awaitingClearRef.current = null
+    updateMentionSpans(applied.spans)
+    ownDraftRef.current = applied.draft
+    pendingCaretRef.current = applied.caret
+    setCaret({ start: applied.caret, hasSelection: false })
+    setDismissedAt(null)
+    setActiveMentionIndex(0)
+    onDraft(applied.draft)
+    inputRef.current?.focus()
+  }
 
   const reportChips = useCallback(() => {
     onPastesChangeRef.current?.(pastesRef.current.length > 0 || attachmentsRef.current.length > 0)
@@ -253,7 +353,12 @@ export function MessageBox({
   }, [])
 
   const clearSent = useCallback(
-    (sentPasteIds: ReadonlySet<string>, sentAttachmentIds: ReadonlySet<string>, keepPreviews: boolean) => {
+    (
+      sentPasteIds: ReadonlySet<string>,
+      sentAttachmentIds: ReadonlySet<string>,
+      sentMentionSpans: ReadonlySet<MentionSpan>,
+      keepPreviews: boolean,
+    ) => {
       if (sentPasteIds.size > 0) updatePastes((prev) => prev.filter((item) => !sentPasteIds.has(item.id)))
       if (sentAttachmentIds.size > 0) {
         updateAttachments((prev) => {
@@ -265,27 +370,35 @@ export function MessageBox({
           return prev.filter((item) => !sentAttachmentIds.has(item.id))
         })
       }
+      if (sentMentionSpans.size > 0) {
+        updateMentionSpans(mentionSpansRef.current.filter((span) => !sentMentionSpans.has(span)))
+      }
+      setDismissedAt(null)
       setRefused([])
       setLarge(false)
     },
-    [updatePastes, updateAttachments],
+    [updatePastes, updateAttachments, updateMentionSpans],
   )
 
   useLayoutEffect(() => {
     if (draft !== '' || awaitingClearRef.current === null) return
     const pending = awaitingClearRef.current
     awaitingClearRef.current = null
-    clearSent(pending.pasteIds, pending.attachmentIds, onSendParts !== undefined)
+    clearSent(pending.pasteIds, pending.attachmentIds, pending.mentionSpans, onSendParts !== undefined)
   }, [draft, clearSent, onSendParts])
 
   const send = () => {
     if (!hasContent) return
     const sentPastes = pastesRef.current
     const sentAttachments = attachmentsRef.current
+    const sentSpans = mentionSpansRef.current
     const sentPasteIds = new Set(sentPastes.map((item) => item.id))
     const sentAttachmentIds = new Set(sentAttachments.map((item) => item.id))
+    const sentMentionSpans = new Set(sentSpans)
     const sentDraft = draft
-    const parts: SentPasteParts = { body: message.body, pastes: sentPastes }
+    const resolved = resolveMentions(draft, sentSpans)
+    const outgoing = buildMessage(resolved.text, sentPastes)
+    const parts: SentPasteParts = { body: outgoing.body, pastes: sentPastes }
     const keepPreviews = onSendParts !== undefined
     const batchPreviews = sentAttachments
       .map((item) => item.previewUrl)
@@ -300,7 +413,10 @@ export function MessageBox({
     markHandedOff()
     let result: SendResult
     try {
-      result = onSendParts !== undefined ? onSendParts(message.full, parts, sentAttachments) : onSend(message.full)
+      result =
+        onSendParts !== undefined
+          ? onSendParts(outgoing.full, parts, sentAttachments, resolved.segments)
+          : onSend(outgoing.full)
     } catch {
       unmarkHandedOff()
       return
@@ -313,7 +429,7 @@ export function MessageBox({
             unmarkHandedOff()
             return
           }
-          clearSent(sentPasteIds, sentAttachmentIds, keepPreviews)
+          clearSent(sentPasteIds, sentAttachmentIds, sentMentionSpans, keepPreviews)
         },
         () => {
           unmarkHandedOff()
@@ -325,11 +441,15 @@ export function MessageBox({
       return
     } else if (result === true || sentDraft === '') {
       awaitingClearRef.current = null
-      clearSent(sentPasteIds, sentAttachmentIds, keepPreviews)
+      clearSent(sentPasteIds, sentAttachmentIds, sentMentionSpans, keepPreviews)
     } else {
       // Void-returning callers clear the draft on accept (synchronously or later). Keep chips until draft clears,
       // unless the user edits the draft or chips first.
-      awaitingClearRef.current = { pasteIds: sentPasteIds, attachmentIds: sentAttachmentIds }
+      awaitingClearRef.current = {
+        pasteIds: sentPasteIds,
+        attachmentIds: sentAttachmentIds,
+        mentionSpans: sentMentionSpans,
+      }
     }
     inputRef.current?.focus()
   }
@@ -377,7 +497,12 @@ export function MessageBox({
   const unfold = (paste: FoldedPaste) => {
     awaitingClearRef.current = null
     updatePastes((prev) => prev.filter((item) => item.id !== paste.id))
-    onDraft(unfoldPaste(draft, paste))
+    const nextDraft = unfoldPaste(draft, paste)
+    if (mentionSpansRef.current.length > 0) {
+      updateMentionSpans(adjustMentionSpans(draft, nextDraft, mentionSpansRef.current))
+      ownDraftRef.current = nextDraft
+    }
+    onDraft(nextDraft)
     inputRef.current?.focus()
   }
 
@@ -404,6 +529,40 @@ export function MessageBox({
 
   const typed = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return
+    if (pickerOpen && mentionQuery !== null) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setDismissedAt(mentionQuery.start)
+        return
+      }
+      if (event.key === 'ArrowDown' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+        if (filteredMentions.length > 0) {
+          event.preventDefault()
+          setActiveMentionIndex((safeActiveMentionIndex + 1) % filteredMentions.length)
+        }
+        return
+      }
+      if (event.key === 'ArrowUp' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+        if (filteredMentions.length > 0) {
+          event.preventDefault()
+          setActiveMentionIndex((safeActiveMentionIndex - 1 + filteredMentions.length) % filteredMentions.length)
+        }
+        return
+      }
+      if (
+        (event.key === 'Enter' || event.key === 'Tab') &&
+        !event.shiftKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        filteredMentions.length > 0
+      ) {
+        event.preventDefault()
+        pickMention(filteredMentions[safeActiveMentionIndex]!)
+        return
+      }
+    }
     onKeyDown?.(event)
     if (event.defaultPrevented) return
     if (event.key === 'Escape' && large) {
@@ -454,7 +613,7 @@ export function MessageBox({
       {/* The frame is the box: a press beside the buttons types too. */}
       <div
         className={cn(
-          'flex min-h-0 flex-1 cursor-text flex-col rounded-md border border-input bg-card focus-within:border-primary focus-within:ring-3 focus-within:ring-focus-glow',
+          'relative flex min-h-0 flex-1 cursor-text flex-col rounded-md border border-input bg-card focus-within:border-primary focus-within:ring-3 focus-within:ring-focus-glow',
           dragOver && 'border-primary ring-3 ring-focus-glow',
         )}
         onFocus={() => setFocused(true)}
@@ -462,11 +621,22 @@ export function MessageBox({
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
         }}
         onMouseDown={(event) => {
-          if (event.target instanceof Element && event.target.closest('button, textarea, pre') !== null) return
+          if (event.target instanceof Element && event.target.closest('button, textarea, pre, [role="listbox"]') !== null) {
+            return
+          }
           event.preventDefault()
           inputRef.current?.focus()
         }}
       >
+        {pickerOpen && (
+          <MentionPicker
+            id={mentionListId}
+            items={filteredMentions}
+            activeIndex={safeActiveMentionIndex}
+            onHighlight={setActiveMentionIndex}
+            onPick={pickMention}
+          />
+        )}
         {(pastes.length > 0 || attachments.length > 0) && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-2">
             {attachments.map((attachment) => (
@@ -492,10 +662,25 @@ export function MessageBox({
           rows={1}
           value={draft}
           placeholder={hint}
+          aria-autocomplete={mentions !== undefined ? 'list' : undefined}
+          aria-controls={pickerOpen ? mentionListId : undefined}
+          aria-activedescendant={
+            pickerOpen && filteredMentions.length > 0 ? `${mentionListId}-${safeActiveMentionIndex}` : undefined
+          }
           onChange={(event) => {
+            const el = event.target
+            const nextDraft = el.value
             awaitingClearRef.current = null
-            onDraft(event.target.value)
+            if (mentionSpansRef.current.length > 0) {
+              updateMentionSpans(adjustMentionSpans(draft, nextDraft, mentionSpansRef.current))
+            }
+            ownDraftRef.current = nextDraft
+            syncCaret(el)
+            onDraft(nextDraft)
           }}
+          onSelect={(event) => syncCaret(event.currentTarget)}
+          onClick={(event) => syncCaret(event.currentTarget)}
+          onKeyUp={(event) => syncCaret(event.currentTarget)}
           onPaste={pasted}
           onKeyDown={typed}
           className="chat-input w-full min-w-0 flex-auto resize-none bg-transparent px-3 pt-2 pb-0.5 text-base outline-none placeholder:text-muted-foreground"

@@ -31,6 +31,8 @@ import {
 } from './attachments.ts'
 import { AttachmentChip } from './AttachmentChip.tsx'
 import { Icon } from './Icon.tsx'
+import { MentionChip } from './MentionPicker.tsx'
+import type { MentionItem, MessageSegment } from './mentions.ts'
 import { isPromiseLike, MessageBox, type SendResult } from './MessageBox.tsx'
 import { buildMessage, type SentPasteParts } from './paste.ts'
 import { PasteChip } from './PasteChip.tsx'
@@ -46,6 +48,10 @@ export interface ChatProps {
   onDraft: (draft: string) => void
   /** Sends the person's words and any attached files or pictures. The page clears the draft once it has them. */
   onSend: (text: string, attachments?: readonly ChatAttachment[]) => SendResult
+  /** Things the person can mention with `@`: tasks, runs, and files. */
+  mentions?: readonly MentionItem[]
+  /** Called when the person presses a mention in a sent message. */
+  onOpenMention?: (mention: MentionItem) => void
   /** The page's own actions under a reply. */
   actions?: (turn: ChatTurn) => ReactNode
   /** What a conversation with no message shows. */
@@ -79,6 +85,7 @@ interface RecallState {
 
 interface SentMessageParts extends SentPasteParts {
   readonly attachments: readonly ChatAttachment[]
+  readonly segments?: readonly MessageSegment[]
 }
 
 const matchingSentParts = (
@@ -86,7 +93,7 @@ const matchingSentParts = (
   mine: string | null,
 ): SentMessageParts | undefined => {
   if (parts === undefined || mine === null) return undefined
-  if (parts.pastes.length === 0 && parts.attachments.length === 0) return undefined
+  if (parts.pastes.length === 0 && parts.attachments.length === 0 && parts.segments === undefined) return undefined
   const composed = buildMessage(parts.body, parts.pastes).full
   if (composed === mine) return parts
   if (composed === '' && parts.attachments.length > 0 && mine === attachmentsSummary(parts.attachments)) {
@@ -108,7 +115,19 @@ const matchesRecall = (turns: readonly ChatTurn[], recall: RecallState) => {
   return false
 }
 
-export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empty, className }: ChatProps) {
+export function Chat({
+  label,
+  hint,
+  turns,
+  draft,
+  onDraft,
+  onSend,
+  mentions,
+  onOpenMention,
+  actions,
+  empty,
+  className,
+}: ChatProps) {
   const logRef = useRef<HTMLDivElement>(null)
   const talkRef = useRef<HTMLDivElement>(null)
   const dropFilesRef = useRef<((entries: readonly RawAttachmentEntry[]) => void) | null>(null)
@@ -127,6 +146,12 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
   const pendingSentRef = useRef<Array<{ text: string; parts: SentMessageParts }>>([])
   const ownedPreviewsRef = useRef<Map<string, readonly ChatAttachment[]>>(new Map())
   const mountedRef = useRef(true)
+  const onOpenMentionRef = useRef(onOpenMention)
+  onOpenMentionRef.current = onOpenMention
+  const hasOpenMention = onOpenMention !== undefined
+  const openMention = useCallback((mention: MentionItem) => {
+    onOpenMentionRef.current?.(mention)
+  }, [])
   const [sentParts, setSentParts] = useState<ReadonlyMap<string, SentMessageParts>>(() => new Map())
   const [dragOver, setDragOver] = useState(false)
   const [hops, setHops] = useState(NO_HOPS)
@@ -233,7 +258,11 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
       )
       if (index >= 0) {
         const [entry] = pendingSentRef.current.splice(index, 1)
-        if (entry!.parts.pastes.length > 0 || entry!.parts.attachments.length > 0) {
+        if (
+          entry!.parts.pastes.length > 0 ||
+          entry!.parts.attachments.length > 0 ||
+          entry!.parts.segments !== undefined
+        ) {
           added.push([turn.id, entry!.parts])
         }
       }
@@ -307,9 +336,17 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
     scrolled()
   }
 
-  const send = (text: string, parts: SentPasteParts, attachments: readonly ChatAttachment[]): SendResult => {
-    const combined: SentMessageParts = { body: parts.body, pastes: parts.pastes, attachments }
-    const entry = combined.pastes.length > 0 || combined.attachments.length > 0 ? { text, parts: combined } : null
+  const send = (
+    text: string,
+    parts: SentPasteParts,
+    attachments: readonly ChatAttachment[],
+    segments?: readonly MessageSegment[],
+  ): SendResult => {
+    const combined: SentMessageParts = { body: parts.body, pastes: parts.pastes, attachments, segments }
+    const entry =
+      combined.pastes.length > 0 || combined.attachments.length > 0 || combined.segments !== undefined
+        ? { text, parts: combined }
+        : null
     if (entry !== null) {
       pendingSentRef.current.push(entry)
       for (const attachment of attachments) {
@@ -511,6 +548,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
                 isNew={!first.has(turn.id)}
                 isReplyNew={!first.has(`${turn.id} reply`)}
                 lit={turn.mine !== null && lit?.index === mine ? lit.time : null}
+                onOpenMention={hasOpenMention ? openMention : undefined}
                 actions={actions}
               />
             )
@@ -524,6 +562,7 @@ export function Chat({ label, hint, turns, draft, onDraft, onSend, actions, empt
         onDraft={changeDraft}
         onSend={onSend}
         onSendParts={send}
+        mentions={mentions}
         dropFilesRef={dropFilesRef}
         onPastesChange={(hasPastes) => {
           hasPastesRef.current = hasPastes
@@ -595,6 +634,7 @@ const Turn = memo(function Turn({
   isNew,
   isReplyNew,
   lit,
+  onOpenMention,
   actions,
 }: {
   turn: ChatTurn
@@ -603,6 +643,7 @@ const Turn = memo(function Turn({
   isReplyNew: boolean
   /** When an arrow went to it, so that a second time lights it again. */
   lit: number | null
+  onOpenMention: ((mention: MentionItem) => void) | undefined
   actions: ((turn: ChatTurn) => ReactNode) | undefined
 }) {
   return (
@@ -623,17 +664,36 @@ const Turn = memo(function Turn({
               lit !== null ? 'chat-lit' : isNew && 'chat-in',
             )}
           >
-            {parts !== undefined && (parts.pastes.length > 0 || parts.attachments.length > 0) ? (
+            {parts !== undefined &&
+            (parts.pastes.length > 0 || parts.attachments.length > 0 || parts.segments !== undefined) ? (
               <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {parts.attachments.map((attachment) => (
-                    <AttachmentChip key={attachment.id} attachment={attachment} />
-                  ))}
-                  {parts.pastes.map((paste) => (
-                    <PasteChip key={paste.id} paste={paste} />
-                  ))}
-                </div>
-                {parts.body !== '' && <div className="whitespace-pre-wrap">{parts.body}</div>}
+                {(parts.attachments.length > 0 || parts.pastes.length > 0) && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {parts.attachments.map((attachment) => (
+                      <AttachmentChip key={attachment.id} attachment={attachment} />
+                    ))}
+                    {parts.pastes.map((paste) => (
+                      <PasteChip key={paste.id} paste={paste} />
+                    ))}
+                  </div>
+                )}
+                {parts.segments !== undefined ? (
+                  <div className="whitespace-pre-wrap">
+                    {parts.segments.map((segment, index) =>
+                      segment.kind === 'text' ? (
+                        segment.text
+                      ) : (
+                        <MentionChip
+                          key={`${segment.mention.ref}-${index}`}
+                          mention={segment.mention}
+                          onOpen={onOpenMention}
+                        />
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  parts.body !== '' && <div className="whitespace-pre-wrap">{parts.body}</div>
+                )}
               </div>
             ) : (
               (() => {
