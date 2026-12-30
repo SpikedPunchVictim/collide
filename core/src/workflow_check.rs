@@ -471,6 +471,7 @@ pub fn check_request(
     for (set, key) in [
         (workflow.workspace.is_some(), "workspace"),
         (workflow.integrate.is_some(), "integrate"),
+        (workflow.landing.is_some(), "landing"),
         (!workflow.on_start.is_empty(), "on_start"),
         (!workflow.on_end.is_empty(), "on_end"),
     ] {
