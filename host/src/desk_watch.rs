@@ -399,6 +399,11 @@ impl DeskWatch {
         )?;
 
         let mut committed_paths: BTreeSet<String> = BTreeSet::new();
+        if let (Some(from), Some(to)) = (self.baseline.head.as_deref(), end_head.as_deref())
+            && from != to
+        {
+            committed_paths.extend(tree_diff_paths(&self.root, &self.git_env, from, to)?);
+        }
         let mut own_commit_touched: Vec<(String, BTreeSet<String>)> = Vec::new();
         for commit in &commits {
             let touched = commit_touched_paths(&self.root, &self.git_env, commit)?;
@@ -621,6 +626,38 @@ fn commits_between(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect())
+}
+
+fn tree_diff_paths(
+    root: &Path,
+    git_env: &[(String, String)],
+    from: &str,
+    to: &str,
+) -> Result<BTreeSet<String>, String> {
+    let raw = git_stdout(
+        root,
+        git_env,
+        &[
+            "diff-tree",
+            "-r",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            from,
+            to,
+        ],
+    )?;
+    let mut paths = BTreeSet::new();
+    for entry in raw.split(|b| *b == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let path = String::from_utf8_lossy(entry).into_owned();
+        if is_safe_relative_path(&path) {
+            paths.insert(path);
+        }
+    }
+    Ok(paths)
 }
 
 fn commit_touched_paths(

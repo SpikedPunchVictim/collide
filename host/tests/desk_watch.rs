@@ -1765,3 +1765,84 @@ fn board_promote_ruling_record_failure_is_not_flagged() {
         checkout_events(&fixture, &board)
     );
 }
+
+// F4
+#[test]
+fn a_backward_reset_hard_during_the_turn_flags_reverted_files_and_leaves_checkout_as_is() {
+    let repo = new_repo();
+    let work = repo.work();
+
+    fs::write(work.join("src/lib.rs"), "pub fn v() -> u32 { 2 }\n").unwrap();
+    fs::write(work.join("added.txt"), "added in second commit\n").unwrap();
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "second"]);
+    let prev_head = git(work, &["rev-parse", "HEAD~1"]);
+
+    let mut watch = DeskWatch::start(work).unwrap();
+
+    git(work, &["reset", "--hard", "-q", "HEAD~1"]);
+    assert_eq!(git(work, &["rev-parse", "HEAD"]), prev_head);
+
+    let report = watch.end_turn().unwrap();
+    assert_eq!(report.files.len(), 2, "{report:?}");
+
+    let added = report.files.iter().find(|f| f.path == "added.txt").unwrap();
+    assert_eq!(added.status, DeskChangeKind::Deleted);
+    assert!(added.diff.contains("-added in second commit"), "{}", added.diff);
+
+    let lib = report.files.iter().find(|f| f.path == "src/lib.rs").unwrap();
+    assert_eq!(lib.status, DeskChangeKind::Modified);
+    assert!(lib.diff.contains("-pub fn v() -> u32 { 2 }"), "{}", lib.diff);
+    assert!(lib.diff.contains("+pub fn v() -> u32 { 1 }"), "{}", lib.diff);
+
+    assert_eq!(report.note, TURN_CHECK_NOTE);
+    // Checkout is left untouched.
+    assert_eq!(git(work, &["rev-parse", "HEAD"]), prev_head);
+    assert!(!work.join("added.txt").exists());
+    assert_eq!(
+        fs::read_to_string(work.join("src/lib.rs")).unwrap(),
+        "pub fn v() -> u32 { 1 }\n"
+    );
+}
+
+// F4
+#[test]
+fn an_amend_reverting_a_change_from_baseline_head_is_flagged_and_left_as_is() {
+    let repo = new_repo();
+    let work = repo.work();
+
+    fs::write(work.join("src/lib.rs"), "pub fn v() -> u32 { 2 }\n").unwrap();
+    git(work, &["add", "src/lib.rs"]);
+    git(work, &["commit", "-qm", "bump to 2"]);
+
+    let mut watch = DeskWatch::start(work).unwrap();
+
+    fs::write(work.join("src/lib.rs"), "pub fn v() -> u32 { 1 }\n").unwrap();
+    fs::write(work.join("README.md"), "hello amended\n").unwrap();
+    git(work, &["add", "src/lib.rs", "README.md"]);
+    git(work, &["commit", "--amend", "-qm", "drop lib change via amend"]);
+    let amended_head = git(work, &["rev-parse", "HEAD"]);
+
+    let report = watch.end_turn().unwrap();
+    assert_eq!(report.files.len(), 2, "{report:?}");
+    let lib = report.files.iter().find(|f| f.path == "src/lib.rs").unwrap();
+    assert_eq!(lib.status, DeskChangeKind::Modified);
+    assert!(lib.diff.contains("-pub fn v() -> u32 { 2 }"), "{}", lib.diff);
+    assert!(lib.diff.contains("+pub fn v() -> u32 { 1 }"), "{}", lib.diff);
+    let readme = report.files.iter().find(|f| f.path == "README.md").unwrap();
+    assert_eq!(readme.status, DeskChangeKind::Modified);
+    assert!(readme.diff.contains("-hello"), "{}", readme.diff);
+    assert!(readme.diff.contains("+hello amended"), "{}", readme.diff);
+    assert_eq!(report.note, TURN_CHECK_NOTE);
+
+    // Checkout is left untouched.
+    assert_eq!(git(work, &["rev-parse", "HEAD"]), amended_head);
+    assert_eq!(
+        fs::read_to_string(work.join("src/lib.rs")).unwrap(),
+        "pub fn v() -> u32 { 1 }\n"
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("README.md")).unwrap(),
+        "hello amended\n"
+    );
+}
