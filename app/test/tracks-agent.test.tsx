@@ -1,8 +1,10 @@
 import { renderToString } from 'react-dom/server'
+import { isValidElement, type ReactNode } from 'react'
 import { describe, expect, test } from 'vitest'
 import { shownChip, shownTracksChip } from '../src/ask/chip.ts'
 import type { QueueItem, RunSummary } from '../src/loop/types.ts'
 import { OverviewPage } from '../src/overview/OverviewPage.tsx'
+import { TracksChip } from '../src/overview/TracksChip.tsx'
 import { FakeOwner } from '../src/owner/fake.ts'
 import { memoryStore } from '../src/tasks/folds.ts'
 import {
@@ -13,6 +15,7 @@ import {
   corpusOf,
   createUiStore,
   deleteSavedTracksView,
+  inClockWindow,
   readSavedTracksViews,
   saveTracksView,
   savedTracksViewOf,
@@ -180,6 +183,87 @@ function call(
   )
 }
 
+function renderOverview(
+  store: UiStore,
+  runs: readonly RunSummary[] = ALL_RUNS,
+  items: readonly QueueItem[] = QUEUE_ITEMS,
+): string {
+  const state = {
+    ...initialLoopState(),
+    loading: false,
+    readAt: NOW_MS,
+    boardId: 'b-larder',
+    boards: [{ id: 'b-larder', root: '/repo', lines: [{ ref_name: 'main', head: 'abc', default: true }], trusted: true }],
+    runs: [...runs],
+    items: [...items],
+  }
+  const noop = () => {}
+  return renderToString(
+    <OverviewPage
+      owner={new FakeOwner()}
+      state={state as never}
+      actions={{
+        refreshBoards: async () => {},
+        selectRun: async () => {},
+        stopRun: async () => {},
+        pauseRun: async () => {},
+        resumeRun: async () => {},
+        messageAgent: async () => null,
+        answerText: async () => null,
+        rewind: async () => null,
+        revokeHost: async () => {},
+        holdChosen: noop,
+        followsChosen: () => false,
+        setBudget: async () => null,
+        setGuardMode: async () => {},
+        setPresence: async () => {},
+        startRun: async () => null,
+        allow: async () => {},
+        allowForRun: async () => {},
+        allowForPhase: async () => {},
+        deny: async () => {},
+        proceed: async () => {},
+        dismiss: async () => {},
+        stopItem: async () => {},
+        raiseCap: async () => {},
+        refreshSource: async () => {},
+        checkStatuses: async () => {},
+        keepQuestions: async () => {},
+        openContext: async () => {},
+      } as never}
+      nowMs={NOW_MS}
+      filter="all"
+      onFilter={noop}
+      onShowTasks={noop}
+      drawer={null}
+      ui={store}
+      waitMsByRun={WAIT_MS_BY_RUN}
+    />,
+  )
+}
+
+function findButtonHandler(node: ReactNode, label: string): (() => void) | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findButtonHandler(child, label)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(node)) return null
+  if (node.props.onClick !== undefined && textContentOf(node.props.children) === label) {
+    return node.props.onClick
+  }
+  return findButtonHandler(node.props.children, label)
+}
+
+function textContentOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textContentOf).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return textContentOf(node.props.children)
+  return ''
+}
+
 const text = (reply: ToolReply) => reply.content[0]?.text ?? ''
 
 describe('query over runs', () => {
@@ -191,17 +275,33 @@ describe('query over runs', () => {
     expect(result.total).toBe(4)
 
     const r108 = result.rows.find((row: { id: string }) => row.id === 'R-108')
-    expect(r108).toEqual({
+    const expectedStartMs = BASE_MS + 55 * 60_000
+    expect(r108).toMatchObject({
       id: 'R-108',
       task: larder(8),
       status: 'ended',
       workflow: 'collide/review',
-      started: new Date(BASE_MS + 55 * 60_000).toISOString(),
       total_seconds: 30 + 1500 + 210,
       wait_seconds: 90,
       spend_usd: 1.6,
       phases: { build: 1500, review: 210 },
     })
+    expect(r108.started).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:\d{2})$/)
+    expect(Date.parse(r108.started)).toBe(expectedStartMs)
+    // HH:MM from query(subject: 'runs').started directly matches set_view's local clock window.
+    const startedHhmm = r108.started.slice(11, 16)
+    expect(startedHhmm).toBe('09:55')
+    const winReply = call(store, 'set_view', {
+      surface: 'tracks',
+      title: 'Around R-108',
+      window: { from: startedHhmm, to: startedHhmm },
+    })
+    expect(winReply.isError).toBe(false)
+    expect(
+      arrangeTracks(ALL_RUNS, store.get().screen.tracks, { nowMs: NOW_MS, waitMsByRun: WAIT_MS_BY_RUN }).map(
+        (run) => run.id,
+      ),
+    ).toContain('R-108')
 
     // Declared phase with no span has value null.
     const r106 = result.rows.find((row: { id: string }) => row.id === 'R-106')
@@ -358,58 +458,7 @@ describe('show_groups bands, highlight, and open', () => {
     expect(last?.dimmed).toBe(true)
 
     // Render OverviewPage via SSR to confirm bands and sort values appear in markup.
-    const state = {
-      ...initialLoopState(),
-      loading: false,
-      readAt: NOW_MS,
-      boardId: 'b-larder',
-      boards: [{ id: 'b-larder', root: '/repo', lines: [{ ref_name: 'main', head: 'abc', default: true }], trusted: true }],
-      runs: [...ALL_RUNS],
-      items: [...QUEUE_ITEMS],
-    }
-    const noop = () => {}
-    const html = renderToString(
-      <OverviewPage
-        owner={new FakeOwner()}
-        state={state as never}
-        actions={{
-          refreshBoards: async () => {},
-          selectRun: async () => {},
-          stopRun: async () => {},
-          pauseRun: async () => {},
-          resumeRun: async () => {},
-          messageAgent: async () => null,
-          answerText: async () => null,
-          rewind: async () => null,
-          revokeHost: async () => {},
-          holdChosen: noop,
-          followsChosen: () => false,
-          setBudget: async () => null,
-          setGuardMode: async () => {},
-          setPresence: async () => {},
-          startRun: async () => null,
-          allow: async () => {},
-          allowForRun: async () => {},
-          allowForPhase: async () => {},
-          deny: async () => {},
-          proceed: async () => {},
-          dismiss: async () => {},
-          stopItem: async () => {},
-          raiseCap: async () => {},
-          refreshSource: async () => {},
-          checkStatuses: async () => {},
-          keepQuestions: async () => {},
-          openContext: async () => {},
-        } as never}
-        nowMs={NOW_MS}
-        filter="all"
-        onFilter={noop}
-        onShowTasks={noop}
-        drawer={null}
-        ui={store}
-        waitMsByRun={WAIT_MS_BY_RUN}
-      />,
-    )
+    const html = renderOverview(store)
     expect(html).toContain('aria-label="Tracks lens: Build speed"')
     expect(html).toContain('over 20 min of build')
     expect(html).toContain('data-sort-value="25 min 0 s"')
@@ -451,6 +500,154 @@ describe('show_groups bands, highlight, and open', () => {
     const badOpen = call(store, 'open', { surface: 'queue', id: 'Q-missing' })
     expect(badOpen.isError).toBe(true)
     expect(text(badOpen)).toContain('unknown queue item id Q-missing')
+  })
+
+  test('highlights run-attached Queue items in both project sections and active Tracks lenses', () => {
+    const store = makeStore()
+    const reply = call(store, 'highlight', { surface: 'queue', ids: ['Q-1'], note: 'waiting on approval' })
+    expect(reply.isError).toBe(false)
+
+    // Normal project sections: R-110 owns Q-1, so its article is marked.
+    const normalHtml = renderOverview(store)
+    expect(normalHtml).toMatch(/aria-label="[^"]*ts-0010[^"]*"[^>]*data-marked="true"/)
+
+    // Active Tracks lens: R-110 is in the lens band and still marked by Q-1.
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Needs approval',
+      groups: [{ name: 'Waiting', ids: ['R-110'], reason: 'has Q-1' }],
+      rest: 'hide',
+    })
+    const lensHtml = renderOverview(store)
+    expect(lensHtml).toContain('aria-label="Tracks lens: Needs approval"')
+    expect(lensHtml).toMatch(/aria-label="[^"]*ts-0010[^"]*"[^>]*data-marked="true"/)
+  })
+
+  test('keeps runless Queue items and opened excluded runs visible under a rest:hide lens', () => {
+    const store = makeStore()
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Only R-102',
+      groups: [{ name: 'Picked', ids: ['R-102'], reason: 'focus' }],
+      rest: 'hide',
+    })
+    call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    const html = renderOverview(store)
+    expect(html).not.toContain('hidden=""')
+    expect(html).toContain('aria-label="Waiting items"')
+    expect(html).toContain('Unmapped status blocked')
+    expect(html).toContain('aria-label="Opened outside lens"')
+    expect(html).toContain(larder(10))
+  })
+})
+
+describe('midnight-wrapping clock windows and cross-board task filters', () => {
+  const makeAt = (day: number, hour: number, min: number, endDay: number, endHour: number, endMin: number): RunSummary => ({
+    id: 'R-win',
+    board: 'b-larder',
+    line: 'main',
+    workflow: 'collide/quick',
+    state: { state: 'ended', outcome: 'done' },
+    started_ms: new Date(2026, 10, day, hour, min, 0).getTime(),
+    ended_ms: new Date(2026, 10, endDay, endHour, endMin, 0).getTime(),
+    tasks: [{ key: larder(1), title: larder(1), status: 'ready' }],
+    phases: [phase('build', new Date(2026, 10, day, hour, min, 0).getTime(), new Date(2026, 10, endDay, endHour, endMin, 0).getTime())],
+    warnings: [],
+  })
+
+  test('inClockWindow matches before, across, and after midnight inside a wrapping window', () => {
+    const win = { from: '23:00', to: '01:00' }
+    expect(inClockWindow(makeAt(15, 23, 15, 15, 23, 45), win)).toBe(true)
+    expect(inClockWindow(makeAt(15, 23, 30, 16, 0, 30), win)).toBe(true)
+    expect(inClockWindow(makeAt(16, 0, 30, 16, 0, 45), win)).toBe(true)
+    expect(inClockWindow(makeAt(16, 1, 0, 16, 1, 30), win)).toBe(true)
+    expect(inClockWindow(makeAt(16, 1, 30, 16, 2, 0), win)).toBe(false)
+    expect(inClockWindow(makeAt(15, 22, 0, 15, 22, 45), win)).toBe(false)
+  })
+
+  test('filter.task accepts real task ids from runs on non-active open boards without polluting corpus.tasks', () => {
+    const otherRun: RunSummary = {
+      id: 'R-other',
+      board: 'b-other',
+      line: 'main',
+      workflow: 'collide/quick',
+      state: { state: 'ended', outcome: 'done' },
+      started_ms: BASE_MS,
+      ended_ms: BASE_MS + 60_000,
+      tasks: [{ key: 'plan:other-1', title: 'Other board task', status: 'ready' }],
+      phases: [phase('build', BASE_MS, BASE_MS + 60_000, 0.1)],
+      warnings: [],
+    }
+    const runs = [...ALL_RUNS, otherRun]
+    const store = makeStore(runs)
+
+    const byOther = call(store, 'query', { subject: 'runs', filter: { task: ['plan:other-1'] } }, runs)
+    expect(byOther.isError).toBe(false)
+    expect(JSON.parse(text(byOther)).rows.map((row: { id: string }) => row.id)).toEqual(['R-other'])
+
+    const viewReply = call(store, 'set_view', { surface: 'tracks', title: 'Other task', filter: { task: ['plan:other-1'] } }, runs)
+    expect(viewReply.isError).toBe(false)
+    expect(arrangeTracks(runs, store.get().screen.tracks).map((run) => run.id)).toEqual(['R-other'])
+
+    const unknownReply = call(store, 'query', { subject: 'runs', filter: { task: ['plan:nope-999'] } }, runs)
+    expect(unknownReply.isError).toBe(true)
+    expect(text(unknownReply)).toContain('unknown task id plan:nope-999')
+
+    const tasksQuery = call(store, 'query', { subject: 'tasks', filter: { ids: ['plan:other-1'] } }, runs)
+    expect(tasksQuery.isError).toBe(true)
+    expect(text(tasksQuery)).toContain('unknown task id plan:other-1')
+  })
+})
+
+describe('TracksChip controls and actions', () => {
+  test('renders chip, undo, dismiss, close-lens, and clear-marks controls and dispatches actions', () => {
+    const store = makeStore()
+    call(store, 'set_view', { surface: 'tracks', title: 'Sorted', sort: { by: 'phase:build', dir: 'desc' } })
+    const overviewHtml = renderOverview(store)
+    expect(overviewHtml).toContain('aria-label="What the agent changed on Tracks"')
+    expect(overviewHtml).toContain('Undo')
+    expect(overviewHtml).toContain('Keep the view')
+
+    const keepBtn = findButtonHandler(TracksChip({ ui: store, state: store.get() }), 'Keep the view')
+    expect(keepBtn).not.toBeNull()
+    keepBtn!()
+    expect(shownTracksChip(store.get())).toBeNull()
+
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Grouped',
+      groups: [{ name: 'One', ids: ['R-101'], reason: 'test' }],
+      rest: 'dim',
+    })
+    const undoBtn = findButtonHandler(TracksChip({ ui: store, state: store.get() }), 'Undo')
+    expect(undoBtn).not.toBeNull()
+    undoBtn!()
+    expect(store.get().screen.lens.tracks).toBeNull()
+
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Grouped again',
+      groups: [{ name: 'One', ids: ['R-101'], reason: 'test' }],
+      rest: 'dim',
+    })
+    const closeLensBtn = findButtonHandler(TracksChip({ ui: store, state: store.get() }), 'Close the lens')
+    expect(closeLensBtn).not.toBeNull()
+    closeLensBtn!()
+    expect(store.get().screen.lens.tracks).toBeNull()
+    expect(shownTracksChip(store.get())).toBeNull()
+
+    call(store, 'highlight', { surface: 'queue', ids: ['Q-2'], note: 'check' })
+    const dismissBtn = findButtonHandler(TracksChip({ ui: store, state: store.get() }), 'Dismiss')
+    expect(dismissBtn).not.toBeNull()
+    dismissBtn!()
+    expect(shownTracksChip(store.get())).toBeNull()
+    expect(store.get().screen.highlight.queue?.ids).toEqual(['Q-2'])
+
+    // Secondary control clears highlights even after the chip is dismissed.
+    const clearQueueBtn = findButtonHandler(TracksChip({ ui: store, state: store.get() }), 'Clear queue marks')
+    expect(clearQueueBtn).not.toBeNull()
+    clearQueueBtn!()
+    expect(store.get().screen.highlight.queue).toBeNull()
   })
 })
 

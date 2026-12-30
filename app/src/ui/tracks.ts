@@ -34,6 +34,7 @@ export interface RunQueryRow {
   readonly task: string | null
   readonly status: string
   readonly workflow: string
+  /** Local ISO 8601 start time with explicit offset (`Z` on UTC), matching `set_view`'s local `HH:MM` window. */
   readonly started: string
   readonly total_seconds: number | null
   readonly wait_seconds: number | null
@@ -42,7 +43,19 @@ export interface RunQueryRow {
   readonly phases: Record<string, number | null>
 }
 
-const DAY_MS = 86_400_000
+function localIsoString(ms: number): string {
+  const date = new Date(ms)
+  const offsetMin = -date.getTimezoneOffset()
+  if (offsetMin === 0) return date.toISOString()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMin)
+  const pad = (n: number, width = 2) => String(n).padStart(width, '0')
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  )
+}
 
 /** Unique phase names across `runs`, in first-seen order. */
 export function phasesOfRuns(runs: readonly Pick<RunSummary, 'phases'>[]): string[] {
@@ -119,7 +132,7 @@ export function runRowOf(run: RunSummary, options: RunQueryOptions = {}): RunQue
     task: run.tasks[0]?.key ?? null,
     status: run.state.state,
     workflow: run.workflow,
-    started: new Date(run.started_ms).toISOString(),
+    started: localIsoString(run.started_ms),
     total_seconds: totalSecondsOf(run, options.nowMs),
     wait_seconds: waitSecondsOf(run, options.waitMsByRun),
     spend_usd: runSpendOf(run),
@@ -155,13 +168,21 @@ function clockMinutes(hhmm: string): number {
 /** Whether `run` overlaps the local clock window `{ from, to }` (`HH:MM`). Handles windows that wrap midnight. */
 export function inClockWindow(run: RunSummary, window: ClockWindow, nowMs?: number): boolean {
   const start = new Date(run.started_ms)
-  const dayStart = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
+  const year = start.getFullYear()
+  const month = start.getMonth()
+  const day = start.getDate()
+  const at = (dayOffset: number, mins: number) =>
+    new Date(year, month, day + dayOffset, Math.floor(mins / 60), mins % 60).getTime()
   const fromMins = clockMinutes(window.from)
   const toMins = clockMinutes(window.to)
-  const fromMs = dayStart + fromMins * 60_000
-  const toMs = dayStart + toMins * 60_000 + (toMins < fromMins ? DAY_MS : 0)
   const endMs = run.ended_ms ?? nowMs ?? run.started_ms
-  return run.started_ms <= toMs && endMs >= fromMs
+  if (toMins >= fromMins) {
+    return run.started_ms <= at(0, toMins) && endMs >= at(0, fromMins)
+  }
+  return (
+    (run.started_ms <= at(1, toMins) && endMs >= at(0, fromMins)) ||
+    (run.started_ms <= at(0, toMins) && endMs >= at(-1, fromMins))
+  )
 }
 
 /** The numeric value a Tracks sort compares for `run`, or `null` when the value is missing. */

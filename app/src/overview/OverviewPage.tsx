@@ -42,6 +42,7 @@ import {
 import { Row } from './Row.tsx'
 import { RunPane } from './RunPane.tsx'
 import { RunRow } from './RunRow.tsx'
+import { TracksChip } from './TracksChip.tsx'
 import {
   type OverviewSection,
   discussItemBoard,
@@ -140,6 +141,8 @@ export function OverviewPage(props: OverviewPageProps) {
   const tracksLens = uiState?.screen.lens.tracks ?? null
   const markedRunIds = new Set(uiState?.screen.highlight.tracks?.ids ?? [])
   const markedItemIds = new Set(uiState?.screen.highlight.queue?.ids ?? [])
+  const runIsMarked = (runId: string, runNeeds: readonly QueueItem[]) =>
+    markedRunIds.has(runId) || runNeeds.some((need) => markedItemIds.has(need.id))
   const { run } = state
   const kept = useKeptStore(null)
   const [linesState, dispatchLines] = useReducer(linesReducer, kept, loadLinesState)
@@ -203,6 +206,9 @@ export function OverviewPage(props: OverviewPageProps) {
     tracksLens === null
       ? null
       : tracksBandsOf(arranged, tracksLens, tracksView?.sort ?? null, { nowMs, waitMsByRun })
+  const bandedRunIds = new Set(
+    bands === null ? [] : bands.flatMap((band) => band.rows.map((row) => row.run.id)),
+  )
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const handleExport = async (format: ExportFormat) => {
@@ -305,8 +311,9 @@ export function OverviewPage(props: OverviewPageProps) {
     takenRunReq.current = openRunRequest.n
     arrived.current = true
     onOpenRunRequestTaken?.()
-    if (!listed.has(openRunRequest.id)) {
-      onFilter('all')
+    const hiddenByLens = bands !== null && !bandedRunIds.has(openRunRequest.id)
+    if (!listed.has(openRunRequest.id) || hiddenByLens) {
+      if (!listed.has(openRunRequest.id)) onFilter('all')
       setOpenedRuns((prev) => (prev.has(openRunRequest.id) ? prev : new Set(prev).add(openRunRequest.id)))
     }
     const holds = sections.find((each) => each.runs.some((one) => one.run.id === openRunRequest.id))
@@ -332,7 +339,11 @@ export function OverviewPage(props: OverviewPageProps) {
     arrived.current = true
     onOpenItemRequestTaken?.()
     setWaitingNote(null)
-    if (target.run != null && !listed.has(target.run)) onFilter('all')
+    const hiddenByLens = target.run != null && bands !== null && !bandedRunIds.has(target.run)
+    if (target.run != null && (!listed.has(target.run) || hiddenByLens)) {
+      if (!listed.has(target.run)) onFilter('all')
+      setOpenedRuns((prev) => (prev.has(target.run!) ? prev : new Set(prev).add(target.run!)))
+    }
     dispatchLines({ type: 'reveal_item', id: target.id })
     const holds = sections.find(
       (each) => each.items.some((one) => one.id === target.id) || each.runs.some((one) => one.run.id === target.run),
@@ -476,19 +487,43 @@ export function OverviewPage(props: OverviewPageProps) {
     />
   )
   const open = item === null && run !== null && state.followed !== null && !shut ? run : null
-  /** The open row is drawn: no filter and no folded project hides it. */
-  const openShows = sections.some(
-    (each) =>
-      !folded.has(each.id) &&
-      ((open !== null &&
-        (full || listed.has(open.id) || revealedRunIds.has(open.id)) &&
-        each.runs.some((one) => one.run.id === open.id)) ||
-        each.items.some(
-          (one) =>
-            one.id === openId &&
-            (itemMatchesLines(one, runs, state.boards, linesState.queue, selectedLine) || revealedSet.has(one.id)),
-        )),
-  )
+  const visibleLooseItems =
+    full && open !== null
+      ? []
+      : sections.flatMap((section) =>
+          section.items.filter(
+            (each) =>
+              itemMatchesLines(each, runs, state.boards, linesState.queue, selectedLine) ||
+              revealedSet.has(each.id),
+          ),
+        )
+  const openedOutsideLens =
+    bands === null
+      ? []
+      : runs.filter(
+          (each) =>
+            !bandedRunIds.has(each.id) &&
+            (openedRuns.has(each.id) ||
+              (uiState?.screen.surface === 'tracks' && uiState.screen.selection.tracks === each.id)),
+        )
+  /** The open row is drawn: no filter, lens, or folded project hides it. */
+  const openShows =
+    bands !== null
+      ? (open !== null && (bandedRunIds.has(open.id) || openedOutsideLens.some((each) => each.id === open.id))) ||
+        visibleLooseItems.some((each) => each.id === openId)
+      : sections.some(
+          (each) =>
+            !folded.has(each.id) &&
+            ((open !== null &&
+              (full || listed.has(open.id) || revealedRunIds.has(open.id)) &&
+              each.runs.some((one) => one.run.id === open.id)) ||
+              each.items.some(
+                (one) =>
+                  one.id === openId &&
+                  (itemMatchesLines(one, runs, state.boards, linesState.queue, selectedLine) ||
+                    revealedSet.has(one.id)),
+              )),
+        )
   // What the last thing done says is on the row it was done to, or above the rows when that one is not drawn.
   const words = (
     <>
@@ -677,35 +712,115 @@ export function OverviewPage(props: OverviewPageProps) {
             </div>
           </div>
         ) : null}
-        {bands === null ? null : (
-          <div role="region" aria-label={`Tracks lens: ${tracksLens?.title ?? ''}`} className="flex flex-col gap-4">
-            {bands.map((band) => (
-              <section key={band.notGrouped ? '__not-grouped__' : band.name} aria-label={band.name} className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <h2 className="text-sm font-semibold">{band.name}</h2>
-                  <span className="text-xs text-muted-foreground">{`${band.rows.length} ${band.rows.length === 1 ? 'run' : 'runs'}`}</span>
-                  {band.reason === null ? null : (
-                    <span className="text-xs text-muted-foreground">{band.reason}</span>
-                  )}
-                </div>
-                {band.rows.map((row) => {
+        {ui === undefined || uiState === null ? null : <TracksChip ui={ui} state={uiState} />}
+        {bands !== null ? (
+          <div ref={rows} className="flex flex-col gap-5">
+            {visibleLooseItems.length === 0 ? null : (
+              <section aria-label="Waiting items" className="flex flex-col gap-2">
+                <h2 className="text-sm font-semibold">Waiting items</h2>
+                {visibleLooseItems.map((each) => {
+                  const tag = lineTag(resolveItemLine(each, runs, state.boards))
+                  const hiddenByLines = !itemMatchesLines(each, runs, state.boards, linesState.queue, selectedLine)
+                  return (
+                    <Row
+                      key={each.id}
+                      name={each.title}
+                      under={hiddenByLines && tag !== '' ? `Hidden line · ${tag}` : tag}
+                      open={openId === each.id}
+                      marked={markedItemIds.has(each.id)}
+                      state={<span className="font-semibold text-waiting">{QUEUE_KIND_WORDS[each.kind]}</span>}
+                      onToggle={() => (openId === each.id ? setShut(true) : pickItem(each))}
+                    >
+                      {words}
+                      {queue(null, [each])}
+                    </Row>
+                  )
+                })}
+              </section>
+            )}
+            <div role="region" aria-label={`Tracks lens: ${tracksLens?.title ?? ''}`} className="flex flex-col gap-4">
+              {bands.map((band) => (
+                <section key={band.notGrouped ? '__not-grouped__' : band.name} aria-label={band.name} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <h2 className="text-sm font-semibold">{band.name}</h2>
+                    <span className="text-xs text-muted-foreground">{`${band.rows.length} ${band.rows.length === 1 ? 'run' : 'runs'}`}</span>
+                    {band.reason === null ? null : (
+                      <span className="text-xs text-muted-foreground">{band.reason}</span>
+                    )}
+                  </div>
+                  {band.rows.map((row) => {
+                    const entry = {
+                      run: row.run,
+                      needs: state.items.filter((each) => each.run === row.run.id),
+                      quiet: isQuiet(row.run, nowMs),
+                    }
+                    return (
+                      <RunRow
+                        key={row.run.id}
+                        entry={entry}
+                        title={titleOf(row.run)}
+                        nowMs={nowMs}
+                        open={open?.id === row.run.id}
+                        sortLabel={row.sortLabel}
+                        marked={runIsMarked(row.run.id, entry.needs)}
+                        dimmed={row.dimmed}
+                        onToggle={() => {
+                          if (open?.id !== row.run.id) return pickRun(row.run.id)
+                          setShut(true)
+                          setFull(false)
+                        }}
+                      >
+                        {open === null || state.followed === null ? null : (
+                          <>
+                            {words}
+                            <RunPane
+                              key={open.id}
+                              owner={owner}
+                              state={state}
+                              run={open}
+                              followed={state.followed}
+                              needs={needs}
+                              cards={queue(needs[0] ?? null, needs.slice(1))}
+                              nowMs={nowMs}
+                              full={full}
+                              onFull={setFull}
+                              onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
+                              onDiscuss={onDiscuss}
+                              onDiscussOptimize={
+                                onDiscussOptimize === undefined
+                                  ? undefined
+                                  : (session, note) => onDiscussOptimize(session, note, discussRunBoard(open, state.followed))
+                              }
+                              focusNeedsSignal={waitingSignal}
+                              actions={actions}
+                            />
+                          </>
+                        )}
+                      </RunRow>
+                    )
+                  })}
+                </section>
+              ))}
+            </div>
+            {openedOutsideLens.length === 0 ? null : (
+              <section aria-label="Opened outside lens" className="flex flex-col gap-2">
+                <h2 className="text-sm font-semibold">Opened outside lens</h2>
+                {openedOutsideLens.map((each) => {
                   const entry = {
-                    run: row.run,
-                    needs: state.items.filter((each) => each.run === row.run.id),
-                    quiet: isQuiet(row.run, nowMs),
+                    run: each,
+                    needs: state.items.filter((item) => item.run === each.id),
+                    quiet: isQuiet(each, nowMs),
                   }
                   return (
                     <RunRow
-                      key={row.run.id}
+                      key={each.id}
                       entry={entry}
-                      title={titleOf(row.run)}
+                      title={titleOf(each)}
                       nowMs={nowMs}
-                      open={open?.id === row.run.id}
-                      sortLabel={row.sortLabel}
-                      marked={markedRunIds.has(row.run.id)}
-                      dimmed={row.dimmed}
+                      open={open?.id === each.id}
+                      marked={runIsMarked(each.id, entry.needs)}
                       onToggle={() => {
-                        if (open?.id !== row.run.id) return pickRun(row.run.id)
+                        if (open?.id !== each.id) return pickRun(each.id)
                         setShut(true)
                         setFull(false)
                       }}
@@ -740,10 +855,10 @@ export function OverviewPage(props: OverviewPageProps) {
                   )
                 })}
               </section>
-            ))}
+            )}
           </div>
-        )}
-        <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5" hidden={bands !== null}>
+        ) : (
+        <div ref={rows} role="group" aria-label="Runs by project" className="flex flex-col gap-5">
           {sections.map((section) => {
             const shownBase = section.runs.filter((each) =>
               full && open !== null
@@ -853,7 +968,7 @@ export function OverviewPage(props: OverviewPageProps) {
                           nowMs={nowMs}
                           open={open?.id === each.run.id}
                           hiddenLineTag={hiddenLineTag}
-                          marked={markedRunIds.has(each.run.id)}
+                          marked={runIsMarked(each.run.id, each.needs)}
                           onToggle={() => {
                             if (open?.id !== each.run.id) return pickRun(each.run.id)
                             setShut(true)
@@ -901,6 +1016,7 @@ export function OverviewPage(props: OverviewPageProps) {
             )
           })}
         </div>
+        )}
         {!taskOpen || drawer === null || task === undefined ? null : (
           <Drawer
             {...drawer}

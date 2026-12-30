@@ -123,6 +123,7 @@ export function corpusOf(
     tasks: tasks.map((task) => task.key),
     inView: inView.map((task) => task.key),
     runs: runs.map((run) => run.id),
+    runTasks: unique(runs.flatMap((run) => run.tasks.map((task) => task.key))),
     phases,
     queueItems: queueItems.map((item) => item.id),
     features: unique(featureItemsOf(tasks).map((item) => item.id)),

@@ -146,6 +146,8 @@ export interface Corpus {
   /** The Tasks page's tasks through its view, before the filter bar: a lens's "not grouped" is counted over them. */
   readonly inView: readonly string[]
   readonly runs: readonly string[]
+  /** Task ids attached to listed runs across all open boards, for Tracks `filter.task`. */
+  readonly runTasks: readonly string[]
   readonly phases: readonly string[]
   /** Queue item ids the window holds, for `highlight` and `open` on the Queue. */
   readonly queueItems: readonly string[]
@@ -161,6 +163,7 @@ export const NO_CORPUS: Corpus = {
   tasks: [],
   inView: [],
   runs: [],
+  runTasks: [],
   phases: [],
   queueItems: [],
   features: [],

@@ -23,6 +23,7 @@ const corpus = {
   tasks: ['T-01', 'T-02', 'T-03', 'T-04'],
   inView: ['T-01', 'T-02', 'T-03', 'T-04'],
   runs: ['R-1', 'R-2', 'R-3'],
+  runTasks: [],
   phases: ['build', 'review'],
   queueItems: ['Q-1'],
   features: [],

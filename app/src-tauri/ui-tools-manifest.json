@@ -236,15 +236,15 @@
         },
         "window": {
           "type": "object",
-          "description": "Tracks clock window as HH:MM.",
+          "description": "Tracks local clock window as HH:MM (matches started in query runs).",
           "properties": {
             "from": {
               "type": "string",
-              "description": "Start time as HH:MM."
+              "description": "Start time as local HH:MM."
             },
             "to": {
               "type": "string",
-              "description": "End time as HH:MM."
+              "description": "End time as local HH:MM."
             }
           },
           "required": [

@@ -168,23 +168,22 @@ export function idKindOf(surface: GroupsSurface | HighlightSurface): 'task' | 'r
   return surface === 'tasks' ? 'task' : 'run'
 }
 
-function knownIds(corpus: Corpus, kind: 'task' | 'run' | 'feature' | 'queue'): ReadonlySet<string> {
+type KnownIdKind = 'task' | 'run' | 'feature' | 'queue' | 'run_task'
+
+function knownIds(corpus: Corpus, kind: KnownIdKind): ReadonlySet<string> {
   if (kind === 'feature') return new Set(corpus.features)
   if (kind === 'queue') return new Set(corpus.queueItems)
+  if (kind === 'run_task') return new Set([...corpus.tasks, ...corpus.runTasks])
   return new Set(kind === 'task' ? corpus.tasks : corpus.runs)
 }
 
 /** Rejects every id the window does not have, never repairing one to the nearest (0.9). */
-function checkKnown(
-  ids: readonly string[],
-  kind: 'task' | 'run' | 'feature' | 'queue',
-  corpus: Corpus,
-): ActionError | null {
+function checkKnown(ids: readonly string[], kind: KnownIdKind, corpus: Corpus): ActionError | null {
   const known = knownIds(corpus, kind)
   const unknown = [...new Set(ids.filter((id) => !known.has(id)))]
   if (unknown.length === 0) return null
   const named = unknown.slice(0, 10).map(shown)
-  const label = kind === 'queue' ? 'queue item' : kind
+  const label = kind === 'queue' ? 'queue item' : kind === 'run_task' ? 'task' : kind
   const noun = unknown.length === 1 ? `${label} id` : `${label} ids`
   return {
     code: 'unknown_id',
@@ -205,13 +204,7 @@ function stringList(raw: unknown, what: string, max: number): Parsed<string[]> {
   return pass(out)
 }
 
-/** A list of ids of `kind`, at most 500, each one the window has. Repeats are dropped, in order. */
-export function idsOf(
-  raw: unknown,
-  what: string,
-  kind: 'task' | 'run' | 'feature' | 'queue',
-  corpus: Corpus,
-): Parsed<string[]> {
+function parseIds(raw: unknown, what: string, kind: KnownIdKind, corpus: Corpus): Parsed<string[]> {
   if (Array.isArray(raw) && raw.length > MAX_IDS) {
     return fail('invalid_input', `${what} holds at most ${MAX_IDS} ids`)
   }
@@ -219,6 +212,16 @@ export function idsOf(
   if (!ids.ok) return ids
   const unknown = checkKnown(ids.value, kind, corpus)
   return unknown === null ? pass([...new Set(ids.value)]) : { ok: false, error: unknown }
+}
+
+/** A list of ids of `kind`, at most 500, each one the window has. Repeats are dropped, in order. */
+export function idsOf(
+  raw: unknown,
+  what: string,
+  kind: 'task' | 'run' | 'feature' | 'queue',
+  corpus: Corpus,
+): Parsed<string[]> {
+  return parseIds(raw, what, kind, corpus)
 }
 
 /** The filter keys of a surface, in the order a filter is built, so equal filters compare equal as text. */
@@ -304,7 +307,7 @@ export function filterOf(raw: unknown, surface: ViewSurface, corpus: Corpus): Pa
       key === 'ids'
         ? idsOf(value, 'filter ids', 'run', corpus)
         : key === 'task'
-          ? idsOf(value, 'filter task', 'task', corpus)
+          ? parseIds(value, 'filter task', 'run_task', corpus)
           : stringList(value, `filter ${key}`, MAX_FILTER_VALUES)
     if (!parsed.ok) return parsed
     out[key] = parsed.value.map((entry) => cleanText(entry, MAX_FILTER_TEXT))

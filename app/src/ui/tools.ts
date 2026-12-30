@@ -98,10 +98,10 @@ const setView: Definition = {
       },
       window: {
         type: 'object',
-        description: 'Tracks clock window as HH:MM.',
+        description: 'Tracks local clock window as HH:MM (matches started in query runs).',
         properties: {
-          from: { type: 'string', description: 'Start time as HH:MM.' },
-          to: { type: 'string', description: 'End time as HH:MM.' },
+          from: { type: 'string', description: 'Start time as local HH:MM.' },
+          to: { type: 'string', description: 'End time as local HH:MM.' },
         },
         required: ['from', 'to'],
         additionalProperties: false,
