@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useKeptStore } from '../defaults/mode.ts'
+import type { SavedCommsSession } from '../comms/kept.ts'
 import { Drawer, type DrawerProps } from '../drawer/Drawer.tsx'
 import { QUEUE_KIND_WORDS } from '../components/words.ts'
 import { boardName } from '../frame/boards.ts'
@@ -23,6 +24,7 @@ import type { QueueItem } from '../loop/types.ts'
 import { versionChips } from '../loop/words.ts'
 import type { OwnerClient } from '../owner/index.ts'
 import { type ExportFormat, exportRuns, saveExport } from '../runs/export.ts'
+import type { OptimizeDiscussNote } from '../runs/OptimizeDialog.tsx'
 import { type RunFilter, runIsOver, runsShown } from '../runs/runFilter.ts'
 import { LinesControl } from './LinesControl.tsx'
 import {
@@ -41,6 +43,7 @@ import { RunRow } from './RunRow.tsx'
 import {
   type OverviewSection,
   discussItemBoard,
+  discussRunBoard,
   hostSettingsBoard,
   longestWaiting,
   overviewSections,
@@ -79,6 +82,8 @@ export interface OverviewPageProps {
   readonly onOpenHosts?: (boardId: string | null) => void
   /** Puts a Discuss reference line in the Desk without sending (ts-0462-ap). */
   readonly onDiscuss?: (line: string, boardId?: string | null) => void
+  /** Opens a Comms session named for the step, run, and phase with the Optimize notes pre-filled. */
+  readonly onDiscussOptimize?: (session: SavedCommsSession, note: OptimizeDiscussNote, boardId?: string | null) => void
   /** What the task's panel reads. It is of the board of the run picked, which picking a run shows. */
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
@@ -104,6 +109,7 @@ export function OverviewPage(props: OverviewPageProps) {
     onShowTasks,
     onOpenHosts,
     onDiscuss,
+    onDiscussOptimize,
     drawer,
     waitingSignal = 0,
     openRunRequest = null,
@@ -733,6 +739,11 @@ export function OverviewPage(props: OverviewPageProps) {
                                 onFull={setFull}
                                 onOpenTask={task === undefined ? null : () => setTaskOpen(true)}
                                 onDiscuss={onDiscuss}
+                                onDiscussOptimize={
+                                  onDiscussOptimize === undefined
+                                    ? undefined
+                                    : (session, note) => onDiscussOptimize(session, note, discussRunBoard(open, state.followed))
+                                }
                                 focusNeedsSignal={waitingSignal}
                                 actions={actions}
                               />

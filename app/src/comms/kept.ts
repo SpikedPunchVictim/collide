@@ -24,6 +24,25 @@ export interface SessionPin {
   readonly pinnedAt: number
 }
 
+/** A non-run context session kept locally in Comms (for example, opened from Optimize). */
+export interface SavedCommsSession {
+  readonly id: string
+  readonly title: string
+  readonly createdAt: number
+  readonly origin: {
+    readonly what: 'optimize'
+    readonly run: string
+    readonly phase: string | null
+    readonly step: string
+    readonly facts: string
+    readonly summary?: string
+  }
+  /** Plain-word prompt shown as the opening line of the session chat. */
+  readonly initialPrompt?: string
+  /** Initial assistant reply shown in the shared Chat view (copyable and pinnable). */
+  readonly initialReply: string
+}
+
 const EMPTY_NOTE: SessionNote = { purpose: '', body: '', savedAt: 0 }
 
 /** The local storage key for a session's notes. */
@@ -34,6 +53,11 @@ export function notesKey(sessionId: string): string {
 /** The local storage key for a session's pins. */
 export function pinsKey(sessionId: string): string {
   return `collide.comms.pins:${sessionId}`
+}
+
+/** The local storage key for saved non-run sessions on a board. */
+export function savedSessionsKey(boardId: string): string {
+  return `collide.comms.sessions:${boardId}`
 }
 
 /** The session id used for a board's Desk in notes and pins storage. */
@@ -163,4 +187,54 @@ export function removePinByTurn(store: FoldStore | null, sessionId: string, turn
 /** Deletes all pins for `sessionId` (used when ending a session with "Delete its pins" ticked). Notes are kept. */
 export function clearPins(store: FoldStore | null, sessionId: string): void {
   writeJson(store, pinsKey(sessionId), [])
+}
+
+function isValidSavedSession(value: unknown): value is SavedCommsSession {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  if (
+    !isString(record.id) ||
+    !isString(record.title) ||
+    !isFiniteNumber(record.createdAt) ||
+    !isString(record.initialReply) ||
+    (record.initialPrompt !== undefined && !isString(record.initialPrompt))
+  ) {
+    return false
+  }
+  const origin = record.origin
+  if (typeof origin !== 'object' || origin === null) return false
+  const o = origin as Record<string, unknown>
+  return (
+    o.what === 'optimize' &&
+    isString(o.run) &&
+    (o.phase === null || isString(o.phase)) &&
+    isString(o.step) &&
+    isString(o.facts) &&
+    (o.summary === undefined || isString(o.summary))
+  )
+}
+
+/** Reads saved non-run Comms sessions for `boardId`, newest first, dropping malformed entries. */
+export function readSavedSessions(store: FoldStore | null, boardId: string): SavedCommsSession[] {
+  try {
+    const raw = store?.getItem(savedSessionsKey(boardId)) ?? null
+    if (raw === null) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(isValidSavedSession).sort((a, b) => b.createdAt - a.createdAt)
+  } catch {
+    return []
+  }
+}
+
+/** Adds (or replaces by `id`) a saved non-run Comms session for `boardId`. */
+export function addSavedSession(
+  store: FoldStore | null,
+  boardId: string,
+  session: SavedCommsSession,
+): SavedCommsSession[] {
+  const rest = readSavedSessions(store, boardId).filter((each) => each.id !== session.id)
+  const next = [session, ...rest].sort((a, b) => b.createdAt - a.createdAt)
+  writeJson(store, savedSessionsKey(boardId), next)
+  return next
 }

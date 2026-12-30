@@ -53,6 +53,8 @@ import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
+import { addSavedSession, type SavedCommsSession, writeNote } from './comms/kept.ts'
+import type { OptimizeDiscussNote } from './runs/OptimizeDialog.tsx'
 import { EventsFeed } from './events/EventsPage.tsx'
 import { openPorts, useHostSample } from './frame/host-sample.ts'
 import { StatusBar } from './frame/StatusBar.tsx'
@@ -279,6 +281,7 @@ function Window({
   const [dockOpen, setDockOpen] = useState(false)
   const [dockSession, setDockSession] = useState<string>('desk')
   const [commsSession, setCommsSession] = useState<string>('desk')
+  const [commsRevision, setCommsRevision] = useState(0)
   const newestLive = useMemo(() => newestLiveSession(state.runs, boardId), [state.runs, boardId])
   const [deskSay, setDeskSay] = useState<{ board: string | null; line: string } | null>(null)
   const pendingDeskSay = deskSay !== null && deskSay.board === boardId ? deskSay.line : null
@@ -293,6 +296,20 @@ function Window({
       setDockOpen(true)
     },
     [boardId, state.boards, state.boardId, loop],
+  )
+  const openOptimizeComms = useCallback(
+    (session: SavedCommsSession, note: OptimizeDiscussNote, targetBoardId?: string | null) => {
+      const target = resolveDiscussBoard(state.boards, boardId, targetBoardId)
+      if (target === null) return
+      if (target !== state.boardId) loop.chooseBoard(target)
+      addSavedSession(kept, target, session)
+      writeNote(kept, session.id, note)
+      setCommsRevision((n) => n + 1)
+      setCommsSession(session.id)
+      setSettingsOpen(false)
+      setTab('comms')
+    },
+    [boardId, state.boards, state.boardId, loop, kept],
   )
   const [runFilter, setRunFilter] = useState<RunFilter>('all')
   // A started run, and "Answer on the Overview" in the drawer: the frame's own action, not a second way there.
@@ -731,6 +748,7 @@ function Window({
               onShowTasks={showTasks}
               onOpenHosts={openHosts}
               onDiscuss={discuss}
+              onDiscussOptimize={openOptimizeComms}
               waitingSignal={waitingSignal}
               openRunRequest={openRunRequest}
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}
@@ -782,6 +800,8 @@ function Window({
               runs={state.runs}
               selectedSession={commsSession}
               onSelectSession={setCommsSession}
+              savedSessionRevision={commsRevision}
+              onDiscuss={discuss}
               say={pendingDeskSay}
               onSaid={clearDeskSay}
             />

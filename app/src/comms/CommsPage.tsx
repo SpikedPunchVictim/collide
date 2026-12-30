@@ -12,6 +12,8 @@ import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
 import { useKeptStore } from '../defaults/mode.ts'
 import { DeskSession } from '../desk/DeskSession.tsx'
+import { DiscussButton } from '../desk/DiscussButton.tsx'
+import { dayWords } from '../lib/format.ts'
 import type { RunSummary } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { runIsOver } from '../runs/runFilter.ts'
@@ -25,8 +27,10 @@ import {
   pinOfTurn,
   readNote,
   readPins,
+  readSavedSessions,
   removePin,
   removePinByTurn,
+  type SavedCommsSession,
   type SessionNote,
   type SessionPin,
   writeNote,
@@ -40,11 +44,15 @@ export interface CommsPageProps {
   readonly boardId: string | null
   readonly runs?: readonly RunSummary[]
   readonly nowMs?: number
-  /** Controlled session selection (when opened from the dock). */
+  /** Controlled session selection (when opened from the dock or Optimize). */
   readonly selectedSession?: string | null
   readonly onSelectSession?: (id: string) => void
   /** Local store override for tests. */
   readonly store?: FoldStore | null
+  /** Bumped when another surface writes a new saved session to `store`. */
+  readonly savedSessionRevision?: number
+  /** Puts a Discuss reference line in the Desk's input without sending. */
+  readonly onDiscuss?: (line: string) => void
   /** Words to put in the Desk's input without sending (ts-0462-ap). */
   readonly say?: string | null
   readonly onSaid?: () => void
@@ -64,6 +72,8 @@ export function CommsPage({
   selectedSession,
   onSelectSession,
   store,
+  savedSessionRevision = 0,
+  onDiscuss,
   say,
   onSaid,
 }: CommsPageProps) {
@@ -85,11 +95,81 @@ export function CommsPage({
     () => (boardId === null ? [] : runs.filter((run) => run.board === boardId)),
     [boardId, runs],
   )
+  const savedSessions = useMemo<readonly SavedCommsSession[]>(
+    () => (boardId === null ? [] : readSavedSessions(keptStore, boardId)),
+    [keptStore, boardId, savedSessionRevision],
+  )
   const groups = useMemo(() => sessionsByDay(boardRuns, seenTurns, nowMs), [boardRuns, seenTurns, nowMs])
-  const activeRun = selected === 'desk' ? null : (boardRuns.find((run) => run.id === selected) ?? null)
+  const navGroups = useMemo(() => {
+    type NavEntry =
+      | {
+          readonly kind: 'run'
+          readonly id: string
+          readonly title: string
+          readonly marker: string
+          readonly statusLabel: string
+          readonly sortMs: number
+        }
+      | {
+          readonly kind: 'saved'
+          readonly id: string
+          readonly title: string
+          readonly marker: string
+          readonly statusLabel: string
+          readonly sortMs: number
+        }
+    const byKey = new Map<string, { readonly dayKey: string; readonly label: string; readonly entries: NavEntry[] }>()
+    for (const group of groups) {
+      byKey.set(group.dayKey, {
+        dayKey: group.dayKey,
+        label: group.label,
+        entries: group.sessions.map((item) => ({
+          kind: 'run',
+          id: item.run.id,
+          title: item.title,
+          marker: item.marker,
+          statusLabel: item.statusLabel,
+          sortMs: item.run.started_ms,
+        })),
+      })
+    }
+    for (const saved of savedSessions) {
+      const d = new Date(saved.createdAt)
+      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      let group = byKey.get(dayKey)
+      if (group === undefined) {
+        group = { dayKey, label: dayWords(saved.createdAt, nowMs), entries: [] }
+        byKey.set(dayKey, group)
+      }
+      group.entries.push({
+        kind: 'saved',
+        id: saved.id,
+        title: saved.title,
+        marker: '◇',
+        statusLabel: 'Optimize',
+        sortMs: saved.createdAt,
+      })
+    }
+    return [...byKey.values()]
+      .sort((a, b) => b.dayKey.localeCompare(a.dayKey))
+      .map((group) => ({
+        ...group,
+        entries: [...group.entries].sort((a, b) => b.sortMs - a.sortMs),
+      }))
+  }, [groups, savedSessions, nowMs])
+  const activeSaved = selected === 'desk' ? null : (savedSessions.find((s) => s.id === selected) ?? null)
+  const activeRun =
+    selected === 'desk' || activeSaved !== null ? null : (boardRuns.find((run) => run.id === selected) ?? null)
   const activePhase = activeRun?.phases.at(-1)?.name ?? 'build'
-  const sessionKey = boardId === null ? null : activeRun === null ? deskSessionKey(boardId) : activeRun.id
-  const sessionTitle = activeRun === null ? 'The Desk' : sessionTitleOf(activeRun)
+  const sessionKey =
+    boardId === null
+      ? null
+      : activeSaved !== null
+        ? activeSaved.id
+        : activeRun === null
+          ? deskSessionKey(boardId)
+          : activeRun.id
+  const sessionTitle = activeSaved !== null ? activeSaved.title : activeRun === null ? 'The Desk' : sessionTitleOf(activeRun)
   const activeTarget = activeRun === null ? null : `${activeRun.id}\0${activePhase}`
   const activeTargetRef = useRef(activeTarget)
   activeTargetRef.current = activeTarget
@@ -287,21 +367,21 @@ export function CommsPage({
           <span className="flex-1" />
           <Badge variant="outline">Pinned</Badge>
         </button>
-        {groups.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.dayKey} className="flex flex-col gap-1">
             <h2 className="px-1 text-xs font-medium text-muted-foreground">{group.label}</h2>
-            {group.sessions.map((item) => (
+            {group.entries.map((item) => (
               <button
-                key={item.run.id}
+                key={item.id}
                 type="button"
-                aria-current={selected === item.run.id ? 'true' : undefined}
+                aria-current={selected === item.id ? 'true' : undefined}
                 onClick={() => {
-                  setSelected(item.run.id)
+                  setSelected(item.id)
                   setView('chat')
                 }}
                 className={cn(
                   'flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border px-3 py-2 text-left text-xs',
-                  selected === item.run.id ? 'bg-primary-soft' : 'bg-card hover:bg-accent/50',
+                  selected === item.id ? 'bg-primary-soft' : 'bg-card hover:bg-accent/50',
                 )}
               >
                 <span className="line-clamp-1 font-semibold">{item.title}</span>
@@ -314,7 +394,99 @@ export function CommsPage({
           </div>
         ))}
       </nav>
-      {activeRun === null ? (
+      {activeSaved !== null ? (
+        <section aria-labelledby="session-title" className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 id="session-title" className="text-xl font-semibold">
+                {activeSaved.title}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                {`Optimize session · ${activeSaved.origin.run} · ${activeSaved.origin.phase ?? 'whole run'}`}
+              </p>
+            </div>
+            {onDiscuss === undefined ? null : (
+              <DiscussButton
+                target={{
+                  kind: 'optimize',
+                  runId: activeSaved.origin.run,
+                  phase: activeSaved.origin.phase,
+                }}
+                onDiscuss={onDiscuss}
+                label="Discuss with the Desk"
+              />
+            )}
+          </div>
+          <Tabs value={view === 'terminal' ? 'chat' : view} onValueChange={(next) => setView(next as 'chat' | 'inputs')}>
+            <TabsList variant="line" aria-label="Session view" className="border-b">
+              <TabsTrigger value="chat">Chat</TabsTrigger>
+              <TabsTrigger value="inputs">Inputs and results</TabsTrigger>
+            </TabsList>
+            <TabsContent value="chat" className="flex flex-col gap-2">
+              <Chat
+                key={activeSaved.id}
+                label="Session chat"
+                hint={
+                  onDiscuss === undefined
+                    ? 'Notes and research from Optimize'
+                    : 'Type a follow-up to send it to The Desk input (unsent)'
+                }
+                turns={[
+                  {
+                    id: `${activeSaved.id}-opening`,
+                    mine: activeSaved.initialPrompt ?? null,
+                    reply: activeSaved.initialReply,
+                  },
+                ]}
+                draft={draft}
+                onDraft={setDraft}
+                onSend={(text) => {
+                  if (onDiscuss === undefined || text.trim() === '') return false
+                  onDiscuss(text.trim())
+                  setDraft('')
+                  return true
+                }}
+                actions={(turn) => {
+                  if (turn.reply === null || sessionKey === null) return null
+                  const pinned = pinOfTurn(pins, turn.id) !== undefined
+                  return (
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      <Button variant="ghost" size="xs" onClick={() => copyReply(turn.reply!)}>
+                        Copy the reply
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-pressed={pinned}
+                        onClick={() =>
+                          setPins(
+                            pinned
+                              ? removePinByTurn(keptStore, sessionKey, turn.id)
+                              : addPin(keptStore, sessionKey, {
+                                  turnId: turn.id,
+                                  text: turn.reply!,
+                                  ...(turn.at !== undefined ? { turnAt: turn.at } : {}),
+                                }),
+                          )
+                        }
+                      >
+                        {pinned ? 'Unpin the reply' : 'Pin the reply'}
+                      </Button>
+                    </div>
+                  )
+                }}
+                className="h-[max(20rem,calc(100vh-20rem))]"
+              />
+            </TabsContent>
+            <TabsContent value="inputs" className="flex flex-col gap-2 text-sm">
+              <p className="text-muted-foreground">{`Step: ${activeSaved.origin.step}`}</p>
+              <p className="text-muted-foreground">{`Run: ${activeSaved.origin.run}`}</p>
+              <p className="text-muted-foreground">{`Phase: ${activeSaved.origin.phase ?? 'whole run'}`}</p>
+              <p className="text-muted-foreground">{`What was seen: ${activeSaved.origin.facts}`}</p>
+            </TabsContent>
+          </Tabs>
+        </section>
+      ) : activeRun === null ? (
         <section aria-labelledby="session-title" className="flex min-w-0 flex-col gap-3">
           <div>
             <h1 id="session-title" className="text-xl font-semibold">
