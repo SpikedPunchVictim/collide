@@ -64,8 +64,9 @@ export function ChatPage({ count }: { count: number }) {
     nextTurnIdRef.current = null
     let mine = text === '' && attachments.length > 0 ? attachmentsSummary(attachments) : text
     if (formatNoteRef.current && attachments.length > 0) {
+      // Browser uploads are always copied by the host, so match the copied-attachment header.
       const header = [
-        'Attached files:',
+        'Attached files (open copied attachments with the Read tool; shell/Bash access to staged attachments is restricted):',
         ...attachments.map((item) => `- ${item.name} (${item.kind}): /data/attachments/r1/m1/${item.name}`),
       ].join('\n')
       mine = text.trim() === '' ? header : `${header}\n\n${text.trim()}`

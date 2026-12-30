@@ -205,6 +205,32 @@ describe('checkAttachment', () => {
     expect(parseAttachedNote('Normal message mentioning Attached files:')).toBeNull()
     expect(parseAttachedNote('Attached files:\nnot a bullet')).toBeNull()
 
+    const copiedHeader =
+      'Attached files (open copied attachments with the Read tool; shell/Bash access to staged attachments is restricted):'
+    const copiedWithNote = `${copiedHeader}\n- shot.png (image): /data/attachments/r1/m1/shot.png\n- my report (v2).pdf (file): /data/attachments/r1/m1/my report (v2).pdf\n\nPlease check these`
+    expect(parseAttachedNote(copiedWithNote)).toEqual({
+      attachments: [
+        { name: 'shot.png', kind: 'image', path: '/data/attachments/r1/m1/shot.png' },
+        { name: 'my report (v2).pdf', kind: 'file', path: '/data/attachments/r1/m1/my report (v2).pdf' },
+      ],
+      body: 'Please check these',
+    })
+    expect(matchesSentAttachmentNote(copiedWithNote, 'Please check these', attachments)).toBe(true)
+    expect(matchesSentAttachmentNote(copiedWithNote, 'Different note', attachments)).toBe(false)
+
+    const copiedEmptyNote = `${copiedHeader}\n- shot.png (image): /data/attachments/r1/m1/shot.png`
+    expect(parseAttachedNote(copiedEmptyNote)).toEqual({
+      attachments: [{ name: 'shot.png', kind: 'image', path: '/data/attachments/r1/m1/shot.png' }],
+      body: '',
+    })
+    expect(matchesSentAttachmentNote(copiedEmptyNote, '', [attachments[0]!])).toBe(true)
+
+    const copiedMultiline = `${copiedHeader}\n- error.log (file): /data/attachments/r1/m1/error.log\n\nFirst\n\nSecond`
+    expect(parseAttachedNote(copiedMultiline)?.body).toBe('First\n\nSecond')
+
+    expect(parseAttachedNote(`Normal message mentioning ${copiedHeader}`)).toBeNull()
+    expect(parseAttachedNote(`${copiedHeader}\nnot a bullet`)).toBeNull()
+
     // Data URLs are safe no-ops for revokePreview.
     expect(() => revokePreview({ previewUrl: 'data:image/png;base64,AAAA' })).not.toThrow()
   })

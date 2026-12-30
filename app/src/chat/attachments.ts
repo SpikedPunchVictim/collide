@@ -371,13 +371,17 @@ export interface ParsedAttachedNote {
   readonly body: string
 }
 
-const ATTACHED_HEADER = 'Attached files:\n'
+const ATTACHED_HEADERS = [
+  'Attached files:\n',
+  'Attached files (open copied attachments with the Read tool; shell/Bash access to staged attachments is restricted):\n',
+] as const
 const ATTACHED_LINE = /^- (.+?) \((image|file)\): (.+)$/
 
 /** Parses a transcript note formatted by `host/src/attachments.rs::format_note_with_attachments`. */
 export function parseAttachedNote(text: string): ParsedAttachedNote | null {
-  if (!text.startsWith(ATTACHED_HEADER)) return null
-  const rest = text.slice(ATTACHED_HEADER.length)
+  const header = ATTACHED_HEADERS.find((prefix) => text.startsWith(prefix))
+  if (header === undefined) return null
+  const rest = text.slice(header.length)
   const splitAt = rest.indexOf('\n\n')
   const listText = splitAt >= 0 ? rest.slice(0, splitAt) : rest
   const body = splitAt >= 0 ? rest.slice(splitAt + 2) : ''
