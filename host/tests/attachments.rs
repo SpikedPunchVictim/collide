@@ -505,3 +505,69 @@ print("ALLOWED:sent")
         assert!(stdout.contains("ALLOWED:sent"));
     }
 }
+
+#[test]
+fn svg_with_image_svg_xml_mime_is_staged_as_text_and_nul_sniffed() {
+    let rig = Rig::new();
+    assert_eq!(
+        check_attachment("icon.svg", Some("image/svg+xml"), 128).unwrap(),
+        (
+            "icon.svg".to_string(),
+            collide_host::attachments::AttachmentKind::File,
+            "image/svg+xml".to_string(),
+        )
+    );
+    let good_svg = rig.outside.join("icon.svg");
+    fs::write(&good_svg, "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap();
+    let staged_svg = stage_inputs(
+        &rig.run_dir,
+        Some(&rig.worktree),
+        "msg-svg-ok",
+        &[ChatAttachmentInput {
+            name: "icon.svg".into(),
+            mime_type: Some("image/svg+xml".into()),
+            path: Some(text(&good_svg).into()),
+            data_base64: None,
+        }],
+    )
+    .unwrap();
+    assert_eq!(staged_svg.len(), 1);
+    assert_eq!(
+        staged_svg[0].kind,
+        collide_host::attachments::AttachmentKind::File
+    );
+    assert_eq!(staged_svg[0].mime_type, "image/svg+xml");
+
+    let binary_svg = rig.outside.join("fake.svg");
+    fs::write(&binary_svg, b"<svg>\0</svg>").unwrap();
+    assert!(
+        stage_inputs(
+            &rig.run_dir,
+            Some(&rig.worktree),
+            "msg-svg-bin",
+            &[ChatAttachmentInput {
+                name: "fake.svg".into(),
+                mime_type: Some("image/svg+xml".into()),
+                path: Some(text(&binary_svg).into()),
+                data_base64: None,
+            }]
+        )
+        .unwrap_err()
+        .contains("binary")
+    );
+    assert!(
+        stage_inputs(
+            &rig.run_dir,
+            Some(&rig.worktree),
+            "msg-svg-bin-bytes",
+            &[ChatAttachmentInput {
+                name: "fake.svg".into(),
+                mime_type: Some("image/svg+xml".into()),
+                path: None,
+                data_base64: Some(STANDARD.encode(b"<svg>\0</svg>")),
+            }]
+        )
+        .unwrap_err()
+        .contains("binary")
+    );
+}

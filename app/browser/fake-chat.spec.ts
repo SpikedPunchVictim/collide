@@ -633,6 +633,7 @@ interface SyntheticFile {
   name: string
   type: string
   size?: number
+  fillByte?: number
   content?: string
   base64?: string
 }
@@ -649,7 +650,7 @@ const dropFiles = (page: Page, files: SyntheticFile[]) =>
         item.base64 !== undefined
           ? Uint8Array.from(atob(item.base64), (c) => c.charCodeAt(0))
           : item.size !== undefined
-            ? new Uint8Array(item.size)
+            ? new Uint8Array(item.size).fill(item.fillByte ?? 0)
             : (item.content ?? 'sample')
       dataTransfer.items.add(new File([data], item.name, { type: item.type }))
     }
@@ -820,13 +821,41 @@ test('refuses a batch whose combined size exceeds the RPC-safe limit before send
   const foot = page.locator('.chat-foot')
 
   await dropFiles(page, [
-    { name: 'first.txt', type: 'text/plain', size: 3 * 1024 * 1024 },
-    { name: 'second.txt', type: 'text/plain', size: 3 * 1024 * 1024 },
+    { name: 'first.txt', type: 'text/plain', size: 3 * 1024 * 1024, fillByte: 0x61 },
+    { name: 'second.txt', type: 'text/plain', size: 3 * 1024 * 1024, fillByte: 0x61 },
   ])
   await expect(foot.getByRole('group', { name: 'first.txt' })).toBeVisible()
   await expect(foot.getByRole('group', { name: 'second.txt' })).toHaveCount(0)
   await expect(foot.getByRole('alert')).toContainText('second.txt')
   await expect(foot.getByRole('alert')).toContainText('5.0 MB')
+})
+
+test('refuses a disguised binary text file inline on attach and accepts a valid SVG', async ({ openFake }) => {
+  const page = await openFake(world(0))
+  const foot = page.locator('.chat-foot')
+  const sendButton = page.getByRole('button', { name: 'Send the message' })
+
+  await dropFiles(page, [
+    { name: 'fake.txt', type: 'text/plain', base64: btoa('abc\0def') },
+    { name: 'bad.svg', type: 'image/svg+xml', base64: btoa('<svg>\0</svg>') },
+  ])
+  const alert = foot.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('fake.txt')
+  await expect(alert).toContainText('binary file')
+  await expect(alert).toContainText('bad.svg')
+  await expect(foot.getByRole('group', { name: 'fake.txt' })).toHaveCount(0)
+  await expect(foot.getByRole('group', { name: 'bad.svg' })).toHaveCount(0)
+  await expect(sendButton).toHaveAttribute('aria-disabled', 'true')
+
+  // Valid SVG with image/svg+xml MIME type attaches as a text file chip and sends cleanly.
+  await dropFiles(page, [{ name: 'icon.svg', type: 'image/svg+xml', content: '<svg></svg>' }])
+  await expect(foot.getByRole('group', { name: 'icon.svg' })).toBeVisible()
+  await box(page).press('Enter')
+  expect(await page.evaluate(() => window.collideChat.sentAttachments())).toEqual([
+    [{ name: 'icon.svg', kind: 'file', mimeType: 'image/svg+xml', size: 11 }],
+  ])
+  await expect(alert).toHaveCount(0)
 })
 
 test('daemon-formatted transcript entries match pending chips and hide raw staged paths', async ({ openFake }) => {

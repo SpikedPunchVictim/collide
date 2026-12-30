@@ -3,7 +3,10 @@ import { describe, expect, test } from 'vitest'
 import {
   attachmentsSummary,
   base64EncodedBytes,
+  BINARY_SNIFF_BYTES,
   checkAttachment,
+  checkNotBinaryText,
+  checkNotBinaryTextBytes,
   estimateInterveneBytes,
   formatBytes,
   matchesSentAttachmentNote,
@@ -66,6 +69,35 @@ describe('checkAttachment', () => {
       kind: 'file',
       mimeType: 'text/plain',
     })
+    expect(checkAttachment({ name: 'icon.svg', type: 'image/svg+xml', size: 128 })).toEqual({
+      ok: true,
+      name: 'icon.svg',
+      kind: 'file',
+      mimeType: 'image/svg+xml',
+    })
+  })
+
+  test('sniffs leading bytes of text and SVG attachments for NUL bytes', async () => {
+    const nulInsideWindow = new Uint8Array([0x61, 0x62, 0x00, 0x63])
+    expect(checkNotBinaryTextBytes('fake.txt', 'file', 'text/plain', nulInsideWindow)).toBe(
+      'The agent cannot read "fake.txt": it looks like a binary file, not plain text.',
+    )
+    expect(checkNotBinaryTextBytes('fake.svg', 'file', 'image/svg+xml', nulInsideWindow)).toBe(
+      'The agent cannot read "fake.svg": it looks like a binary file, not plain text.',
+    )
+    expect(checkNotBinaryTextBytes('shot.png', 'image', 'image/png', nulInsideWindow)).toBeNull()
+    expect(checkNotBinaryTextBytes('spec.pdf', 'file', 'application/pdf', nulInsideWindow)).toBeNull()
+
+    const nulBeyondWindow = new Uint8Array(BINARY_SNIFF_BYTES + 1).fill(0x61)
+    nulBeyondWindow[BINARY_SNIFF_BYTES] = 0
+    expect(checkNotBinaryTextBytes('tail.txt', 'file', 'text/plain', nulBeyondWindow)).toBeNull()
+
+    const fakeFile = new File([nulInsideWindow], 'fake.txt', { type: 'text/plain' })
+    expect(await checkNotBinaryText(fakeFile, 'fake.txt', 'file', 'text/plain')).toContain('binary file')
+    const svgFile = new File(['<svg></svg>'], 'icon.svg', { type: 'image/svg+xml' })
+    expect(await checkNotBinaryText(svgFile, 'icon.svg', 'file', 'image/svg+xml')).toBeNull()
+    const binarySvg = new File([new Uint8Array([0x3c, 0x73, 0x00, 0x3e])], 'bad.svg', { type: 'image/svg+xml' })
+    expect(await checkNotBinaryText(binarySvg, 'bad.svg', 'file', 'image/svg+xml')).toContain('binary file')
   })
 
   test('names unnamed pasted pictures and files from MIME type', () => {

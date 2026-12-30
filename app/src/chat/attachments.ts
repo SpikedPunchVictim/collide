@@ -41,6 +41,9 @@ export const MAX_BATCH_BYTES = 5 * 1024 * 1024
 /** Longest JSON-RPC line the daemon accepts (8 MiB, matching core/src/owner.rs::MAX_MESSAGE_BYTES). */
 export const MAX_RPC_BYTES = 8 * 1024 * 1024
 
+/** How many leading bytes of a text file are inspected for NUL bytes (matching host/src/attachments.rs). */
+export const BINARY_SNIFF_BYTES = 8 * 1024
+
 /** Encoded byte length of `rawBytes` after standard base64 encoding. */
 export function base64EncodedBytes(rawBytes: number): number {
   if (rawBytes <= 0) return 0
@@ -69,6 +72,7 @@ const TEXT_MIMES = new Set([
   'application/graphql',
   'application/x-ndjson',
   'application/x-www-form-urlencoded',
+  'image/svg+xml',
 ])
 
 const TEXT_EXTENSIONS = new Set([
@@ -241,6 +245,38 @@ export function checkAttachment(input: {
   }
 
   return { ok: true, name: safeName, kind, mimeType: normalizedMime }
+}
+
+/**
+ * Checks leading bytes of a non-image, non-PDF attachment for NUL bytes (matching
+ * `host/src/attachments.rs::check_not_binary_text`). Returns a refusal reason, or `null` when allowed.
+ */
+export function checkNotBinaryTextBytes(
+  name: string,
+  kind: ChatAttachmentKind,
+  mimeType: string,
+  bytes: Uint8Array,
+): string | null {
+  if (kind === 'image' || mimeType === 'application/pdf') return null
+  const sampleLen = Math.min(bytes.length, BINARY_SNIFF_BYTES)
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0) {
+      return `The agent cannot read "${name}": it looks like a binary file, not plain text.`
+    }
+  }
+  return null
+}
+
+/** Sniffs the first `BINARY_SNIFF_BYTES` of a browser File for NUL bytes when it is a text attachment. */
+export async function checkNotBinaryText(
+  file: File,
+  name: string,
+  kind: ChatAttachmentKind,
+  mimeType: string,
+): Promise<string | null> {
+  if (kind === 'image' || mimeType === 'application/pdf') return null
+  const head = new Uint8Array(await file.slice(0, BINARY_SNIFF_BYTES).arrayBuffer())
+  return checkNotBinaryTextBytes(name, kind, mimeType, head)
 }
 
 /** Extracts file entries from a drag/drop or paste DataTransfer, flagging directories when reported. */

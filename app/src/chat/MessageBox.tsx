@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import {
   type ChatAttachment,
   checkAttachment,
+  checkNotBinaryText,
   filesFromDataTransfer,
   hasDraggedFiles,
   type RawAttachmentEntry,
@@ -145,47 +146,87 @@ export function MessageBox({
         inputRef.current?.focus()
         return
       }
-      const accepted: ChatAttachment[] = []
-      const rejected: RefusedAttachment[] = []
-      let runningBytes = attachmentsRef.current.reduce((sum, item) => sum + item.size, 0)
-      for (const entry of entries) {
-        const check = checkAttachment({
+      const checked = entries.map((entry) => ({
+        entry,
+        check: checkAttachment({
           name: entry.file.name,
           type: entry.file.type,
           size: entry.file.size,
           isDirectory: entry.isDirectory,
-          batchBytes: runningBytes,
-        })
-        if (!check.ok) {
-          rejected.push({ id: `r${nextRefusedId.current++}`, name: check.name, reason: check.reason })
-          continue
+        }),
+      }))
+      const commit = (sniffErrors: ReadonlyArray<string | null>) => {
+        if (!mountedRef.current) return
+        const accepted: ChatAttachment[] = []
+        const rejected: RefusedAttachment[] = []
+        let runningBytes = attachmentsRef.current.reduce((sum, item) => sum + item.size, 0)
+        for (let i = 0; i < checked.length; i++) {
+          const { entry, check } = checked[i]!
+          if (!check.ok) {
+            rejected.push({ id: `r${nextRefusedId.current++}`, name: check.name, reason: check.reason })
+            continue
+          }
+          const sniffError = sniffErrors[i] ?? null
+          if (sniffError !== null) {
+            rejected.push({ id: `r${nextRefusedId.current++}`, name: check.name, reason: sniffError })
+            continue
+          }
+          const batchCheck = checkAttachment({
+            name: entry.file.name,
+            type: entry.file.type,
+            size: entry.file.size,
+            isDirectory: entry.isDirectory,
+            batchBytes: runningBytes,
+          })
+          if (!batchCheck.ok) {
+            rejected.push({ id: `r${nextRefusedId.current++}`, name: batchCheck.name, reason: batchCheck.reason })
+            continue
+          }
+          const id = `a${nextAttachmentId.current++}`
+          accepted.push({
+            id,
+            name: batchCheck.name,
+            kind: batchCheck.kind,
+            mimeType: batchCheck.mimeType,
+            size: entry.file.size,
+            file: entry.file,
+          })
+          runningBytes += entry.file.size
+          if (batchCheck.kind === 'image') {
+            void readImageDataUrl(entry.file, batchCheck.mimeType).then(
+              (dataUrl) => {
+                if (!mountedRef.current) return
+                updateAttachments((prev) =>
+                  prev.some((item) => item.id === id)
+                    ? prev.map((item) => (item.id === id ? { ...item, previewUrl: dataUrl } : item))
+                    : prev,
+                )
+              },
+              () => {},
+            )
+          }
         }
-        const id = `a${nextAttachmentId.current++}`
-        accepted.push({
-          id,
-          name: check.name,
-          kind: check.kind,
-          mimeType: check.mimeType,
-          size: entry.file.size,
-          file: entry.file,
-        })
-        runningBytes += entry.file.size
-        if (check.kind === 'image') {
-          void readImageDataUrl(entry.file, check.mimeType).then(
-            (dataUrl) => {
-              if (!mountedRef.current) return
-              updateAttachments((prev) =>
-                prev.some((item) => item.id === id)
-                  ? prev.map((item) => (item.id === id ? { ...item, previewUrl: dataUrl } : item))
-                  : prev,
-              )
-            },
-            () => {},
-          )
-        }
+        if (accepted.length > 0) updateAttachments((prev) => [...prev, ...accepted])
+        if (rejected.length > 0) setRefused((prev) => [...prev, ...rejected])
       }
-      if (accepted.length > 0) updateAttachments((prev) => [...prev, ...accepted])
-      if (rejected.length > 0) setRefused((prev) => [...prev, ...rejected])
+      const needsSniff = checked.some(
+        ({ check }) => check.ok && check.kind !== 'image' && check.mimeType !== 'application/pdf',
+      )
+      if (!needsSniff) {
+        commit(checked.map(() => null))
+      } else {
+        void Promise.all(
+          checked.map(({ entry, check }) => {
+            if (!check.ok || check.kind === 'image' || check.mimeType === 'application/pdf') {
+              return Promise.resolve(null)
+            }
+            return checkNotBinaryText(entry.file, check.name, check.kind, check.mimeType).catch(
+              (error: unknown) =>
+                `Cannot read "${check.name}": ${error instanceof Error ? error.message : String(error)}`,
+            )
+          }),
+        ).then(commit)
+      }
       inputRef.current?.focus()
     },
     [onSendParts, updateAttachments],

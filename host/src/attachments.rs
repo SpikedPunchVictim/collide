@@ -117,7 +117,7 @@ const IMAGE_MIMES: [(&str, &str); 4] = [
     ("image/webp", "webp"),
 ];
 
-const TEXT_MIMES: [&str; 12] = [
+const TEXT_MIMES: [&str; 13] = [
     "application/json",
     "application/xml",
     "application/yaml",
@@ -130,6 +130,7 @@ const TEXT_MIMES: [&str; 12] = [
     "application/graphql",
     "application/x-ndjson",
     "application/x-www-form-urlencoded",
+    "image/svg+xml",
 ];
 
 const TEXT_EXTENSIONS: [&str; 65] = [
@@ -283,8 +284,13 @@ fn classify(
     }
 }
 
-fn check_not_binary_text(safe_name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
-    if mime == "application/pdf" || mime.starts_with("image/") {
+fn check_not_binary_text(
+    safe_name: &str,
+    kind: AttachmentKind,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    if kind == AttachmentKind::Image || mime == "application/pdf" {
         return Ok(());
     }
     let sample_len = bytes.len().min(BINARY_SNIFF_BYTES);
@@ -462,7 +468,7 @@ fn prepare_path(
             format_bytes(limit)
         ));
     }
-    check_not_binary_text(&safe_name, &mime, &bytes)?;
+    check_not_binary_text(&safe_name, kind, &mime, &bytes)?;
 
     if let Some(wt) = worktree
         && let Ok(real_wt) = canonicalize(wt)
@@ -495,7 +501,7 @@ fn prepare_bytes(
         .decode(data_base64.trim())
         .map_err(|error| format!("cannot decode \"{name}\": {error}"))?;
     let (safe_name, kind, mime) = check_attachment(name, mime_type, bytes.len() as u64)?;
-    check_not_binary_text(&safe_name, &mime, &bytes)?;
+    check_not_binary_text(&safe_name, kind, &mime, &bytes)?;
     Ok(Prepared::ToCopy {
         name: safe_name,
         kind,
