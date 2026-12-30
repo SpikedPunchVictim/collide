@@ -29,9 +29,12 @@
 use crate::egress_log::RecordedEgress;
 use crate::run_store::note_transition;
 use collide_core::agent::Usage;
-use collide_core::events::{Event, EventBody};
-use collide_core::owner::{RecordedDecision, RunQuestion, RunQuestionKind, RunWarning};
+use collide_core::events::{Event, EventBody, GuardLayer, GuardScope, GuardVerdict};
+use collide_core::owner::{
+    AskedHost, AskedHostAnswer, RecordedDecision, RunQuestion, RunQuestionKind, RunWarning,
+};
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior, params};
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -866,6 +869,101 @@ impl Store {
             }
         }
         Ok(decisions)
+    }
+
+    /// Every host asked for by a run of `board`, from its `guard.decision` events, each once with its latest answer,
+    /// newest first (ts-0486-hk). `git` is left false: the caller checks the board's remotes.
+    pub fn asked_hosts(&self, board: &str) -> Result<Vec<AskedHost>, StoreError> {
+        let conn = self.connect()?;
+        let mut run_stmt = conn
+            .prepare(
+                "SELECT r.run, (SELECT rt.task FROM run_tasks rt WHERE rt.run = r.run ORDER BY rt.ord LIMIT 1) \
+                 FROM runs r WHERE r.board = ?1",
+            )
+            .map_err(|e| sql_error("reading the board's runs", e))?;
+        let runs: HashMap<String, Option<String>> = run_stmt
+            .query_map([board], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| sql_error("reading the board's runs", e))?
+            .collect::<Result<HashMap<_, _>, _>>()
+            .map_err(|e| sql_error("reading the board's runs", e))?;
+        if runs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut statement = conn
+            .prepare(
+                "SELECT seq, line FROM events WHERE line LIKE '%\"guard.decision\"%' ORDER BY seq",
+            )
+            .map_err(|e| sql_error("reading the host decisions", e))?;
+        let lines = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| sql_error("reading the host decisions", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| sql_error("reading the host decisions", e))?;
+        let mut by_host: BTreeMap<String, AskedHost> = BTreeMap::new();
+        for (seq, line) in lines {
+            let event: Event = serde_json::from_str(&line).map_err(|error| StoreError::Io {
+                context: format!("reading event {seq} of the event log"),
+                source: io::Error::new(io::ErrorKind::InvalidData, error),
+            })?;
+            let EventBody::GuardDecision {
+                run,
+                layer,
+                verdict,
+                rule,
+                scope,
+                host: Some(host),
+                ..
+            } = event.body
+            else {
+                continue;
+            };
+            let Some(task) = runs.get(&run) else {
+                continue;
+            };
+            let answer = match (layer, verdict, scope, rule.as_deref()) {
+                (GuardLayer::Person, GuardVerdict::Allow, GuardScope::Run, _) => {
+                    AskedHostAnswer::AllowedRun
+                }
+                (GuardLayer::Person, GuardVerdict::Allow, GuardScope::Phase, _) => {
+                    AskedHostAnswer::AllowedPhase
+                }
+                (GuardLayer::Person, GuardVerdict::Deny, GuardScope::Run, _) => {
+                    AskedHostAnswer::Revoked
+                }
+                (GuardLayer::Person, GuardVerdict::Deny, _, _) => AskedHostAnswer::Denied,
+                (GuardLayer::Harness, GuardVerdict::Deny, _, Some("no-person-present")) => {
+                    AskedHostAnswer::DeniedNoPerson
+                }
+                (GuardLayer::Harness, GuardVerdict::Deny, _, _) => AskedHostAnswer::Denied,
+                (GuardLayer::Harness, GuardVerdict::Allow, GuardScope::Run, _) => {
+                    AskedHostAnswer::AllowedRun
+                }
+                _ => continue,
+            };
+            let lower = host.to_lowercase();
+            by_host.insert(
+                lower.clone(),
+                AskedHost {
+                    host: lower,
+                    last_asked_ms: event.wall_ms,
+                    run,
+                    task: task.clone(),
+                    answer,
+                    git: false,
+                },
+            );
+        }
+        let mut list: Vec<AskedHost> = by_host.into_values().collect();
+        list.sort_by(|a, b| {
+            b.last_asked_ms
+                .cmp(&a.last_asked_ms)
+                .then_with(|| a.host.cmp(&b.host))
+        });
+        Ok(list)
     }
 
     /// Writes the phase's record, replacing the one it had: the daemon writes it each time the session reports usage,
@@ -3308,5 +3406,100 @@ mod tests {
             .unwrap();
         assert_eq!(beta.len(), 1);
         assert_eq!(beta[0].text, "Beta budget?");
+    }
+
+    #[test]
+    fn asked_hosts_reads_each_host_once_with_its_latest_answer_for_that_board() {
+        use collide_core::change::{Actor, ActorKind};
+        use collide_core::state::RunState;
+
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        let mut seq = 0u64;
+        let mut add = |board: &str,
+                       run: &str,
+                       task: Option<&str>,
+                       host: &str,
+                       layer: GuardLayer,
+                       verdict: GuardVerdict,
+                       scope: GuardScope,
+                       rule: Option<&str>,
+                       wall_ms: u64| {
+            let conn = store.connect().unwrap();
+            let state = serde_json::to_string(&RunState::Stopped {}).unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO runs (run, board, line, workflow, state, live, opened_seq, started_ms)
+                 VALUES (?1, ?2, 'main', 'collide/quick', ?3, 0, ?4, ?5)",
+                params![run, board, state, seq as i64, wall_ms as i64],
+            )
+            .unwrap();
+            if let Some(task) = task {
+                conn.execute(
+                    "INSERT OR IGNORE INTO run_tasks (run, ord, task, status) VALUES (?1, 0, ?2, 'ready')",
+                    params![run, task],
+                )
+                .unwrap();
+            }
+            drop(conn);
+            seq += 1;
+            let actor_kind = if layer == GuardLayer::Person {
+                ActorKind::Person
+            } else {
+                ActorKind::Workflow
+            };
+            store
+                .append_event(&Event {
+                    seq,
+                    wall_ms,
+                    actor: Actor {
+                        kind: actor_kind,
+                        run: Some(run.into()),
+                        phase: Some("build".into()),
+                    },
+                    experiment: None,
+                    body: EventBody::GuardDecision {
+                        run: run.into(),
+                        phase: "build".into(),
+                        tool_call_id: format!("tc-{seq}"),
+                        layer,
+                        verdict,
+                        rule: rule.map(Into::into),
+                        scope,
+                        actor: actor_kind,
+                        program: None,
+                        host: Some(host.into()),
+                    },
+                })
+                .unwrap();
+        };
+
+        // Board 1: pypi.org denied first, then allowed for the run later.
+        add("board-1", "r-1", Some("plan:ts-1"), "PyPI.org", GuardLayer::Person, GuardVerdict::Deny, GuardScope::Once, None, 1_000);
+        add("board-1", "r-2", Some("plan:ts-2"), "pypi.org", GuardLayer::Person, GuardVerdict::Allow, GuardScope::Run, None, 5_000);
+        // Board 1: cdn.example allowed for the run, then revoked later.
+        add("board-1", "r-2", Some("plan:ts-2"), "cdn.example", GuardLayer::Person, GuardVerdict::Allow, GuardScope::Run, None, 2_000);
+        add("board-1", "r-2", Some("plan:ts-2"), "cdn.example", GuardLayer::Person, GuardVerdict::Deny, GuardScope::Run, None, 6_000);
+        // Board 1: absent run denied by harness.
+        add("board-1", "r-3", Some("plan:ts-3"), "docs.rs", GuardLayer::Harness, GuardVerdict::Deny, GuardScope::Once, Some("no-person-present"), 4_000);
+        // Board 2: must not leak into Board 1.
+        add("board-2", "r-9", Some("plan:ts-9"), "other-board.example", GuardLayer::Person, GuardVerdict::Deny, GuardScope::Once, None, 9_000);
+
+        let asked = store.asked_hosts("board-1").unwrap();
+        assert_eq!(asked.len(), 3, "{asked:?}");
+        assert_eq!(asked[0].host, "cdn.example");
+        assert_eq!(asked[0].answer, AskedHostAnswer::Revoked);
+        assert_eq!(asked[0].last_asked_ms, 6_000);
+        assert_eq!(asked[0].task.as_deref(), Some("plan:ts-2"));
+
+        assert_eq!(asked[1].host, "pypi.org");
+        assert_eq!(asked[1].answer, AskedHostAnswer::AllowedRun);
+        assert_eq!(asked[1].last_asked_ms, 5_000);
+        assert_eq!(asked[1].run, "r-2");
+        assert_eq!(asked[1].task.as_deref(), Some("plan:ts-2"));
+
+        assert_eq!(asked[2].host, "docs.rs");
+        assert_eq!(asked[2].answer, AskedHostAnswer::DeniedNoPerson);
+        assert_eq!(asked[2].last_asked_ms, 4_000);
+        assert_eq!(asked[2].task.as_deref(), Some("plan:ts-3"));
     }
 }

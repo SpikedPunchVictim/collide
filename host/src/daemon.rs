@@ -213,7 +213,8 @@ use collide_core::owner::{
     BoardOpenResult, BoardPickParams, BoardPromoteRulingParams, BoardPromoteRulingResult,
     BoardRemoveParams, BoardSetEcosystemsParams, BoardStackPresetsParams, BoardStackPresetsResult,
     BoardSummary, BoardTrustParams, BoardTrustReviewParams, ChangeWords, ChangesPlace,
-    CommitChanges, ConfigGetParams, ConfigPackAddParams, ConfigPackEnableParams,
+    CommitChanges, ConfigGetParams, ConfigHostsParams, ConfigHostsResult, ConfigPackAddParams,
+    ConfigPackEnableParams,
     ConfigPackLinkParams, ConfigPackListParams, ConfigPackListResult, ConfigPackUpdateParams,
     ConfigResetParams, ConfigResetResult, ConfigSetParams, ConfigWriteLayer,
     DaemonHostSampleParams, DaemonHostSampleResult, DaemonLogParams, DaemonRecaptureEnvironmentResult,
@@ -3615,6 +3616,7 @@ fn call(
         Method::RunAskAccept => run_ask_accept(shared, session, params),
         Method::ConfigGet => config_get(shared, session, params),
         Method::ConfigSet => config_set(shared, session, params),
+        Method::ConfigHosts => config_hosts(shared, params),
         Method::ConfigPackUpdate => config_pack_update(shared, session, params),
         Method::ConfigPackList => config_pack_list(shared, session, params),
         Method::ConfigReset => config_reset(shared, session, params),
@@ -6353,6 +6355,50 @@ fn config_get(
         Err(GetError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(GetError::Refused(message)) => Err(RpcError::new(code::CONFLICT, message)),
     }
+}
+
+/// `config.hosts` (ts-0486-hk): `run.hosts` from both user files separately, the board's extra git remote hosts,
+/// and the hosts runs on this board asked for that are not already on either file's list.
+fn config_hosts(
+    shared: &Shared,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: ConfigHostsParams = read_params("config.hosts", params)?;
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let root = board_root(shared, &params.board)?;
+    let board = BoardRef {
+        id: &params.board,
+        root: Path::new(&root),
+    };
+    let files = shared.config.host_files(board).map_err(|error| match error {
+        GetError::NotFound(message) => RpcError::new(code::NOT_FOUND, message),
+        GetError::Refused(message) => RpcError::new(code::CONFLICT, message),
+    })?;
+    let git_hosts =
+        crate::run_hosts::remote_hosts(&shared.git_env, Path::new(&root)).unwrap_or_default();
+    let listed: HashSet<String> = files
+        .iter()
+        .flat_map(|file| file.hosts.iter().map(|host| host.to_lowercase()))
+        .collect();
+    let mut asked = shared
+        .store
+        .asked_hosts(&params.board)
+        .map_err(store_failed)?;
+    asked.retain(|item| !listed.contains(&item.host));
+    for item in &mut asked {
+        item.git = collide_core::run_hosts::is_git_host(&item.host, &git_hosts);
+    }
+    Ok(serde_json::to_value(ConfigHostsResult {
+        files,
+        git_hosts,
+        asked,
+    })
+    .expect("a result is JSON"))
 }
 
 /// `config.pack_update` (ts-0100-pu): `collide pack update`. The board is required: a pack is updated for one. A fetch

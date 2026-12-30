@@ -33,7 +33,7 @@ use crate::pack_location::{Inputs, bundle_sdk, locate_bundle};
 use crate::pack_manage::{ManageSite, pack_add, pack_enable, pack_link, pack_list};
 use crate::pack_update::{PackError, UpdateSite, pack_update};
 use crate::secret_store::{Secret, SecretStore, SecretStoreError, pack_item};
-use crate::settings_files::{UserFiles, read_user_files, user_config_dir};
+use crate::settings_files::{UserFiles, read_config_file, read_user_files, user_config_dir};
 use crate::user_packs::UserScope;
 use collide_core::agent_layers::{
     AgentInputs, AgentLayers, AgentView, agent_layers, external_ask_agent_text,
@@ -42,8 +42,9 @@ use collide_core::owner::{
     ConfigEntry, ConfigGetParams, ConfigGetResult, ConfigLayerFile, ConfigPackAddParams,
     ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackResult, ConfigPackUpdateParams,
     ConfigPackUpdateResult, ConfigSetParams, ConfigSetResult, ConfigWriteLayer, PackEntry,
-    PackOrigin, SettingLayer,
+    PackOrigin, RunHostFile, RunHostScope, SettingLayer,
 };
+use collide_core::run_hosts::{RUN_HOSTS_KEY, check_host, is_git_host};
 use collide_core::profile::{FoundProfile, Profile, ProfileLookupError, find_profile};
 use collide_core::resolve::is_safe_token;
 use collide_core::setting_value::{check_value, value_from_text};
@@ -571,6 +572,90 @@ impl ConfigService {
         problems
     }
 
+    /// Reads `run.hosts` separately from both user files (`~/.config/collide/config.yaml` and the board's own file)
+    /// so Settings can show where each host applies and whether either file has a comment (ts-0486-hk).
+    pub fn host_files(&self, board: BoardRef) -> Result<Vec<RunHostFile>, GetError> {
+        let home = self.home().map_err(GetError::Refused)?;
+        let dir = user_config_dir(home);
+        let read_one = |scope: RunHostScope, path: PathBuf| -> Result<RunHostFile, GetError> {
+            let exists = path.is_file();
+            let has_comment = std::fs::read_to_string(&path).is_ok_and(|text| has_comment(&text));
+            let file = read_config_file(&path).map_err(GetError::Refused)?;
+            let mut hosts: Vec<String> = file
+                .run
+                .hosts
+                .into_iter()
+                .flatten()
+                .map(|host| host.to_lowercase())
+                .collect();
+            hosts.sort();
+            hosts.dedup();
+            Ok(RunHostFile {
+                scope,
+                path: path.display().to_string(),
+                exists,
+                has_comment,
+                hosts,
+            })
+        };
+        let mut files = vec![read_one(RunHostScope::Global, dir.join("config.yaml"))?];
+        if !is_safe_token(board.id) {
+            return Err(GetError::Refused(format!(
+                "the board id `{}` is not a safe token, so its settings file is not read",
+                board.id
+            )));
+        }
+        files.push(read_one(
+            RunHostScope::Board,
+            dir.join("boards").join(board.id).join("config.yaml"),
+        )?);
+        Ok(files)
+    }
+
+    /// Checks a `run.hosts` write: every entry must be a host name, and no newly added entry may serve git
+    /// (ts-0486-hk). Existing git hosts written by hand are allowed to stay so a person can still remove them.
+    fn check_run_hosts_write(
+        &self,
+        value: &Value,
+        board: Option<BoardRef>,
+        gathered: &Gathered,
+    ) -> Result<(), SetError> {
+        let Some(entries) = value.as_array() else {
+            return Ok(());
+        };
+        let current = if board.is_some() {
+            &gathered.user.board
+        } else {
+            &gathered.user.global
+        };
+        let existing: std::collections::BTreeSet<String> = current
+            .run
+            .hosts
+            .iter()
+            .flatten()
+            .map(|host| host.to_lowercase())
+            .collect();
+        let git_hosts = board
+            .and_then(|board| crate::run_hosts::remote_hosts(&self.git_env, board.root).ok())
+            .unwrap_or_default();
+        for entry in entries {
+            let Some(host) = entry.as_str() else {
+                continue;
+            };
+            let lower = host.to_lowercase();
+            check_host(&lower).map_err(|problem| {
+                SetError::Invalid(format!("`{RUN_HOSTS_KEY}`: {host:?} {problem}"))
+            })?;
+            if !existing.contains(&lower) && is_git_host(&lower, &git_hosts) {
+                return Err(SetError::Invalid(format!(
+                    "`{lower}` serves git, so it is not on the run's list of hosts; a git host is allowed for one \
+                     phase at a time, when it is asked about"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// The files the layers are read from, as this daemon resolves them: the user's, the user's for this board, and
     /// the repo's (read at the checkout's `HEAD`, from the Collide folder the line found).
     fn layer_files(
@@ -868,6 +953,9 @@ impl ConfigService {
 
         if key == "ask.agent" {
             refuse_external_ask_agent(&value, gathered)?;
+        }
+        if key == RUN_HOSTS_KEY {
+            self.check_run_hosts_write(&value, board, gathered)?;
         }
         let at = at_of(&info, key);
         let resolved = self.write_user_value(

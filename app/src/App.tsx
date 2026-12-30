@@ -298,6 +298,10 @@ function Window({
     setSettingsRequest((now) => ({ tab: 'agents', n: (now?.n ?? 0) + 1 }))
     setSettingsOpen(true)
   }
+  const openHosts = () => {
+    setSettingsRequest((now) => ({ tab: 'hosts', n: (now?.n ?? 0) + 1 }))
+    setSettingsOpen(true)
+  }
   const openDaemonLog = () => {
     setSettingsRequest((now) => ({ tab: 'log', n: (now?.n ?? 0) + 1 }))
     setSettingsOpen(true)
@@ -657,6 +661,7 @@ function Window({
               onFilter={setRunFilter}
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
+              onOpenHosts={openHosts}
               waitingSignal={waitingSignal}
               openRunRequest={openRunRequest}
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}

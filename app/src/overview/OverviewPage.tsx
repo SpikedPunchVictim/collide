@@ -55,6 +55,8 @@ export interface OverviewPageProps {
   readonly onFilter: (filter: RunFilter) => void
   readonly onTrust?: (() => void) | null
   readonly onShowTasks: () => void
+  /** Opens Settings on the Hosts tab (`run.hosts`, ts-0486-hk). */
+  readonly onOpenHosts?: () => void
   /** What the task's panel reads. It is of the board of the run picked, which picking a run shows. */
   readonly drawer: Pick<DrawerProps, 'boardId' | 'data' | 'board' | 'stamp'> | null
   /** Incremented when key 3 (`show-waiting`) is pressed on the Overview (`ts-0569-wk`). */
@@ -78,6 +80,7 @@ export function OverviewPage(props: OverviewPageProps) {
     onFilter,
     onTrust = null,
     onShowTasks,
+    onOpenHosts,
     drawer,
     waitingSignal = 0,
     openRunRequest = null,
@@ -271,6 +274,7 @@ export function OverviewPage(props: OverviewPageProps) {
       answering={state.answering}
       opening={state.opening}
       hostRefusal={state.hostRefusal}
+      onOpenHosts={onOpenHosts}
       sourceFacts={state.sourceFacts}
       confirmingDiscard={state.confirmingDiscard}
       budget={parseBudget(state.budget)}

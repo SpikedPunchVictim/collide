@@ -294,6 +294,12 @@ pub fn registry() -> Registry {
     registry.add::<owner::BoardTrustReviewResult>();
     registry.add::<owner::ConfigGetParams>();
     registry.add::<owner::ConfigGetResult>();
+    registry.add::<owner::ConfigHostsParams>();
+    registry.add::<owner::ConfigHostsResult>();
+    registry.add::<owner::RunHostScope>();
+    registry.add::<owner::RunHostFile>();
+    registry.add::<owner::AskedHostAnswer>();
+    registry.add::<owner::AskedHost>();
     registry.add::<owner::ConfigPackAddParams>();
     registry.add::<owner::ConfigPackEnableParams>();
     registry.add::<owner::ConfigPackLinkParams>();

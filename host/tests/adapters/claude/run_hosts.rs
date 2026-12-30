@@ -301,3 +301,27 @@ fn the_boards_remote_host_in_its_list_is_left_off_with_a_problem() {
     assert_eq!(record.allowed_hosts_problems.len(), 1);
     assert!(record.allowed_hosts_problems[0].contains("git.corp.example"));
 }
+
+#[test]
+fn a_run_started_after_config_set_of_run_hosts_holds_the_host_on_its_record() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[]);
+    let params = serde_json::json!({
+        "board": board,
+        "key": "run.hosts",
+        "value": ["registry.npmjs.org"],
+        "layer": "user",
+        "secret": false
+    });
+    let _: serde_json::Value = fx
+        .client
+        .call(
+            "config.set",
+            &params,
+            Some(std::time::Duration::from_secs(20)),
+        )
+        .unwrap();
+    let record = prompt_record(&mut fx, &board, &key);
+    assert_eq!(record.allowed_hosts, words(&["registry.npmjs.org"]));
+    assert!(record.allowed_hosts_problems.is_empty());
+}

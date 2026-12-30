@@ -17,6 +17,7 @@ import { AgentsTab } from './AgentsTab.tsx'
 import { AppearanceChoice } from './AppearanceChoice.tsx'
 import { DaemonLogTab } from './DaemonLogTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
+import { HostsTab } from './HostsTab.tsx'
 import { NotificationsTab } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
@@ -25,8 +26,8 @@ import { SecretsTab } from './SecretsTab.tsx'
 import { StorageTab } from './StorageTab.tsx'
 import type { Listing, Pack, SecretRow } from './model.ts'
 
-/** The eight tabs of the page, by the id each has. */
-export type SettingsTabId = 'general' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power' | 'storage' | 'log'
+/** The nine tabs of the page, by the id each has. */
+export type SettingsTabId = 'general' | 'hosts' | 'packs' | 'secrets' | 'agents' | 'notifications' | 'power' | 'storage' | 'log'
 
 export interface SettingsPageProps {
   readonly owner: OwnerClient
@@ -140,6 +141,7 @@ export function SettingsPage({
           <Tabs defaultValue={initialTab ?? 'general'} className="gap-0">
             <TabsList variant="line" aria-label="Settings pages" className="px-4">
               <TabsTrigger value="general">General</TabsTrigger>
+              <TabsTrigger value="hosts">Hosts</TabsTrigger>
               <TabsTrigger value="packs">Packs</TabsTrigger>
               <TabsTrigger value="secrets">Secrets</TabsTrigger>
               <TabsTrigger value="agents">Agents</TabsTrigger>
@@ -153,6 +155,9 @@ export function SettingsPage({
               <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>
                 {(value) => <GeneralTab listing={value} />}
               </Reading>
+            </TabsContent>
+            <TabsContent value="hosts">
+              <HostsTab owner={owner} boardId={boardId} loadingDelayMs={loadingDelayMs} onChanged={() => void load()} />
             </TabsContent>
             <TabsContent value="packs">
               <Reading what={packs} name="the packs" retry={load} delayMs={loadingDelayMs}>
