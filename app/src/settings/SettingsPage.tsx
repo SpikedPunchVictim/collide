@@ -22,7 +22,7 @@ import {
   NotificationsTab,
   type NotificationPrefs,
   loadShellNotificationPrefs,
-  toShellNotificationParams,
+  saveShellNotificationPrefs,
 } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
@@ -135,6 +135,15 @@ export function SettingsPage({
     return null
   }
 
+  // Only METHOD_NOT_FOUND (non-shell previews/tests) is tolerated; other failures propagate so the tab never shows Saved.
+  const saveNotifications = useCallback(
+    async (prefs: NotificationPrefs) => {
+      await saveShellNotificationPrefs(owner, prefs)
+      setShellNotifications(prefs)
+    },
+    [owner],
+  )
+
   return (
     <>
       <TitleBand
@@ -192,12 +201,7 @@ export function SettingsPage({
               <NotificationsTab
                 initialPrefs={shellNotifications ?? undefined}
                 shellPrefs={shellNotifications}
-                onChange={(prefs: NotificationPrefs) => {
-                  setShellNotifications(prefs)
-                  void owner.rpc('shell.set_notifications', toShellNotificationParams(prefs)).catch(() => {
-                    // Non-shell owners (browser preview, unit tests) do not expose a tray notifier.
-                  })
-                }}
+                onChange={saveNotifications}
               />
             </TabsContent>
             <TabsContent value="power">

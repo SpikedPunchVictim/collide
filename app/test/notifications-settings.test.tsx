@@ -8,11 +8,13 @@ import {
   mergeShellNotificationPrefs,
   readNotificationPrefs,
   resetShellNotificationPrefs,
+  runNotificationChange,
+  saveShellNotificationPrefs,
   validateWebhookUrl,
   writeNotificationPrefs,
 } from '../src/settings/NotificationsTab.tsx'
 import { SettingsPage } from '../src/settings/SettingsPage.tsx'
-import type { OwnerClient } from '../src/owner/index.ts'
+import { INTERNAL_ERROR, METHOD_NOT_FOUND, type OwnerClient, OwnerError } from '../src/owner/index.ts'
 
 describe('NotificationsTab settings (optional, cross-OS)', () => {
   test('defaults to disabled (strictly opt-in) and persists updates cleanly', () => {
@@ -140,5 +142,67 @@ describe('NotificationsTab settings (optional, cross-OS)', () => {
         },
       },
     ])
+  })
+
+  test('saveShellNotificationPrefs tolerates METHOD_NOT_FOUND but propagates INTERNAL_ERROR', async () => {
+    const prefs = { ...defaultNotificationPrefs(), enabled: true }
+
+    const nonShellOwner = {
+      rpc: async () => {
+        throw new OwnerError(METHOD_NOT_FOUND, 'method not found')
+      },
+    } as unknown as OwnerClient
+    await expect(saveShellNotificationPrefs(nonShellOwner, prefs)).resolves.toBeUndefined()
+
+    const failingOwner = {
+      rpc: async () => {
+        throw new OwnerError(INTERNAL_ERROR, 'permission denied writing notifications.json')
+      },
+    } as unknown as OwnerClient
+    await expect(saveShellNotificationPrefs(failingOwner, prefs)).rejects.toMatchObject({
+      code: INTERNAL_ERROR,
+      message: 'permission denied writing notifications.json',
+    })
+  })
+
+  test('runNotificationChange reports Saved only on success and surfaces INTERNAL_ERROR failures', async () => {
+    const next = { ...defaultNotificationPrefs(), enabled: true }
+    const events: string[] = []
+
+    // Synchronous void onChange completes synchronously.
+    runNotificationChange(next, () => {}, {
+      onPending: () => events.push('pending'),
+      onSuccess: () => events.push('success'),
+      onFailure: (msg) => events.push(`failure:${msg}`),
+    })
+    expect(events).toEqual(['success'])
+
+    // Async INTERNAL_ERROR rejection never reports success and surfaces the error message.
+    const asyncEvents: string[] = []
+    const failingOwner = {
+      rpc: async () => {
+        throw new OwnerError(INTERNAL_ERROR, 'disk full')
+      },
+    } as unknown as OwnerClient
+    await runNotificationChange(next, (p) => saveShellNotificationPrefs(failingOwner, p), {
+      onPending: () => asyncEvents.push('pending'),
+      onSuccess: () => asyncEvents.push('success'),
+      onFailure: (msg) => asyncEvents.push(`failure:${msg}`),
+    })
+    expect(asyncEvents).toEqual(['pending', 'failure:disk full'])
+
+    // Async METHOD_NOT_FOUND still resolves as tolerated.
+    const fallbackEvents: string[] = []
+    const nonShellOwner = {
+      rpc: async () => {
+        throw new OwnerError(METHOD_NOT_FOUND, 'method not found')
+      },
+    } as unknown as OwnerClient
+    await runNotificationChange(next, (p) => saveShellNotificationPrefs(nonShellOwner, p), {
+      onPending: () => fallbackEvents.push('pending'),
+      onSuccess: () => fallbackEvents.push('success'),
+      onFailure: (msg) => fallbackEvents.push(`failure:${msg}`),
+    })
+    expect(fallbackEvents).toEqual(['pending', 'success'])
   })
 })

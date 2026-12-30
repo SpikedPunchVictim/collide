@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { OwnerClient } from '../owner/index.ts'
+import { METHOD_NOT_FOUND, type OwnerClient, toOwnerError } from '../owner/index.ts'
 
 export type NotificationEventKey =
   | 'needs_human_input'
@@ -178,17 +178,72 @@ export async function resetShellNotificationPrefs(owner: Pick<OwnerClient, 'rpc'
   }
 }
 
+/** Writes notification preferences to the shell; ignores only `METHOD_NOT_FOUND` for non-shell owners. */
+export async function saveShellNotificationPrefs(
+  owner: Pick<OwnerClient, 'rpc'>,
+  prefs: NotificationPrefs,
+): Promise<void> {
+  try {
+    await owner.rpc('shell.set_notifications', toShellNotificationParams(prefs))
+  } catch (failure) {
+    const err = toOwnerError(failure)
+    if (err.code === METHOD_NOT_FOUND) return
+    throw err
+  }
+}
+
+export interface NotificationChangeHandlers {
+  readonly onPending?: (next: NotificationPrefs) => void
+  readonly onSuccess: (next: NotificationPrefs) => void
+  readonly onFailure: (message: string) => void
+}
+
+/**
+ * Runs `onChange` synchronously when it returns `void` and awaits it when it returns a Promise, calling `onSuccess`
+ * only after persistence succeeds and `onFailure` on rejection or throw.
+ */
+export function runNotificationChange(
+  next: NotificationPrefs,
+  onChange: ((prefs: NotificationPrefs) => void | Promise<void>) | undefined,
+  handlers: NotificationChangeHandlers,
+  isCurrent: () => boolean = () => true,
+): void | Promise<void> {
+  let result: void | Promise<void>
+  try {
+    result = onChange?.(next)
+  } catch (failure) {
+    if (isCurrent()) handlers.onFailure(toOwnerError(failure).message)
+    return
+  }
+
+  if (result !== undefined && typeof (result as PromiseLike<void>).then === 'function') {
+    handlers.onPending?.(next)
+    return Promise.resolve(result).then(
+      () => {
+        if (isCurrent()) handlers.onSuccess(next)
+      },
+      (failure: unknown) => {
+        if (isCurrent()) handlers.onFailure(toOwnerError(failure).message)
+      },
+    )
+  }
+
+  if (isCurrent()) handlers.onSuccess(next)
+}
+
 export interface NotificationsTabProps {
   readonly initialPrefs?: NotificationPrefs
   /** Hydrated state read from the shell; overrides localStorage for shell-owned fields until the person edits. */
   readonly shellPrefs?: NotificationPrefs | null
-  readonly onChange?: (prefs: NotificationPrefs) => void
+  readonly onChange?: (prefs: NotificationPrefs) => void | Promise<void>
 }
 
 export function NotificationsTab({ initialPrefs, shellPrefs = null, onChange }: NotificationsTabProps) {
   const [prefs, setPrefs] = useState<NotificationPrefs>(() => initialPrefs ?? shellPrefs ?? readNotificationPrefs())
   const [savedNote, setSavedNote] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const edited = useRef(false)
+  const saveSeq = useRef(0)
   const webhookUrlId = useId()
   const webhookHeaderId = useId()
   const urlProblem = validateWebhookUrl(prefs.webhookUrl)
@@ -203,11 +258,32 @@ export function NotificationsTab({ initialPrefs, shellPrefs = null, onChange }: 
   }, [shellPrefs])
 
   const apply = (next: NotificationPrefs) => {
-    edited.current = true
-    setPrefs(next)
-    writeNotificationPrefs(next)
-    onChange?.(next)
-    setSavedNote('Saved.')
+    const prev = prefs
+    const seq = ++saveSeq.current
+    setSaveError(null)
+    setSavedNote(null)
+    void runNotificationChange(
+      next,
+      onChange,
+      {
+        onPending: (pending) => {
+          setPrefs(pending)
+        },
+        onSuccess: (saved) => {
+          edited.current = true
+          setPrefs(saved)
+          writeNotificationPrefs(saved)
+          setSaveError(null)
+          setSavedNote('Saved.')
+        },
+        onFailure: (message) => {
+          setPrefs(prev)
+          setSavedNote(null)
+          setSaveError(message)
+        },
+      },
+      () => seq === saveSeq.current,
+    )
   }
 
   return (
@@ -324,6 +400,11 @@ export function NotificationsTab({ initialPrefs, shellPrefs = null, onChange }: 
           </div>
         </div>
       </div>
+      {saveError === null ? null : (
+        <p role="alert" className="whitespace-pre-wrap text-xs text-destructive">
+          {saveError}
+        </p>
+      )}
     </div>
   )
 }
