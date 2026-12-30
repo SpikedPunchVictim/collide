@@ -526,6 +526,45 @@ fn cap_line(line: String) -> (String, bool) {
     (capped, true)
 }
 
+/// Scans backwards from `offset` to determine whether `offset` falls inside a multi-line PEM private key block.
+fn pem_state_before(path: &Path, offset: u64) -> io::Result<bool> {
+    if offset == 0 {
+        return Ok(false);
+    }
+    const CHUNK: u64 = 64 * 1024;
+    const OVERLAP: u64 = 128;
+    const MAX_SCAN: u64 = 1024 * 1024;
+    let mut file = File::open(path)?;
+    let mut end = offset;
+    let min_pos = offset.saturating_sub(MAX_SCAN);
+    while end > min_pos {
+        let start = end.saturating_sub(CHUNK).max(min_pos);
+        let len = (end - start) as usize;
+        let mut buf = vec![0u8; len];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut buf)?;
+        let text = String::from_utf8_lossy(&buf);
+        for line in text.rsplit('\n') {
+            if !line.contains("PRIVATE KEY-----") {
+                continue;
+            }
+            let last_begin = line.rfind("-----BEGIN ");
+            let last_end = line.rfind("-----END ");
+            match (last_begin, last_end) {
+                (Some(b), Some(e)) => return Ok(b > e),
+                (Some(_), None) => return Ok(true),
+                (None, Some(_)) => return Ok(false),
+                (None, None) => {}
+            }
+        }
+        if start == min_pos {
+            break;
+        }
+        end = start.saturating_add(OVERLAP).min(end.saturating_sub(1));
+    }
+    Ok(false)
+}
+
 /// Reads the tail of `path` (or new complete lines after `params.after`), redacting secret-shaped values before any
 /// line truncation and reporting every omitted byte, skipped line, cut line, and partial trailing byte.
 pub fn read_daemon_log(path: &Path, params: &DaemonLogParams) -> io::Result<DaemonLogResult> {
@@ -647,19 +686,22 @@ pub fn read_daemon_log(path: &Path, params: &DaemonLogParams) -> io::Result<Daem
 
     let mut omitted_bytes = base_omitted_bytes + skipped_head + partial_head;
     let mut omitted_lines = 0u64;
+    let mut dropped_bytes = 0u64;
     if raw_lines.len() > max_lines {
         let drop_count = raw_lines.len() - max_lines;
         for dropped in &raw_lines[..drop_count] {
-            omitted_bytes += dropped.len() as u64;
+            dropped_bytes += dropped.len() as u64;
         }
+        omitted_bytes += dropped_bytes;
         omitted_lines = drop_count as u64;
         raw_lines.drain(..drop_count);
     }
 
+    let lines_start = read_start + body_start as u64 + dropped_bytes;
     let mut lines = Vec::with_capacity(raw_lines.len());
     let mut cut_lines = 0u64;
     let mut redacted = 0u64;
-    let mut in_pem = false;
+    let mut in_pem = pem_state_before(path, lines_start)?;
 
     for raw in raw_lines {
         let no_nl = raw.strip_suffix(b"\n").unwrap_or(raw);
@@ -1115,5 +1157,66 @@ mod tests {
         assert!(!res.lines[3].contains('z'));
         assert!(res.lines[4].contains("… 50 more bytes not shown"));
         assert_eq!(res.cut_lines, 1);
+    }
+
+    #[test]
+    fn tail_truncation_inside_pem_private_key_still_redacts_body() {
+        let dir = Dir::new();
+        let log_path = dir.0.join("daemon.log");
+        let content = concat!(
+            "1 startup\n",
+            "-----BEGIN RSA PRIVATE KEY-----\n",
+            "MIIEowIBAAKCAQEAsupersecretkeyline1\n",
+            "MIIEowIBAAKCAQEAsupersecretkeyline2\n",
+            "-----END RSA PRIVATE KEY-----\n",
+            "2 after\n",
+        );
+        fs::write(&log_path, content).unwrap();
+
+        let res = read_daemon_log(
+            &log_path,
+            &DaemonLogParams {
+                max_lines: Some(4),
+                after: None,
+                generation: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            res.lines,
+            vec![REDACTED_VALUE, REDACTED_VALUE, REDACTED_VALUE, "2 after"]
+        );
+        assert_eq!(res.redacted, 3);
+    }
+
+    #[test]
+    fn follow_poll_across_pem_private_key_boundary_redacts_body() {
+        let dir = Dir::new();
+        let log_path = dir.0.join("daemon.log");
+        fs::write(&log_path, "1 ok\n-----BEGIN EC PRIVATE KEY-----\n").unwrap();
+
+        let first = read_daemon_log(&log_path, &DaemonLogParams::default()).unwrap();
+        assert_eq!(first.lines, vec!["1 ok", REDACTED_VALUE]);
+
+        let mut f = OpenOptions::new().append(true).open(&log_path).unwrap();
+        f.write_all(b"MHcCAQEEIsupersecretbody\n-----END EC PRIVATE KEY-----\n2 ok\n")
+            .unwrap();
+        f.flush().unwrap();
+
+        let second = read_daemon_log(
+            &log_path,
+            &DaemonLogParams {
+                max_lines: Some(50),
+                after: Some(first.cursor),
+                generation: Some(first.generation),
+            },
+        )
+        .unwrap();
+        assert!(!second.reset);
+        assert_eq!(
+            second.lines,
+            vec![REDACTED_VALUE, REDACTED_VALUE, "2 ok"]
+        );
+        assert_eq!(second.redacted, 2);
     }
 }
