@@ -1,10 +1,18 @@
 // Comms sessions helpers (ts-0411-kt): converts a session's normalized transcript entries into turns for the shared
 // `<Chat>` component, groups sessions by day, and classifies each session's status (live, finished, not seen) with
 // words and non-colour markers.
+import {
+  type ChatAttachment,
+  estimateInterveneBytes,
+  formatBytes,
+  MAX_RPC_BYTES,
+  readAttachmentBase64,
+} from '../chat/attachments.ts'
 import type { ChatTurn } from '../chat/turns.ts'
 import type { OutputEntry } from '../components/types.ts'
 import type { RunSummary } from '../loop/types.ts'
 import { dayWords } from '../lib/format.ts'
+import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import { runIsOver } from '../runs/runFilter.ts'
 import { isSessionUnseen } from '../runs/seen.ts'
 
@@ -174,4 +182,42 @@ export function dockSessionsForBoard(runs: readonly RunSummary[], boardId: strin
 /** Short human-readable label for a run session. */
 export function sessionTitleOf(run: RunSummary): string {
   return run.tasks[0]?.key ?? run.task_file ?? run.id
+}
+
+export type SendSessionResult = { readonly ok: true } | { readonly ok: false; readonly error: string }
+
+/** Sends a `run.intervene` message with optional base64-encoded attachments, enforcing `MAX_RPC_BYTES`. */
+export async function sendSessionMessage(
+  owner: OwnerClient,
+  run: string,
+  phase: string,
+  text: string,
+  attachments: readonly ChatAttachment[] = [],
+): Promise<SendSessionResult> {
+  try {
+    const encoded = await Promise.all(
+      attachments.map(async (attachment) => ({
+        name: attachment.name,
+        mime_type: attachment.mimeType,
+        data_base64: await readAttachmentBase64(attachment),
+      })),
+    )
+    const params = {
+      run,
+      phase,
+      note: text,
+      ...(encoded.length > 0 ? { attachments: encoded } : {}),
+    }
+    const wireBytes = estimateInterveneBytes(params)
+    if (wireBytes > MAX_RPC_BYTES) {
+      return {
+        ok: false,
+        error: `This message (${formatBytes(wireBytes)} encoded) is over the ${formatBytes(MAX_RPC_BYTES)} limit. Remove an attachment or shorten the text before sending.`,
+      }
+    }
+    await owner.rpc('run.intervene', params)
+    return { ok: true }
+  } catch (failure: unknown) {
+    return { ok: false, error: toOwnerError(failure).message }
+  }
 }

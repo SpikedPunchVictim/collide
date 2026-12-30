@@ -977,14 +977,45 @@ export function commsSessionsWorld(): World {
       phases: [{ name: 'build', kind: 'agent', round: 1, instances: [], gate_results: {} }],
     }),
   )
+  world.seed(
+    'b-alpha',
+    'scratch:paused',
+    'Paused session',
+    run('r-paused', 'scratch:paused', {
+      board: 'b-alpha',
+      state: { state: 'paused', cause: 'ask_human' },
+      started_ms: now - 30 * 60_000,
+      phases: [{ name: 'build', kind: 'agent', round: 1, instances: [], gate_results: {} }],
+    }),
+  )
+  world.seed(
+    'b-alpha',
+    'scratch:integrating',
+    'Integrating session',
+    run('r-integrating', 'scratch:integrating', {
+      board: 'b-alpha',
+      state: { state: 'integrating' },
+      started_ms: now - 20 * 60_000,
+      phases: [{ name: 'build', kind: 'agent', round: 1, instances: [], gate_results: {} }],
+    }),
+  )
   const outEntry = (index: number, wall_ms: number, event: OutputEntry['event']): OutputEntry => ({
     index,
     wall_ms,
     event,
   })
-  world.outputs.set('r-old', [
-    outEntry(0, now - 59 * 60_000, { type: 'user_message', text: 'Check the older branch' }),
-    outEntry(1, now - 58 * 60_000, { type: 'message', text: 'Older branch looks clean.' }),
+  const oldEntries: OutputEntry[] = []
+  for (let i = 0; i < 203; i++) {
+    oldEntries.push(outEntry(i, now - (59 * 60_000 - i * 1000), { type: 'user_message', text: `Old turn ${i}` }))
+  }
+  oldEntries.push(
+    outEntry(203, now - 55 * 60_000, { type: 'user_message', text: 'Check the older branch' }),
+    outEntry(204, now - 54 * 60_000, { type: 'message', text: 'Older branch looks clean.' }),
+  )
+  world.outputs.set('r-old', oldEntries)
+  world.outputs.set('r-paused', [outEntry(0, now - 29 * 60_000, { type: 'message', text: 'Waiting for input.' })])
+  world.outputs.set('r-integrating', [
+    outEntry(0, now - 19 * 60_000, { type: 'message', text: 'Integrating branch.' }),
   ])
   world.outputs.set('r-new', [
     outEntry(0, now - 4 * 60_000, { type: 'user_message', text: 'Why is the retry flaky?' }),

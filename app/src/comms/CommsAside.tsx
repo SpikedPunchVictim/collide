@@ -110,18 +110,13 @@ export function CommsAside({
             Open the notes
           </Button>
         </div>
-        <button
-          type="button"
-          onClick={() => setNotesOpen(true)}
-          title="Open the notes"
-          className="max-h-36 w-full cursor-pointer overflow-hidden rounded-md border bg-background p-2 text-left text-xs hover:bg-accent/40"
-        >
+        <div className="max-h-36 w-full overflow-hidden rounded-md border bg-background p-2 text-left text-xs">
           {note.body.trim() === '' ? (
             <span className="text-muted-foreground">Write down anything worth keeping.</span>
           ) : (
             <Markdown text={note.body} />
           )}
-        </button>
+        </div>
         <p className="text-2xs text-muted-foreground">{savedStamp}</p>
       </div>
 

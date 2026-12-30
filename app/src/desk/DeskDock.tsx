@@ -5,14 +5,20 @@ import { Suspense, lazy, type ReactNode, useEffect, useId, useMemo, useState } f
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
+import type { ChatAttachment } from '../chat/attachments.ts'
 import { Chat } from '../chat/Chat.tsx'
 import { addPin, pinOfTurn, readPins, removePinByTurn, type SessionPin } from '../comms/kept.ts'
-import { dockSessionsForBoard, sessionTitleOf, transcriptToTurns } from '../comms/sessions.ts'
+import {
+  dockSessionsForBoard,
+  sendSessionMessage,
+  sessionTitleOf,
+  transcriptToTurns,
+} from '../comms/sessions.ts'
 import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
 import { useKeptStore } from '../defaults/mode.ts'
 import type { RunSummary } from '../loop/types.ts'
-import { type OwnerClient, toOwnerError } from '../owner/index.ts'
+import type { OwnerClient } from '../owner/index.ts'
 import { runIsOver } from '../runs/runFilter.ts'
 import type { FoldStore } from '../tasks/folds.ts'
 import { DeskSession } from './DeskSession.tsx'
@@ -156,7 +162,7 @@ export function DeskDock({
       {activeRun === null ? (
         <DeskSession owner={owner} boardId={boardId} height="h-[min(18rem,40vh)]" say={say} onSaid={onSaid} />
       ) : (
-        <DockRunSession owner={owner} run={activeRun} view={runView} store={store} />
+        <DockRunSession key={activeRun.id} owner={owner} run={activeRun} view={runView} store={store} />
       )}
     </aside>
   )
@@ -188,7 +194,7 @@ function DockRunSession({
     let left = false
     let stop: (() => void) | null = null
     const load = () => {
-      owner.rpc('run.output', { run: run.id, phase, from: 0, limit: 500 }).then(
+      owner.rpc('run.output', { run: run.id, phase, before: Number.MAX_SAFE_INTEGER }).then(
         (page) => {
           if (!left) setEntries(page.entries)
         },
@@ -200,7 +206,7 @@ function DockRunSession({
     load()
     void owner
       .subscribe((event) => {
-        if (event.method !== 'run.output' || event.params.run !== run.id) return
+        if (event.method !== 'run.output' || event.params.run !== run.id || event.params.phase !== phase) return
         const incoming = event.params.entry
         if (incoming.event.type === 'compaction') {
           load()
@@ -227,23 +233,22 @@ function DockRunSession({
     )
   }
 
-  const send = async (text: string): Promise<boolean> => {
-    if (text.trim() === '') return false
+  const send = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
+    if (text.trim() === '' && attachments.length === 0) return false
     setError(null)
-    try {
-      await owner.rpc('run.intervene', { run: run.id, phase, note: text })
-      setDraft('')
-      if (text.trim() === '/compact') {
-        owner.rpc('run.output', { run: run.id, phase, from: 0, limit: 500 }).then(
-          (page) => setEntries(page.entries),
-          () => {},
-        )
-      }
-      return true
-    } catch (failure: unknown) {
-      setError(toOwnerError(failure).message)
+    const result = await sendSessionMessage(owner, run.id, phase, text, attachments)
+    if (!result.ok) {
+      setError(result.error)
       return false
     }
+    setDraft('')
+    if (text.trim() === '/compact') {
+      owner.rpc('run.output', { run: run.id, phase, before: Number.MAX_SAFE_INTEGER }).then(
+        (page) => setEntries(page.entries),
+        () => {},
+      )
+    }
+    return true
   }
 
   return (

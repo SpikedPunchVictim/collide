@@ -6,13 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import {
-  type ChatAttachment,
-  estimateInterveneBytes,
-  formatBytes,
-  MAX_RPC_BYTES,
-  readAttachmentBase64,
-} from '../chat/attachments.ts'
+import type { ChatAttachment } from '../chat/attachments.ts'
 import { Chat } from '../chat/Chat.tsx'
 import { ListState } from '../components/list-state.tsx'
 import type { OutputEntry } from '../components/types.ts'
@@ -20,6 +14,7 @@ import { useKeptStore } from '../defaults/mode.ts'
 import { DeskSession } from '../desk/DeskSession.tsx'
 import type { RunSummary } from '../loop/types.ts'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
+import { runIsOver } from '../runs/runFilter.ts'
 import { markUnreadTurn, nextSeenWrite } from '../runs/seen.ts'
 import type { FoldStore } from '../tasks/folds.ts'
 import { CommsAside } from './CommsAside.tsx'
@@ -36,7 +31,7 @@ import {
   type SessionPin,
   writeNote,
 } from './kept.ts'
-import { sessionsByDay, sessionTitleOf, transcriptToTurns } from './sessions.ts'
+import { sendSessionMessage, sessionsByDay, sessionTitleOf, transcriptToTurns } from './sessions.ts'
 
 const TerminalPane = lazy(() => import('../runs/TerminalPane.tsx'))
 
@@ -140,7 +135,7 @@ export function CommsPage({
     let left = false
     let stop: (() => void) | null = null
     const load = () => {
-      owner.rpc('run.output', { run: activeRun.id, phase: activePhase, from: 0, limit: 500 }).then(
+      owner.rpc('run.output', { run: activeRun.id, phase: activePhase, before: Number.MAX_SAFE_INTEGER }).then(
         (page) => {
           if (!left) setEntries(page.entries)
         },
@@ -152,7 +147,9 @@ export function CommsPage({
     load()
     void owner
       .subscribe((event) => {
-        if (event.method !== 'run.output' || event.params.run !== activeRun.id) return
+        if (event.method !== 'run.output' || event.params.run !== activeRun.id || event.params.phase !== activePhase) {
+          return
+        }
         const incoming = event.params.entry
         if (incoming.event.type === 'compaction') {
           load()
@@ -197,40 +194,19 @@ export function CommsPage({
   const sendMessage = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
     if (activeRun === null || (text.trim() === '' && attachments.length === 0)) return false
     setSendError(null)
-    try {
-      const encoded = await Promise.all(
-        attachments.map(async (attachment) => ({
-          name: attachment.name,
-          mime_type: attachment.mimeType,
-          data_base64: await readAttachmentBase64(attachment),
-        })),
-      )
-      const params = {
-        run: activeRun.id,
-        phase: activePhase,
-        note: text,
-        ...(encoded.length > 0 ? { attachments: encoded } : {}),
-      }
-      const wireBytes = estimateInterveneBytes(params)
-      if (wireBytes > MAX_RPC_BYTES) {
-        setSendError(
-          `This message (${formatBytes(wireBytes)} encoded) is over the ${formatBytes(MAX_RPC_BYTES)} limit. Remove an attachment or shorten the text before sending.`,
-        )
-        return false
-      }
-      await owner.rpc('run.intervene', params)
-      setDraft('')
-      if (text.trim() === '/compact') {
-        owner.rpc('run.output', { run: activeRun.id, phase: activePhase, from: 0, limit: 500 }).then(
-          (page) => setEntries(page.entries),
-          () => {},
-        )
-      }
-      return true
-    } catch (failure: unknown) {
-      setSendError(toOwnerError(failure).message)
+    const result = await sendSessionMessage(owner, activeRun.id, activePhase, text, attachments)
+    if (!result.ok) {
+      setSendError(result.error)
       return false
     }
+    setDraft('')
+    if (text.trim() === '/compact') {
+      owner.rpc('run.output', { run: activeRun.id, phase: activePhase, before: Number.MAX_SAFE_INTEGER }).then(
+        (page) => setEntries(page.entries),
+        () => {},
+      )
+    }
+    return true
   }
 
   const savePurpose = (purpose: string) => {
@@ -420,7 +396,7 @@ export function CommsPage({
         title={sessionTitle}
         note={note}
         pins={pins}
-        canEnd={activeRun !== null && activeRun.state.state === 'running'}
+        canEnd={activeRun !== null && !runIsOver(activeRun)}
         onSavePurpose={savePurpose}
         onSaveBody={saveBody}
         onUnpin={unpin}
