@@ -805,7 +805,7 @@ methods! {
         "collide config, writing a setting to a layer",
         ConfigSetParams, ConfigSetResult;
     ConfigHosts, "config.hosts", Config,
-        "ts-0486-hk: read run.hosts from both user files and the hosts runs on this board asked for",
+        "0.7 Run guardrail keys: read run.hosts from both user files and the hosts runs on this board asked for",
         ConfigHostsParams, ConfigHostsResult;
     ConfigPackList, "config.pack_list", Config,
         "collide pack, listing the packs of a board",
