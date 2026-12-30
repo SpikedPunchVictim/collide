@@ -28,3 +28,36 @@ Build the Optimize… agent (0.11; notes 24, 27 and 28).
 
 - IMPLEMENTATION_PLAN.md, Stage 9c: Metrics, import, compare and export.
 - The shape of the options is this item's decision: write it here.
+
+### Decision: checked shape of Optimize options
+
+Defined in `core/src/optimize.rs` (`OptimizeAnswer`, `OptimizeOption`, `parse_optimize_answer`) with
+`#[serde(deny_unknown_fields)]` and mirrored by `checkOptimizeAnswer` in `app/src/runs/optimize.ts`:
+
+```json
+{
+  "summary": "Optional non-empty overview of what was found",
+  "options": [
+    {
+      "id": "opt-1",
+      "title": "Non-empty short title",
+      "how": "Non-empty concrete change to make",
+      "effort": "Non-empty effort estimate",
+      "saving": "Non-empty saving estimate",
+      "risk": "Non-empty risk and tradeoff",
+      "sources": ["https://... or repo/relative/path"]
+    }
+  ],
+  "sources": ["https://... or repo/relative/path"]
+}
+```
+
+- A single wrapping ```` ```json ... ``` ```` fence is unwrapped before parsing.
+- Unknown fields at either level are rejected.
+- `title`, `how`, `effort`, `saving`, `risk` must be present and non-empty after trimming.
+- `sources` must be present on every option as an array of non-empty strings (may be empty when an option relies only on
+  the run timings). Top-level `sources` and `summary` and per-option `id` are optional; if present they must be
+  non-empty.
+- `options` may be empty only when `summary` is present and non-empty.
+- Replies that fail validation end as `OptimizeEnd::InvalidAnswer { problem, raw_text }` and are displayed as invalid
+  with the reason and raw text in `OptimizeDialog`.

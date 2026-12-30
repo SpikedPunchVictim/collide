@@ -102,6 +102,8 @@ pub const ACTIONS: &[(&str, By)] = &[
     ("run.diff", By::Command("runs")),
     ("run.output", By::Command("runs")),
     ("run.calls", By::Call),
+    ("run.optimize", By::Call),
+    ("run.optimize_cancel", By::Call),
     (
         "run.intervene",
         By::Person("a person writes to a working agent, on the Overview"),

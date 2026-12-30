@@ -156,6 +156,11 @@ use crate::phases::{
     PhasePauseHook, Phases, PhasesConfig, StopRunError, process_is_running, read_exit_json,
     read_identity,
 };
+use crate::adapters::claude::optimize::{resolve_optimize_budget, resolve_optimize_timeout};
+use crate::optimize_runner::{
+    OptimizeHost, OptimizePlan, OptimizeRegistry, build_step_facts, optimizes_dir_beside,
+    spawn_optimize,
+};
 use crate::promote_ruling::{PromoteError, PromoteRequest, promote_to_instructions};
 use crate::queue::Queue;
 use crate::record::{check_ref, record_touched};
@@ -229,7 +234,8 @@ use collide_core::owner::{
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
     RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
     RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
-    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOutputNotice,
+    RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOptimizeCancelParams,
+    RunOptimizeParams, RunOptimizeResult, RunOutputNotice,
     RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
     RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
     RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
@@ -876,6 +882,8 @@ struct Shared {
     views: ViewCache,
     /// The asks that are running (ts-0201-us), by id, each tied to the connection that started it.
     asks: Arc<AskRegistry>,
+    /// Running Optimize… research agents (ts-0448-az), each tied to the connection that started it.
+    optimizes: Arc<OptimizeRegistry>,
     /// The views of agents' terminals that clients have open.
     terminals: Arc<Terminals>,
     /// The keychain, which an ask's `secrets` resolve from at launch.
@@ -1644,6 +1652,7 @@ impl Daemon {
             guard,
             views: ViewCache::new(view_before_parse),
             asks: Arc::new(AskRegistry::default()),
+            optimizes: Arc::new(OptimizeRegistry::default()),
             terminals: Arc::new(Terminals::default()),
             desks,
             collide_exe,
@@ -1876,10 +1885,16 @@ impl Drop for Daemon {
         self.join();
         // An ask belongs to its connection, and the connections are gone, so each ask is cancelled and stopping: wait
         // for its child to be stopped, not left to run.
+        self.shared.optimizes.cancel_all();
         if !self.shared.asks.wait_idle(ASK_STOP_WAIT) {
             self.shared
                 .log
                 .line("an ask was still running when the daemon stopped");
+        }
+        if !self.shared.optimizes.wait_idle(ASK_STOP_WAIT) {
+            self.shared
+                .log
+                .line("an optimize agent was still running when the daemon stopped");
         }
         // The providers of the sources end with the daemon: no child outlives it.
         self.shared.sources.stop();
@@ -2677,6 +2692,7 @@ fn serve_connection(shared: &Shared, mut stream: UnixStream, through_run: Option
     shared.hub.remove(conn.id);
     // The connection rule (0.2): an ask lives as long as the connection that started it.
     shared.asks.cancel_connection(conn.id);
+    shared.optimizes.cancel_connection(conn.id);
     // A view of a terminal lives as long too. The session goes on in its shim.
     shared.terminals.close_connection(conn.id);
 }
@@ -2929,6 +2945,12 @@ fn route_owner(
         Ok(Routed::Call(Method::DeskSync)) => desk_sync(shared, session, &request.params),
         Ok(Routed::Call(Method::DeskScreenRead)) => desk_screen(shared, session, &request.params),
         Ok(Routed::Call(Method::DeskFocusSet)) => desk_focus(shared, session, &request.params),
+        Ok(Routed::Call(Method::RunOptimize)) => {
+            run_optimize(shared, conn.id, session, &request.params)
+        }
+        Ok(Routed::Call(Method::RunOptimizeCancel)) => {
+            run_optimize_cancel(shared, session, &request.params)
+        }
         Ok(Routed::Call(Method::RunTerminalInput)) => {
             refuse_agent(session, "type in a terminal")?;
             let params: RunTerminalInputParams =
@@ -3885,6 +3907,9 @@ fn call(
         Method::RunDiff => run_diff(shared, params),
         Method::RunOutput => run_output(shared, params),
         Method::RunCalls => run_calls(shared, params),
+        Method::RunOptimize | Method::RunOptimizeCancel => {
+            unreachable!("routed in route_owner with conn.id")
+        }
         Method::RunRecord => run_record(shared, session, params),
         Method::RunUsage => usage_query(shared, params),
         Method::RunGuard => run_guard(shared, params),
@@ -5025,6 +5050,167 @@ fn run_calls(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::
     let phases = shared.store.phase_spans(run).map_err(unreadable)?;
     let result = crate::tool_calls::answer(&params, calls, &phases);
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+/// `run.optimize` (ts-0448-az): launches the board's Claude agent read-only to propose faster ways to run a step,
+/// leaving both the repo and the store of runs unchanged. Completion arrives on `run.optimize_done`.
+fn run_optimize(
+    shared: &Shared,
+    conn_id: u64,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunOptimizeParams = read_params("run.optimize", params)?;
+    refuse_run_agent(session, "run Optimize")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("run.optimize"));
+    }
+    if shared.stopping() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            "the daemon is shutting down",
+        ));
+    }
+    let board_root = PathBuf::from(board_root(shared, &params.board)?);
+    if shared.phases.settled_run_state(&params.run).is_none() {
+        return Err(RpcError::new(
+            code::NOT_FOUND,
+            format!("the daemon has no run {:?}", params.run),
+        ));
+    }
+    let board_ref = Some(BoardRef {
+        id: &params.board,
+        root: &board_root,
+    });
+    let ask_agent_id = match shared.config.get(
+        &ConfigGetParams {
+            board: Some(params.board.clone()),
+            key: Some("ask.agent".to_string()),
+            profile: None,
+            with_problems: false,
+        },
+        board_ref,
+        &tools_path(shared),
+    ) {
+        Ok(read) => read
+            .entries
+            .into_iter()
+            .find(|e| e.key == "ask.agent")
+            .and_then(|e| e.value)
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_else(|| collide_core::settings::BUILTIN_AGENT_ID.to_string()),
+        Err(GetError::NotFound(_)) => collide_core::settings::BUILTIN_AGENT_ID.to_string(),
+        Err(GetError::Refused(message)) => return Err(RpcError::new(code::CONFLICT, message)),
+    };
+    let agent = ask_agent(shared, &params.board, &board_root, &ask_agent_id)?;
+    if !matches!(agent.entry.kind, None | Some(AgentKind::ClaudeCode)) {
+        return Err(RpcError::new(
+            code::CONFLICT,
+            format!(
+                "Optimize requires a Claude Code agent entry (`{}` is `{}`)",
+                agent.id,
+                agent.entry.kind.map_or("unknown", AgentKind::as_str)
+            ),
+        ));
+    }
+    let unreadable = |error: crate::store::StoreError| {
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("the tool calls of run {} could not be read: {error}", params.run),
+        )
+    };
+    let calls = shared.store.tool_calls(&params.run).map_err(unreadable)?;
+    let spans = shared.store.phase_spans(&params.run).map_err(unreadable)?;
+    let (facts, prompt) = build_step_facts(
+        &params.run,
+        params.phase.as_deref(),
+        &params.step,
+        params.tool.as_deref(),
+        &calls,
+        &spans,
+    );
+    let (budget_usd, budget_from_repo) = resolve_optimize_budget(&agent, params.no_spend_cap);
+    let timeout = resolve_optimize_timeout(&agent, params.no_time_limit);
+    let model = agent
+        .entry
+        .model
+        .clone()
+        .unwrap_or_else(|| "haiku".to_string());
+    let optimize_id = format!(
+        "opt-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis()),
+        shared.next_connection.fetch_add(1, Ordering::SeqCst)
+    );
+    let live = shared
+        .optimizes
+        .admit(&optimize_id, conn_id)
+        .ok_or_else(|| RpcError::new(code::CONFLICT, "optimize id collision"))?;
+    let host = OptimizeHost {
+        secrets: shared.secrets.clone(),
+        base: {
+            let env = shared.env.clone();
+            let wait = shared.capture.timeout + CAPTURE_WAIT_MARGIN;
+            Arc::new(move || wait_for_environment(&env, wait))
+        },
+        home: shared.config.lines().home().map(Path::to_path_buf),
+        optimizes_dir: optimizes_dir_beside(&shared.paths.runs_dir),
+        log: {
+            let log = shared.log.clone();
+            Arc::new(move |text| log.line(text))
+        },
+    };
+    let plan = OptimizePlan {
+        optimize_id: optimize_id.clone(),
+        board: params.board,
+        board_root,
+        run: params.run,
+        phase: params.phase,
+        step: params.step,
+        facts: facts.clone(),
+        prompt,
+        agent: agent.clone(),
+        no_spend_cap: params.no_spend_cap,
+        no_time_limit: params.no_time_limit,
+        web_search: params.web_search,
+    };
+    let hub = shared.hub.clone();
+    let sink = Arc::new(move |outcome| {
+        hub.publish_optimize(outcome);
+    });
+    spawn_optimize(host, shared.optimizes.clone(), live, plan, sink).map_err(|error| {
+        RpcError::new(
+            code::INTERNAL_ERROR,
+            format!("the optimize worker was not started: {error}"),
+        )
+    })?;
+    Ok(serde_json::to_value(RunOptimizeResult {
+        optimize_id,
+        agent: agent.id,
+        model,
+        budget_usd,
+        budget_from_repo,
+        timeout_s: timeout.map(|d| d.as_secs()),
+        web_search: params.web_search,
+        facts,
+    })
+    .expect("a result is JSON"))
+}
+
+/// `run.optimize_cancel` (ts-0448-az): cancels a running Optimize agent. Unknown or finished ids return `Ack`.
+fn run_optimize_cancel(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunOptimizeCancelParams = read_params("run.optimize_cancel", params)?;
+    refuse_run_agent(session, "cancel Optimize")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("run.optimize_cancel"));
+    }
+    shared.optimizes.cancel(&params.optimize_id);
+    Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
 }
 
 /// `run.output`: a page of the output of one phase of a run, from the shim's journal ([`crate::run_output`]). It reads

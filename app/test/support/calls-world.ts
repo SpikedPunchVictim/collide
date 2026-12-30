@@ -61,5 +61,16 @@ export function callsWorld(): TasksWorld {
   world.calls.set('r-1', CALLS)
   // The fake serves one log for all the phases of a run.
   world.outputs.set('r-1', log('implement'))
+  world.owner.handle('run.optimize', (params) => ({
+    optimize_id: 'opt-1',
+    agent: 'claude',
+    model: 'sonnet',
+    budget_usd: params.no_spend_cap ? 0.25 : 0.5,
+    budget_from_repo: params.no_spend_cap ? true : false,
+    timeout_s: params.no_time_limit ? undefined : 300,
+    web_search: params.web_search ?? true,
+    facts: `1 call in ${params.run}'s ${params.phase ?? 'whole run'}, 80.0 s in all.`,
+  }))
+  world.owner.handle('run.optimize_cancel', () => ({}))
   return world
 }

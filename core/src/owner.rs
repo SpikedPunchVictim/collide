@@ -57,6 +57,11 @@ pub mod run;
 pub mod task;
 pub mod workspace;
 
+pub use crate::optimize::{
+    DEFAULT_OPTIMIZE_BUDGET_USD, DEFAULT_OPTIMIZE_TIMEOUT_S, OptimizeAnswer, OptimizeCost,
+    OptimizeEnd, OptimizeOption, OptimizeOutcome, RunOptimizeCancelParams, RunOptimizeParams,
+    RunOptimizeResult,
+};
 pub use board::*;
 pub use config::*;
 pub use daemon::*;
@@ -699,6 +704,12 @@ methods! {
     RunCalls, "run.calls", Run,
         "0.11, Tool-call time breakdown: a run's tool calls with their times, filtered",
         RunCallsParams, RunCallsResult;
+    RunOptimize, "run.optimize", Run,
+        "0.11, Optimize: ask the board's Claude agent how to save time on a breakdown step",
+        RunOptimizeParams, RunOptimizeResult;
+    RunOptimizeCancel, "run.optimize_cancel", Run,
+        "0.11, Optimize: cancel a running Optimize research agent",
+        RunOptimizeCancelParams, Ack;
     RunIntervene, "run.intervene", Run,
         "0.11, sending a note to a running phase",
         RunIntervenParams, Ack;
@@ -952,6 +963,9 @@ pub enum Notice {
     /// A board event was posted to the Events feed (ts-0506-ev).
     #[serde(rename = "event.posted")]
     EventPosted(BoardEventWire),
+    /// An Optimize… research run finished (ts-0448-az).
+    #[serde(rename = "run.optimize_done")]
+    RunOptimizeDone(Box<OptimizeOutcome>),
 }
 
 impl Notice {
@@ -964,6 +978,7 @@ impl Notice {
             Notice::BoardChanged(_) => "board.changed",
             Notice::RunSeenChanged(_) => "run.seen_changed",
             Notice::EventPosted(_) => "event.posted",
+            Notice::RunOptimizeDone(_) => "run.optimize_done",
         }
     }
 

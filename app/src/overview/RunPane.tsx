@@ -50,7 +50,7 @@ export function RunPane({
   }, [focusNeedsSignal, needs.length])
   const waits = needs.length > 0
   const tab = picked === null || (picked === 'needs' && !waits) ? (waits ? 'needs' : 'workflow') : picked
-  const detail = { ...rest, run, nowMs, step, onStep: setStep }
+  const detail = { ...rest, board: discussRunBoard(run, rest.followed), run, nowMs, step, onStep: setStep }
   const handoffPath = rest.state.record?.run === run.id ? (rest.state.record.handoff_note_path ?? null) : null
   return (
     <>
