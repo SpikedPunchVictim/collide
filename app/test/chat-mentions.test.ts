@@ -147,6 +147,33 @@ describe('applyMention, adjustMentionSpans, and resolveMentions', () => {
     })
   })
 
+  test('preserves spans when @-prefixed text is inserted immediately before them and drops internal edits', () => {
+    const startMention = applyMention('@bu', findMentionQuery('@bu', 3)!, catalog[0]!, [])
+    expect(startMention.draft).toBe('@Build one chat ')
+
+    const atStart = '@@Build one chat '
+    const afterAtStart = adjustMentionSpans(startMention.draft, atStart, startMention.spans)
+    expect(afterAtStart).toEqual([{ start: 1, end: 16, item: catalog[0]! }])
+    expect(resolveMentions(atStart, afterAtStart).text).toBe('@ts-0545-ch')
+
+    const mid = applyMention('Check @bu', findMentionQuery('Check @bu', 9)!, catalog[0]!, [])
+    expect(mid.draft).toBe('Check @Build one chat ')
+    const midAt = 'Check @@Build one chat '
+    const afterMidAt = adjustMentionSpans(mid.draft, midAt, mid.spans)
+    expect(afterMidAt).toEqual([{ start: 7, end: 22, item: catalog[0]! }])
+    expect(resolveMentions(midAt, afterMidAt).text).toBe('Check @ts-0545-ch')
+
+    const unfolded = '@import "tailwindcss";\n\n@Build one chat '
+    const afterUnfold = adjustMentionSpans(startMention.draft, unfolded, startMention.spans)
+    expect(afterUnfold).toEqual([{ start: 24, end: 39, item: catalog[0]! }])
+    expect(resolveMentions(unfolded, afterUnfold).text).toBe('@import "tailwindcss";\n\nts-0545-ch')
+
+    expect(adjustMentionSpans(startMention.draft, '@BBuild one chat ', startMention.spans)).toEqual([])
+    expect(adjustMentionSpans(startMention.draft, '@uild one chat ', startMention.spans)).toEqual([])
+    expect(adjustMentionSpans(startMention.draft, '@Xuild one chat ', startMention.spans)).toEqual([])
+    expect(adjustMentionSpans(startMention.draft, '@Build one  chat ', startMention.spans)).toEqual([])
+  })
+
   test('distinguishes duplicate display names by span position', () => {
     const firstFile: MentionItem = { kind: 'file', ref: 'app/index.ts', name: 'index.ts' }
     const secondFile: MentionItem = { kind: 'file', ref: 'host/index.ts', name: 'index.ts' }

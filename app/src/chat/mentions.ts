@@ -152,22 +152,28 @@ export function adjustMentionSpans(
 ): MentionSpan[] {
   if (spans.length === 0 || prev === next) return [...spans]
   let prefix = 0
-  const maxPrefix = Math.min(prev.length, next.length)
-  while (prefix < maxPrefix && prev[prefix] === next[prefix]) prefix += 1
+  const maxCommon = Math.min(prev.length, next.length)
+  while (prefix < maxCommon && prev[prefix] === next[prefix]) prefix += 1
+  // Measure the shared suffix independently of `prefix` so inserting `@`-prefixed text before a mention shifts it.
   let suffix = 0
-  const maxSuffix = Math.min(prev.length - prefix, next.length - prefix)
-  while (suffix < maxSuffix && prev[prev.length - 1 - suffix] === next[next.length - 1 - suffix]) {
+  while (suffix < maxCommon && prev[prev.length - 1 - suffix] === next[next.length - 1 - suffix]) {
     suffix += 1
   }
   const editEnd = prev.length - suffix
   const delta = next.length - prev.length
   const kept: MentionSpan[] = []
   for (const span of spans) {
-    if (span.end <= prefix) {
-      if (next.slice(span.start, span.end) === mentionToken(span.item)) kept.push(span)
-    } else if (span.start >= editEnd) {
+    if (span.end <= prefix && next.slice(span.start, span.end) === mentionToken(span.item)) {
+      kept.push(span)
+    } else if (span.start >= editEnd && span.start + delta >= 0) {
       const shifted = { ...span, start: span.start + delta, end: span.end + delta }
-      if (next.slice(shifted.start, shifted.end) === mentionToken(shifted.item)) kept.push(shifted)
+      const last = kept.at(-1)
+      if (
+        (last === undefined || shifted.start >= last.end) &&
+        next.slice(shifted.start, shifted.end) === mentionToken(shifted.item)
+      ) {
+        kept.push(shifted)
+      }
     }
   }
   return kept

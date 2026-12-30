@@ -197,13 +197,25 @@ export function MessageBox({
     const applied = applyMention(draft, mentionQuery, item, mentionSpansRef.current)
     awaitingClearRef.current = null
     updateMentionSpans(applied.spans)
-    ownDraftRef.current = applied.draft
-    pendingCaretRef.current = applied.caret
+    const el = inputRef.current
+    if (applied.draft === draft) {
+      // Controlled `draft` will not change, so apply caret here and avoid leaving stale refs for the next edit.
+      ownDraftRef.current = null
+      pendingCaretRef.current = null
+      el?.focus()
+      if (el !== null && document.activeElement === el) {
+        const clamped = Math.min(applied.caret, draft.length)
+        el.setSelectionRange(clamped, clamped)
+      }
+    } else {
+      ownDraftRef.current = applied.draft
+      pendingCaretRef.current = applied.caret
+      onDraft(applied.draft)
+      el?.focus()
+    }
     setCaret({ start: applied.caret, hasSelection: false })
     setDismissedAt(null)
     setActiveMentionIndex(0)
-    onDraft(applied.draft)
-    inputRef.current?.focus()
   }
 
   const reportChips = useCallback(() => {
@@ -499,8 +511,13 @@ export function MessageBox({
     updatePastes((prev) => prev.filter((item) => item.id !== paste.id))
     const nextDraft = unfoldPaste(draft, paste)
     if (mentionSpansRef.current.length > 0) {
-      updateMentionSpans(adjustMentionSpans(draft, nextDraft, mentionSpansRef.current))
-      ownDraftRef.current = nextDraft
+      const delta = nextDraft.length - draft.length
+      updateMentionSpans(
+        nextDraft.endsWith(draft)
+          ? mentionSpansRef.current.map((span) => ({ ...span, start: span.start + delta, end: span.end + delta }))
+          : adjustMentionSpans(draft, nextDraft, mentionSpansRef.current),
+      )
+      if (nextDraft !== draft) ownDraftRef.current = nextDraft
     }
     onDraft(nextDraft)
     inputRef.current?.focus()
@@ -674,7 +691,7 @@ export function MessageBox({
             if (mentionSpansRef.current.length > 0) {
               updateMentionSpans(adjustMentionSpans(draft, nextDraft, mentionSpansRef.current))
             }
-            ownDraftRef.current = nextDraft
+            if (nextDraft !== draft) ownDraftRef.current = nextDraft
             syncCaret(el)
             onDraft(nextDraft)
           }}
