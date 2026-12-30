@@ -5,7 +5,7 @@
 //! - off until asked for, reports the exact folder it reads, and removes whole across every metrics table.
 
 use collide_core::agent::UsageScope;
-use collide_core::owner::RunCallsParams;
+use collide_core::owner::{RunCallResult, RunCallsParams};
 use collide_host::metrics_store::SpanKind;
 use collide_host::run_record::{attach_phase_contexts, recorded_calls, recorded_phases};
 use collide_host::session_import::{
@@ -456,4 +456,276 @@ fn off_until_asked_no_seeded_text_in_store_same_figures_as_run_and_removable_who
     let cleared = status(&store, "board-1", Some(&folder)).unwrap();
     assert!(!cleared.enabled);
     assert!(cleared.sessions.is_empty());
+}
+
+#[test]
+fn transcript_without_system_init_treats_error_results_as_failed_not_missing_tool() {
+    let tmp = TempDir::new("no-init");
+    let store = Store::open(&tmp.0.join("store")).unwrap();
+    let folder = tmp.0.join("sessions");
+    fs::create_dir_all(&folder).unwrap();
+
+    // Real on-disk transcripts omit system/init and tool_result_meta.
+    let transcript = [
+        serde_json::json!({
+            "type": "assistant",
+            "sessionId": "sess-no-init",
+            "timestamp": "2026-11-15T11:00:00.000Z",
+            "message": {
+                "id": "msg_1",
+                "model": "claude-sonnet-4-5",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "call_1",
+                    "name": "Bash",
+                    "input": { "command": "cargo test" }
+                }],
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "cache_read_input_tokens": 1000,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        })
+        .to_string(),
+        // Failing PreToolUse hook on call_1: must record failed_open because call_1 ran.
+        serde_json::json!({
+            "type": "system",
+            "subtype": "hook_response",
+            "sessionId": "sess-no-init",
+            "timestamp": "2026-11-15T11:00:00.500Z",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "outcome": "error",
+            "exit_code": 1
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "user",
+            "sessionId": "sess-no-init",
+            "timestamp": "2026-11-15T11:00:02.000Z",
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "call_1",
+                    "is_error": true,
+                    "content": "exit status 101"
+                }]
+            }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "assistant",
+            "sessionId": "sess-no-init",
+            "timestamp": "2026-11-15T11:00:03.000Z",
+            "message": {
+                "id": "msg_2",
+                "model": "claude-sonnet-4-5",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "call_2",
+                    "name": "Bash",
+                    "input": { "command": "cargo test" }
+                }],
+                "usage": {
+                    "input_tokens": 120,
+                    "output_tokens": 25,
+                    "cache_read_input_tokens": 1000,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "user",
+            "sessionId": "sess-no-init",
+            "timestamp": "2026-11-15T11:00:05.000Z",
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "call_2",
+                    "is_error": true,
+                    "content": "exit status 101"
+                }]
+            }
+        })
+        .to_string(),
+    ]
+    .join("\n");
+
+    fs::write(folder.join("sess-no-init.jsonl"), transcript).unwrap();
+    import_folder(&store, "board-1", &folder, 1_800_000_000_000).unwrap();
+    let run_id = import_run_id("board-1", "sess-no-init");
+
+    let tool_rows = store.tool_calls(&run_id).unwrap();
+    assert_eq!(tool_rows.len(), 2);
+    for row in &tool_rows {
+        assert!(!row.refused, "ordinary failure must not set refused");
+        assert!(row.failed);
+    }
+
+    let findings = store.findings(&run_id).unwrap();
+    assert!(
+        findings.iter().all(|f| f.detector != "missing_tool"),
+        "must not emit missing_tool without system/init: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.detector == "failed_open"),
+        "failed_open must not be suppressed without system/init: {findings:?}"
+    );
+
+    let spans = store.spans(&run_id).unwrap();
+    let phase_spans: Vec<_> = spans
+        .iter()
+        .filter(|s| s.kind == SpanKind::Phase)
+        .cloned()
+        .collect();
+    let answer = collide_host::tool_calls::answer(
+        &RunCallsParams {
+            run: run_id.clone(),
+            phase: None,
+            tool: None,
+            min_duration_ms: None,
+            from_ms: None,
+            to_ms: None,
+        },
+        tool_rows,
+        &phase_spans,
+    );
+    assert_eq!(answer.calls.len(), 2);
+    assert_eq!(answer.calls[0].result, Some(RunCallResult::Failed));
+    assert_eq!(answer.calls[1].result, Some(RunCallResult::Failed));
+
+    let usage_rows = store.usage_rows(&run_id, None).unwrap();
+    let mut phases = recorded_phases(&spans, &[], &HashSet::new());
+    let compactions = store.compactions(&run_id).unwrap();
+    let cold_returns = store.cold_returns(&run_id).unwrap();
+    let tool_signals = store.tool_signals(&run_id).unwrap();
+    attach_phase_contexts(
+        &mut phases,
+        &usage_rows,
+        &compactions,
+        &cold_returns,
+        &findings,
+        &tool_signals,
+    );
+    let ctx = phases[0].context.as_ref().unwrap();
+    assert_eq!(ctx.repeated_failures.len(), 1);
+    assert_eq!(ctx.repeated_failures[0].command, "cargo test");
+    assert_eq!(ctx.repeated_failures[0].failures, 2);
+}
+
+#[test]
+fn camel_case_compact_metadata_and_tool_use_result_are_parsed() {
+    let tmp = TempDir::new("camel-case");
+    let store = Store::open(&tmp.0.join("store")).unwrap();
+    let folder = tmp.0.join("sessions");
+    fs::create_dir_all(&folder).unwrap();
+
+    let transcript = [
+        serde_json::json!({
+            "type": "assistant",
+            "sessionId": "sess-camel",
+            "timestamp": "2026-11-15T12:00:00.000Z",
+            "message": {
+                "id": "msg_1",
+                "model": "claude-sonnet-4-5",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "call_1",
+                    "name": "Bash",
+                    "input": { "command": "cargo build" }
+                }],
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "cache_read_input_tokens": 12000,
+                    "cache_creation_input_tokens": 1000
+                }
+            }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "system",
+            "subtype": "compact_boundary",
+            "sessionId": "sess-camel",
+            "timestamp": "2026-11-15T12:00:01.000Z",
+            "compactMetadata": {
+                "trigger": "auto",
+                "preTokens": 13100,
+                "postTokens": 4200,
+                "durationMs": 850
+            }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "user",
+            "sessionId": "sess-camel",
+            "timestamp": "2026-11-15T12:00:03.000Z",
+            "toolUseResult": { "persistedOutputPath": "/tmp/bash-out.txt" },
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "call_1",
+                    "is_error": false,
+                    "content": "truncated output"
+                }]
+            }
+        })
+        .to_string(),
+        serde_json::json!({
+            "type": "assistant",
+            "sessionId": "sess-camel",
+            "timestamp": "2026-11-15T12:00:04.000Z",
+            "message": {
+                "id": "msg_2",
+                "model": "claude-sonnet-4-5",
+                "content": [{ "type": "text", "text": "done" }],
+                "usage": {
+                    "input_tokens": 40,
+                    "output_tokens": 10,
+                    "cache_read_input_tokens": 3500,
+                    "cache_creation_input_tokens": 600
+                }
+            }
+        })
+        .to_string(),
+    ]
+    .join("\n");
+
+    fs::write(folder.join("sess-camel.jsonl"), transcript).unwrap();
+    import_folder(&store, "board-1", &folder, 1_800_000_000_000).unwrap();
+    let run_id = import_run_id("board-1", "sess-camel");
+
+    let compactions = store.compactions(&run_id).unwrap();
+    assert_eq!(compactions.len(), 1);
+    assert_eq!(compactions[0].trigger.as_deref(), Some("auto"));
+    assert_eq!(compactions[0].tokens_before, Some(13_100));
+    assert_eq!(compactions[0].duration_ms, Some(850));
+    assert!(compactions[0].mid_task);
+
+    let spans = store.spans(&run_id).unwrap();
+    let usage_rows = store.usage_rows(&run_id, None).unwrap();
+    let cold_returns = store.cold_returns(&run_id).unwrap();
+    let findings = store.findings(&run_id).unwrap();
+    let tool_signals = store.tool_signals(&run_id).unwrap();
+    let mut phases = recorded_phases(&spans, &[], &HashSet::new());
+    attach_phase_contexts(
+        &mut phases,
+        &usage_rows,
+        &compactions,
+        &cold_returns,
+        &findings,
+        &tool_signals,
+    );
+    let ctx = phases[0].context.as_ref().unwrap();
+    assert_eq!(ctx.oversized_outputs.len(), 1);
+    assert_eq!(ctx.oversized_outputs[0].tool.as_deref(), Some("Bash"));
+    assert_eq!(ctx.compactions.len(), 1);
+    assert_eq!(ctx.compactions[0].tokens_before, Some(13_100));
+    assert_eq!(ctx.compactions[0].tokens_after, Some(4_140));
 }

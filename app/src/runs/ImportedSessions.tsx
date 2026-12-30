@@ -1,11 +1,12 @@
 // Opt-in import of a repo's past Claude sessions as a figures-only baseline (0.13, ts-0447-mw).
 // Off until the person asks; displays the exact folder it reads; removes all imported data whole; renders each
 // imported session through the exact same PhaseDigest and BreakdownView used for runs, clearly marked as imported.
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ListState } from '../components/list-state.tsx'
+import { whenWords } from '../lib/format.ts'
 import { ConfirmWindow } from '../settings/ConfirmWindow.tsx'
 import { type OwnerClient, toOwnerError } from '../owner/index.ts'
 import type {
@@ -23,87 +24,157 @@ export interface ImportedSessionsProps {
   readonly boardId: string
 }
 
-interface SessionDetail {
+export interface SessionDetail {
   readonly run: string
   readonly record: RunRecordResultOutput
   readonly allCalls: RunCallsResultOutput
   readonly shownCalls: RunCallsResultOutput
 }
 
-export function ImportedSessions({ owner, boardId }: ImportedSessionsProps) {
-  const [state, setState] = useState<BoardImportsResultOutput | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [confirmRemove, setConfirmRemove] = useState(false)
-  const [openRun, setOpenRun] = useState<string | null>(null)
-  const [filters, setFilters] = useState<CallFilters>(NO_FILTERS)
-  const [detail, setDetail] = useState<SessionDetail | null>(null)
-  const [detailError, setDetailError] = useState<string | null>(null)
+export interface ImportedSessionsSnapshot {
+  readonly state: BoardImportsResultOutput | null
+  readonly failed: string | null
+  readonly busy: boolean
+  readonly openRun: string | null
+  readonly filters: CallFilters
+  readonly detail: SessionDetail | null
+  readonly detailError: string | null
+}
 
-  const load = useCallback(async () => {
-    setFailed(null)
+export interface ImportedSessionsController {
+  get(): ImportedSessionsSnapshot
+  subscribe(listener: (snapshot: ImportedSessionsSnapshot) => void): () => void
+  load(): Promise<void>
+  runImport(): Promise<void>
+  removeAll(): Promise<string | null>
+  pick(run: string): Promise<void>
+  setFilters(filters: CallFilters): Promise<void>
+}
+
+export function createImportedSessions(owner: OwnerClient, boardId: string): ImportedSessionsController {
+  let snapshot: ImportedSessionsSnapshot = {
+    state: null,
+    failed: null,
+    busy: false,
+    openRun: null,
+    filters: NO_FILTERS,
+    detail: null,
+    detailError: null,
+  }
+  let detailSeq = 0
+  const listeners = new Set<(next: ImportedSessionsSnapshot) => void>()
+
+  const update = (patch: Partial<ImportedSessionsSnapshot>) => {
+    snapshot = { ...snapshot, ...patch }
+    for (const listener of listeners) listener(snapshot)
+  }
+
+  const refreshDetail = async (run: string, filters: CallFilters) => {
+    const seq = ++detailSeq
+    update({ detailError: null })
     try {
-      setState(await owner.rpc('board.imports', { board: boardId }))
+      const [record, allCalls, shownCalls] = await Promise.all([
+        owner.rpc('run.record', { run }),
+        owner.rpc('run.calls', callParams(run, null, NO_FILTERS)),
+        owner.rpc('run.calls', callParams(run, null, filters)),
+      ])
+      if (seq === detailSeq && snapshot.openRun === run) {
+        update({ detail: { run, record, allCalls, shownCalls } })
+      }
     } catch (failure) {
-      setFailed(toOwnerError(failure).message)
+      if (seq === detailSeq && snapshot.openRun === run) {
+        update({ detailError: toOwnerError(failure).message })
+      }
     }
-  }, [owner, boardId])
+  }
 
-  useEffect(() => {
-    setOpenRun(null)
-    setDetail(null)
-    void load()
-  }, [load])
-
-  useEffect(() => {
-    if (openRun === null) {
-      setDetail(null)
-      setDetailError(null)
-      return
+  const load = async () => {
+    detailSeq++
+    update({ failed: null, openRun: null, detail: null, detailError: null })
+    try {
+      const state = await owner.rpc('board.imports', { board: boardId })
+      update({ state })
+    } catch (failure) {
+      update({ failed: toOwnerError(failure).message })
     }
-    let gone = false
-    setDetailError(null)
-    void Promise.all([
-      owner.rpc('run.record', { run: openRun }),
-      owner.rpc('run.calls', callParams(openRun, null, NO_FILTERS)),
-      owner.rpc('run.calls', callParams(openRun, null, filters)),
-    ]).then(
-      ([record, allCalls, shownCalls]) => {
-        if (!gone) setDetail({ run: openRun, record, allCalls, shownCalls })
-      },
-      (failure) => {
-        if (!gone) setDetailError(toOwnerError(failure).message)
-      },
-    )
-    return () => {
-      gone = true
-    }
-  }, [owner, openRun, filters])
+  }
 
   const runImport = async () => {
-    setBusy(true)
-    setFailed(null)
+    update({ busy: true, failed: null })
     try {
-      setState(await owner.rpc('board.import_sessions', { board: boardId }))
+      const next = await owner.rpc('board.import_sessions', { board: boardId })
+      const currentRun = snapshot.openRun
+      if (currentRun !== null && next.sessions.some((s) => s.run === currentRun)) {
+        update({ state: next, detail: null, detailError: null })
+        await refreshDetail(currentRun, snapshot.filters)
+      } else {
+        detailSeq++
+        update({ state: next, openRun: null, detail: null, detailError: null })
+      }
     } catch (failure) {
-      setFailed(toOwnerError(failure).message)
+      update({ failed: toOwnerError(failure).message })
     } finally {
-      setBusy(false)
+      update({ busy: false })
     }
   }
 
   const removeAll = async (): Promise<string | null> => {
     try {
       const next = await owner.rpc('board.remove_imports', { board: boardId })
-      setState(next)
-      setOpenRun(null)
-      setDetail(null)
+      detailSeq++
+      update({ state: next, openRun: null, detail: null, detailError: null })
       return null
     } catch (failure) {
       return toOwnerError(failure).message
     }
   }
 
+  const pick = async (run: string) => {
+    const nextRun = snapshot.openRun === run ? null : run
+    update({ openRun: nextRun, filters: NO_FILTERS, detail: null, detailError: null })
+    if (nextRun === null) {
+      detailSeq++
+      return
+    }
+    await refreshDetail(nextRun, NO_FILTERS)
+  }
+
+  const setFilters = async (filters: CallFilters) => {
+    update({ filters })
+    if (snapshot.openRun !== null) {
+      await refreshDetail(snapshot.openRun, filters)
+    }
+  }
+
+  return {
+    get: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    load,
+    runImport,
+    removeAll,
+    pick,
+    setFilters,
+  }
+}
+
+export function ImportedSessions({ owner, boardId }: ImportedSessionsProps) {
+  const controller = useMemo(() => createImportedSessions(owner, boardId), [owner, boardId])
+  const [snap, setSnap] = useState<ImportedSessionsSnapshot>(() => controller.get())
+  const [confirmRemove, setConfirmRemove] = useState(false)
+
+  useEffect(() => {
+    setSnap(controller.get())
+    const unsub = controller.subscribe(setSnap)
+    void controller.load()
+    return unsub
+  }, [controller])
+
+  const { state, failed, busy, openRun, filters, detail, detailError } = snap
   const picked = state?.sessions.find((s) => s.run === openRun) ?? null
 
   return (
@@ -115,7 +186,12 @@ export function ImportedSessions({ owner, boardId }: ImportedSessionsProps) {
         </Badge>
       </div>
       {failed === null ? null : (
-        <ListState kind="error" title="Could not read past sessions." reason={failed} onRetry={() => void load()} />
+        <ListState
+          kind="error"
+          title="Could not read past sessions."
+          reason={failed}
+          onRetry={() => void controller.load()}
+        />
       )}
       {state === null ? (
         failed === null ? <ListState kind="loading" label="Checking past sessions folder" /> : null
@@ -127,20 +203,17 @@ export function ImportedSessions({ owner, boardId }: ImportedSessionsProps) {
           detail={detail}
           detailError={detailError}
           filters={filters}
-          onImport={() => void runImport()}
+          onImport={() => void controller.runImport()}
           onAskRemove={() => setConfirmRemove(true)}
-          onPick={(run) => {
-            setFilters(NO_FILTERS)
-            setOpenRun((current) => (current === run ? null : run))
-          }}
-          onFilters={setFilters}
+          onPick={(run) => void controller.pick(run)}
+          onFilters={(next) => void controller.setFilters(next)}
         />
       )}
       {confirmRemove && state !== null ? (
         <ConfirmWindow
           title="Remove all imported past sessions?"
           confirm="Remove all imported"
-          onConfirm={removeAll}
+          onConfirm={() => controller.removeAll()}
           onClosed={() => setConfirmRemove(false)}
         >
           <p>
@@ -217,7 +290,7 @@ export function ImportedSessionsView({
               session.cost_usd == null
                 ? 'cost unreported'
                 : `$${session.cost_usd.toFixed(4)} est. (card ${session.rate_card_date})`
-            const when = session.started_ms == null ? 'unknown start' : new Date(session.started_ms).toLocaleString()
+            const when = session.started_ms == null ? 'unknown start' : whenWords(session.started_ms, Date.now())
             const notes = [
               session.model ?? null,
               costText,

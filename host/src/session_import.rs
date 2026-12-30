@@ -408,7 +408,8 @@ pub fn parse_transcript(
                 let metas = value.get("tool_result_meta").and_then(Value::as_array);
                 let bash_persisted = results.len() == 1
                     && value
-                        .get("tool_use_result")
+                        .get("toolUseResult")
+                        .or_else(|| value.get("tool_use_result"))
                         .and_then(|tur| tur.get("persistedOutputPath"))
                         .and_then(Value::as_str)
                         .is_some_and(|p| !p.is_empty());
@@ -443,7 +444,7 @@ pub fn parse_transcript(
                     }
                     let listed = tool
                         .zip(listed_tools.as_ref())
-                        .is_some_and(|(tool, tools)| tools.iter().any(|t| t == tool));
+                        .is_none_or(|(tool, tools)| tools.iter().any(|t| t == tool));
                     let refusal = refusal_cause(meta, is_error, listed);
                     if let Some(cause) = refusal {
                         let rule = (cause == RefusalCause::Hook)
@@ -499,8 +500,14 @@ pub fn parse_transcript(
                     });
                 }
                 Some("compact_boundary") => {
-                    let metadata = value.get("compact_metadata");
-                    let number = |key| metadata.and_then(|m| m.get(key)).and_then(Value::as_u64);
+                    let metadata = value
+                        .get("compactMetadata")
+                        .or_else(|| value.get("compact_metadata"));
+                    let number = |camel, snake| {
+                        metadata
+                            .and_then(|m| m.get(camel).or_else(|| m.get(snake)))
+                            .and_then(Value::as_u64)
+                    };
                     let trigger = match metadata
                         .and_then(|m| m.get("trigger"))
                         .and_then(Value::as_str)
@@ -513,8 +520,8 @@ pub fn parse_transcript(
                         wall_ms,
                         AgentEvent::Compaction {
                             trigger,
-                            context_before: number("pre_tokens"),
-                            duration_ms: number("duration_ms"),
+                            context_before: number("preTokens", "pre_tokens"),
+                            duration_ms: number("durationMs", "duration_ms"),
                             mid_task: !calls_in_flight.is_empty(),
                         },
                     ));
