@@ -1,7 +1,7 @@
 ---
 id: ts-0391-ep
 kind: task
-status: ready
+status: active
 title: "Show a run's question first on its task"
 owners: []
 links:
