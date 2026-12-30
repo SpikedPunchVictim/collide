@@ -4,7 +4,7 @@
 //! ```text
 //! collide runs [--live | --finished] [--json]
 //! collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
-//! collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+//! collide start <task>... [--workflow <pack/name>] [--profile <name>] [--budget <usd>] [--away] [--json]
 //! collide accept <run> [--json]
 //! collide queue [<run>] [--json]
 //! ```
@@ -45,7 +45,7 @@ use std::time::{Duration, Instant};
 pub const USAGE: &str = "\
 usage: collide runs [--live | --finished] [--json]
        collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
-       collide start <task>... [--workflow <pack/name>] [--budget <usd>] [--away] [--json]
+       collide start <task>... [--workflow <pack/name>] [--profile <name>] [--budget <usd>] [--away] [--json]
        collide accept <run> [--json]
        collide queue [<run>] [--json]";
 
@@ -112,6 +112,12 @@ fn parse_start(words: &mut Vec<String>) -> Result<Asked, String> {
     let mut options = json!({});
     if let Some(workflow) = take_value(words, "--workflow")? {
         options["workflow"] = json!(workflow);
+    }
+    if let Some(profile) = take_value(words, "--profile")? {
+        if profile.trim().is_empty() {
+            return Err("--profile needs a profile name".to_string());
+        }
+        options["profile"] = json!(profile);
     }
     if let Some(budget) = take_value(words, "--budget")? {
         let usd: f64 = budget
@@ -606,6 +612,13 @@ mod tests {
                     vec!["1".into(), "2".into()],
                     json!({"budget_usd": 2.5, "presence": "absent"})
                 ),
+                false
+            ))
+        );
+        assert_eq!(
+            read("start", &["1", "--profile", "small-fix"]),
+            Ok((
+                Asked::Start(vec!["1".into()], json!({"profile": "small-fix"})),
                 false
             ))
         );

@@ -7,7 +7,14 @@
 //! may not set at all, as data. Applying it at load, and checking `packs:` and `config:` against the user's packs
 //! and the packs' `overridable` keys, is Stage 4a's.
 
+use crate::agent::ModelRef;
+use crate::board::ProfileRule;
+use crate::owner::ProfileReason;
+use crate::pack::Role;
+use crate::provider::Task;
+use crate::resolve::{ResolveError, check_model_name, resolve_model_alias};
 use crate::view::is_namespaced_name;
+use crate::view_expr::{Budgets, TaskVars, compile as compile_expr, evaluate_pass};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -210,6 +217,8 @@ pub enum ProfileError {
     CompactAtBelowFloor { role: String, value: u64 },
     /// A model alias or a model name that is empty.
     EmptyModel { alias: String },
+    /// A model name in `models:` that is not a safe token.
+    UnsafeModel { alias: String, name: String },
     /// A `config:` entry whose pack name is empty.
     EmptyConfigPack,
 }
@@ -233,6 +242,16 @@ impl fmt::Display for ProfileError {
             ),
             ProfileError::EmptyModel { alias } => {
                 write!(f, "`models` entry `{alias}` is empty")
+            }
+            ProfileError::UnsafeModel { alias, name } => {
+                write!(
+                    f,
+                    "{}",
+                    ResolveError::UnsafeModelName {
+                        alias: alias.clone(),
+                        name: name.clone(),
+                    }
+                )
             }
             ProfileError::EmptyConfigPack => write!(f, "`config:` has an entry with no pack name"),
         }
@@ -266,6 +285,10 @@ pub fn check_profile(profile: &Profile) -> Result<(), Vec<ProfileError>> {
             errors.push(ProfileError::EmptyModel {
                 alias: alias.clone(),
             });
+        } else if let Err(ResolveError::UnsafeModelName { alias, name }) =
+            check_model_name(alias, model, None)
+        {
+            errors.push(ProfileError::UnsafeModel { alias, name });
         }
     }
     for (role, options) in &profile.roles {
@@ -292,7 +315,7 @@ pub fn check_profile(profile: &Profile) -> Result<(), Vec<ProfileError>> {
 }
 
 /// Where a named profile was found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProfileSource {
     /// A file of the snapshot's `.collide/profiles/`.
     Repo,
@@ -309,8 +332,12 @@ pub const USER_PROFILES_DIR: &str = "~/.config/collide/profiles";
 /// Why a profile name found no single profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileLookupError {
-    /// Nothing is called `name`. `looked` lists the places searched.
-    NotFound { name: String, looked: Vec<String> },
+    /// Nothing is called `name`. `looked` lists the places searched and `known` lists every known profile name.
+    NotFound {
+        name: String,
+        looked: Vec<String>,
+        known: Vec<String>,
+    },
     /// More than one place has `name`, and Collide will not pick one.
     InTwoPlaces { name: String, places: Vec<String> },
 }
@@ -318,11 +345,26 @@ pub enum ProfileLookupError {
 impl fmt::Display for ProfileLookupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ProfileLookupError::NotFound { name, looked } => write!(
-                f,
-                "no profile is named `{name}`; looked in {} (a pack's profile is written `<pack>/<profile>`)",
-                looked.join(", ")
-            ),
+            ProfileLookupError::NotFound {
+                name,
+                looked,
+                known,
+            } => {
+                if known.is_empty() {
+                    write!(
+                        f,
+                        "no profile is named `{name}`; looked in {} (no profiles are defined; a pack's profile is written `<pack>/<profile>`)",
+                        looked.join(", ")
+                    )
+                } else {
+                    write!(
+                        f,
+                        "no profile is named `{name}`; known profiles: {}; looked in {} (a pack's profile is written `<pack>/<profile>`)",
+                        known.join(", "),
+                        looked.join(", ")
+                    )
+                }
+            }
             ProfileLookupError::InTwoPlaces { name, places } => write!(
                 f,
                 "the profile `{name}` is in {}: rename one, so that the name says which is meant",
@@ -341,8 +383,25 @@ pub struct FoundProfile<'a> {
     pub profile: &'a Profile,
 }
 
+/// Collects every known profile name across repo, user, and packs, sorted and deduplicated.
+pub fn known_profile_names(
+    repo: &BTreeMap<String, Profile>,
+    user: &BTreeMap<String, Profile>,
+    packs: &[(String, BTreeMap<String, Profile>)],
+) -> Vec<String> {
+    let mut known: BTreeSet<String> = BTreeSet::new();
+    known.extend(repo.keys().cloned());
+    known.extend(user.keys().cloned());
+    for (pack, profiles) in packs {
+        for own in profiles.keys() {
+            known.insert(format!("{pack}/{own}"));
+        }
+    }
+    known.into_iter().collect()
+}
+
 /// Finds `name` among the repo's profiles, the user's, and the packs' (`<pack>/<profile>`). A name in two places is
-/// an error naming both, and one in none is an error naming where it looked.
+/// an error naming both, and one in none is an error naming where it looked and the known profile names.
 pub fn find_profile<'a>(
     name: &str,
     repo: &'a BTreeMap<String, Profile>,
@@ -390,9 +449,11 @@ pub fn find_profile<'a>(
         0 => {
             let mut looked = vec![REPO_PROFILES_DIR.to_string(), USER_PROFILES_DIR.to_string()];
             looked.extend(packs.iter().map(|(pack, _)| format!("the pack `{pack}`")));
+            let known = known_profile_names(repo, user, packs);
             Err(ProfileLookupError::NotFound {
                 name: name.to_string(),
                 looked,
+                known,
             })
         }
         _ => Err(ProfileLookupError::InTwoPlaces {
@@ -400,4 +461,128 @@ pub fn find_profile<'a>(
             places: found.into_iter().map(|(place, _)| place).collect(),
         }),
     }
+}
+
+/// Picks which profile applies to a run (0.7, Profiles), in strict precedence order:
+/// 1. `picked` (picked in the run preview or `--profile` on the CLI)
+/// 2. `view_profile` (the view's `profile:`)
+/// 3. first matching entry in `rules` (`profiles.rules[]`, CEL over the task via [`crate::view_expr`])
+/// 4. `board_default` (`profiles.default`)
+/// 5. none.
+pub fn pick_profile(
+    picked: Option<&str>,
+    view_profile: Option<&str>,
+    rules: &[ProfileRule],
+    board_default: Option<&str>,
+    task: Option<&Task>,
+) -> Result<Option<(String, ProfileReason)>, String> {
+    if let Some(name) = picked {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("profile name is empty".to_string());
+        }
+        return Ok(Some((trimmed.to_string(), ProfileReason::Picked)));
+    }
+    if let Some(name) = view_profile {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return Ok(Some((trimmed.to_string(), ProfileReason::View)));
+        }
+    }
+    if let Some(task) = task
+        && !rules.is_empty()
+    {
+        let provenance = task.provenance.as_ref().map(crate::domain::Provenance::from);
+        let vars = TaskVars::bind(
+            task,
+            task.kind.as_deref().unwrap_or(""),
+            provenance.as_ref(),
+        )
+        .map_err(|error| format!("cannot evaluate `profiles.rules` on `{}`: {error}", task.key))?;
+        let tasks = [vars];
+        let budgets = Budgets::default();
+        for (index, rule) in rules.iter().enumerate() {
+            let compiled = compile_expr(&rule.when).map_err(|error| {
+                format!("`profiles.rules` entry {index} has invalid `when`: {error}")
+            })?;
+            let outcome = evaluate_pass(&compiled, &tasks, &budgets).map_err(|error| {
+                format!("`profiles.rules` entry {index} failed to run: {error}")
+            })?;
+            if outcome.error_count() > 0 || outcome.over_task_budget > 0 {
+                let reason = outcome
+                    .errors
+                    .keys()
+                    .next()
+                    .map(String::as_str)
+                    .unwrap_or("step limit exceeded");
+                return Err(format!(
+                    "`profiles.rules` entry {index} failed on `{}`: {reason}",
+                    task.key
+                ));
+            }
+            if outcome.matched.contains(&0) {
+                return Ok(Some((rule.profile.clone(), ProfileReason::Rule)));
+            }
+        }
+    }
+    if let Some(name) = board_default {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return Ok(Some((trimmed.to_string(), ProfileReason::BoardDefault)));
+        }
+    }
+    Ok(None)
+}
+
+/// Applies a profile's [`RoleOptions`] onto a [`Role`], overriding only the fields the profile sets.
+pub fn apply_role_options(role: &mut Role, options: &RoleOptions) {
+    if let Some(compact_at) = options.compact_at {
+        role.compact_at = Some(compact_at);
+    }
+    if let Some(config) = options.config {
+        role.config = Some(config);
+    }
+    if let Some(repo_instructions) = options.repo_instructions {
+        role.repo_instructions = Some(repo_instructions);
+    }
+    if let Some(bash_output_max) = options.bash_output_max {
+        role.bash_output_max = Some(bash_output_max);
+    }
+    if let Some(mcp_output_max) = options.mcp_output_max {
+        role.mcp_output_max = Some(mcp_output_max);
+    }
+    if !options.allow_user_skills.is_empty() {
+        role.allow_user_skills = options.allow_user_skills.clone();
+    }
+    if !options.allow_user_mcp.is_empty() {
+        role.allow_user_mcp = options.allow_user_mcp.clone();
+    }
+}
+
+/// Whether `pack_name` is enabled under `profile`. A pack listed in `packs.off` is disabled.
+pub fn pack_enabled(profile: Option<&Profile>, pack_name: &str) -> bool {
+    !profile.is_some_and(|p| p.packs.off.iter().any(|off| off == pack_name))
+}
+
+/// Resolves a model alias through `profile.models` when present, falling back to `mapping`.
+/// A profile override maps an alias to a model name (keeping the user's `models.yaml` source/account when that target
+/// is itself mapped). Always validates the resulting `name` with [`check_model_name`].
+pub fn resolve_profile_model(
+    alias: &str,
+    profile: Option<&Profile>,
+    mapping: &BTreeMap<String, ModelRef>,
+    required_pattern: Option<&str>,
+) -> Result<ModelRef, ResolveError> {
+    if let Some(target) = profile.and_then(|p| p.models.get(alias)) {
+        let model = mapping
+            .get(target)
+            .cloned()
+            .unwrap_or_else(|| ModelRef {
+                name: target.clone(),
+                id: None,
+            });
+        check_model_name(alias, &model.name, required_pattern)?;
+        return Ok(model);
+    }
+    resolve_model_alias(alias, mapping, required_pattern)
 }

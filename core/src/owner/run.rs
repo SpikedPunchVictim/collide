@@ -79,6 +79,9 @@ pub struct RunStartParams {
     pub launch: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// The view the run is launched from, so its `profile:` (and default `workflow:`) apply (0.7, Profiles).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     #[serde(default)]
     pub mode: RunMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]

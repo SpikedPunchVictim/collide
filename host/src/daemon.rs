@@ -3944,6 +3944,141 @@ impl BoardTaskOps for DaemonTaskOps {
             .map_err(|e| source_failed(e).message)
     }
 
+    fn profile_context(
+        &self,
+        board: &str,
+        root: &str,
+        view: Option<&str>,
+    ) -> Result<crate::file_run::quick_run::ProfileContext, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let lines = shared.config.lines();
+        let board_ref = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        let tools = tools_path(&shared);
+        let current = lines
+            .for_sources(board_ref, &tools)
+            .or_else(|_| lines.for_defaults(&tools))
+            .map_err(|e| format!("{e:?}"))?;
+        let line_trusted = matches!(current.trust, collide_core::owner::TrustState::Trusted { .. });
+        let mut ctx = crate::file_run::quick_run::ProfileContext::default();
+        if line_trusted {
+            ctx.repo_profiles = current.line.profiles.clone();
+            ctx.board_profiles = current.line.board.profiles.clone();
+            ctx.board_workflow = current.line.board.workflow.clone();
+            ctx.repo_config = current.line.config.clone();
+        }
+        let trusted_or_local_pack = |pack: &crate::board_load::LoadedPack| {
+            matches!(
+                pack.origin,
+                crate::board_load::PackOrigin::Builtin | crate::board_load::PackOrigin::User
+            ) || line_trusted
+        };
+        ctx.pack_profiles = current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| trusted_or_local_pack(pack))
+            .map(|pack| (pack.name.clone(), pack.manifest.profiles.clone()))
+            .collect();
+        ctx.pack_settings = current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| trusted_or_local_pack(pack))
+            .map(|pack| (pack.name.clone(), pack.manifest.config.clone()))
+            .collect();
+        ctx.pack_origins = current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| trusted_or_local_pack(pack))
+            .map(|pack| (pack.name.clone(), pack.origin))
+            .collect();
+        if let Some(scope) = current.context.user.as_ref() {
+            ctx.installed_user_packs =
+                crate::board_load::installed_user_pack_names(&current.context, scope);
+        }
+        if let Some(home) = lines.home() {
+            let user_files = crate::settings_files::read_user_files(home, Some(board))
+                .map_err(|errors| errors.join("; "))?;
+            ctx.user_profiles = user_files.profiles;
+            ctx.user_config = user_files.global;
+            ctx.user_board_config = user_files.board;
+        }
+        if let Some(view_name) = view {
+            let mut candidates = builtin_candidates();
+            if let Some(home) = lines.home() {
+                candidates.extend(personal_candidates(home, board)?);
+            }
+            candidates.extend(repo_candidates(&current));
+            candidates.extend(pack_candidates(&current));
+            let assembled = shared.views.assemble(candidates, 0);
+            if let Some(found) = assembled
+                .into_iter()
+                .find(|loaded| loaded.error.is_none() && loaded.view.name == view_name)
+            {
+                ctx.view_profile = found.view.profile;
+                ctx.view_workflow = found.view.workflow;
+                ctx.view_source = Some(found.source);
+            } else {
+                return Err(format!("the board has no view named `{view_name}`"));
+            }
+        }
+        Ok(ctx)
+    }
+
+    fn load_user_packs(
+        &self,
+        board: &str,
+        root: &str,
+        wanted: &[String],
+    ) -> Result<Vec<crate::file_run::quick_run::PinnedPack>, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let lines = shared.config.lines();
+        let board_ref = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        let tools = tools_path(&shared);
+        let current = lines
+            .for_sources(board_ref, &tools)
+            .or_else(|_| lines.for_defaults(&tools))
+            .map_err(|e| format!("{e:?}"))?;
+        let Some(scope) = current.context.user.as_ref() else {
+            return Err(format!(
+                "the daemon has no home folder, so user pack(s) {} cannot be loaded",
+                wanted.join(", ")
+            ));
+        };
+        let loaded = crate::board_load::load_named_user_packs(
+            &current.context,
+            scope,
+            wanted,
+            &current.line.packs,
+        )
+        .map_err(|problems| {
+            problems
+                .into_iter()
+                .map(|p| p.message)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })?;
+        Ok(loaded
+            .into_iter()
+            .map(|pack| crate::file_run::quick_run::PinnedPack {
+                name: pack.name,
+                manifest: pack.manifest,
+                dir: pack.dir,
+            })
+            .collect())
+    }
+
     fn apply_workflow_op(
         &self,
         phases: &Phases,
@@ -3955,6 +4090,8 @@ impl BoardTaskOps for DaemonTaskOps {
         line: &str,
         launch: &BTreeMap<String, serde_json::Value>,
         enqueue_if_busy: bool,
+        disabled_packs: &[String],
+        extra_packs: &[crate::file_run::quick_run::PinnedPack],
     ) -> Result<(), String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("the daemon is shutting down".to_string());
@@ -3983,8 +4120,20 @@ impl BoardTaskOps for DaemonTaskOps {
             collide_core::engine::op_target_status(op, task.kind.as_deref(), &declared)
         {
             fire_task_before_status(
-                &shared, phases, board, &root, workflow, &task, &target, op, &actor, run, line,
+                &shared,
+                phases,
+                board,
+                &root,
+                workflow,
+                &task,
+                &target,
+                op,
+                &actor,
+                run,
+                line,
                 launch,
+                disabled_packs,
+                extra_packs,
             )?;
         }
         let apply = ApplyParams {
@@ -4036,6 +4185,8 @@ fn fire_task_before_status(
     run: &str,
     line: &str,
     launch: &BTreeMap<String, serde_json::Value>,
+    disabled_packs: &[String],
+    extra_packs: &[crate::file_run::quick_run::PinnedPack],
 ) -> Result<(), String> {
     let board_ref = BoardRef {
         id: board,
@@ -4045,14 +4196,26 @@ fn fire_task_before_status(
         .sources
         .loaded_packs(board_ref, &tools_path(shared))
         .unwrap_or_default();
-    let pack_dirs: BTreeMap<String, PathBuf> = loaded
+    let mut pack_dirs: BTreeMap<String, PathBuf> = loaded
         .iter()
+        .filter(|(name, _, _)| !disabled_packs.iter().any(|off| off == name))
         .map(|(name, _, dir)| (name.clone(), dir.clone()))
         .collect();
-    let packs_map: BTreeMap<String, collide_core::pack::PackManifest> = loaded
+    let mut packs_map: BTreeMap<String, collide_core::pack::PackManifest> = loaded
         .into_iter()
+        .filter(|(name, _, _)| !disabled_packs.iter().any(|off| off == name))
         .map(|(name, manifest, _)| (name, manifest))
         .collect();
+    for pinned in extra_packs {
+        if !disabled_packs.iter().any(|off| off == &pinned.name) {
+            packs_map
+                .entry(pinned.name.clone())
+                .or_insert_with(|| pinned.manifest.clone());
+            pack_dirs
+                .entry(pinned.name.clone())
+                .or_insert_with(|| pinned.dir.clone());
+        }
+    }
     let bindings = collide_core::engine::matching_before_status_bindings(&packs_map, target.category);
     if bindings.is_empty() {
         return Ok(());
@@ -5068,6 +5231,7 @@ fn group_start(
             line: None,
             launch: BTreeMap::new(),
             profile: None,
+            view: None,
             mode: Default::default(),
             budget_usd: per_run_budget,
             guard_mode: params.guard_mode,
@@ -5258,6 +5422,7 @@ fn group_advance(
             line: None,
             launch: BTreeMap::new(),
             profile: None,
+            view: None,
             mode: Default::default(),
             budget_usd: c.budget_usd,
             guard_mode: c.guard_mode,

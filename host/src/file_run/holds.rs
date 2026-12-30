@@ -47,6 +47,13 @@ use std::time::{Duration, Instant};
 const GATE_STOP_WAIT: Duration = Duration::from_secs(10);
 const GATE_SWEEP_EVERY: Duration = Duration::from_millis(500);
 
+/// Outcome of inspecting the next phase gate entry.
+enum GateStep {
+    Run(HookExecutor, HookRequest),
+    Skip,
+    Done,
+}
+
 /// Outcome of executing a phase point's bindings (`phase.before_start` or `phase.after_end`).
 pub(super) enum PointOutcome {
     Passed,
@@ -638,7 +645,7 @@ impl FileRuns {
                         return;
                     };
                     match runs.gate_request(&live, index) {
-                        Ok(Some((executor, request))) => {
+                        Ok(GateStep::Run(executor, request)) => {
                             let run = live.ctx.run.clone();
                             let phase_id = live.ctx.phase_id();
                             let mut env = base.vars.clone();
@@ -649,7 +656,12 @@ impl FileRuns {
                             locked(&runs.gates_running).insert(run.clone(), folder);
                             (executor.with_base_env(env), request, index, run, phase_id)
                         }
-                        Ok(None) => {
+                        Ok(GateStep::Skip) => {
+                            live.ctx.gate_next = Some(index + 1);
+                            runs.sync(&mut live);
+                            continue;
+                        }
+                        Ok(GateStep::Done) => {
                             live.ctx.gate_next = None;
                             let next = runs.run_after_end_or_route(
                                 &phases,
@@ -754,23 +766,28 @@ impl FileRuns {
         });
     }
 
-    /// What runs the gate at `index` of the phase that ended, or `None` when it has no more.
-    fn gate_request(
-        &self,
-        live: &Live,
-        index: usize,
-    ) -> Result<Option<(HookExecutor, HookRequest)>, String> {
+    /// What runs the gate at `index` of the phase that ended: runs it, skips it when its pack is switched off by
+    /// the run's profile, or reports that no more gates remain.
+    fn gate_request(&self, live: &Live, index: usize) -> Result<GateStep, String> {
         let quick = live.ctx.quick.as_ref().ok_or("the run has no workflow")?;
         let phase = &live.ctx.phase;
         let Some(name) = gates_of(quick.table.as_ref(), phase).get(index) else {
-            return Ok(None);
+            return Ok(GateStep::Done);
         };
         let workflow_pack = quick
             .workflow
             .split_once('/')
             .map_or("collide", |(pack, _)| pack);
         let (pack, local) = name.split_once('/').unwrap_or((workflow_pack, name));
-        let (manifest, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack)?;
+        if !quick.pack_enabled(pack) {
+            return Ok(GateStep::Skip);
+        }
+        let (manifest, pack_dir) =
+            if let Some(pinned) = quick.extra_packs.iter().find(|p| p.name == pack) {
+                (pinned.manifest.clone(), pinned.dir.clone())
+            } else {
+                self.read_pack_files(&quick.board, &live.ctx.repo, pack)?
+            };
         let entry = manifest
             .gates
             .get(local)
@@ -822,7 +839,7 @@ impl FileRuns {
         // A folder of its own for each try: a result file an earlier try wrote must not answer this one.
         let id = new_uuid().map_err(|error| format!("naming the gate's folder: {error}"))?;
         let executor = HookExecutor::new(phase_dir.join("gates").join(id)).with_pack_dir(pack_dir);
-        Ok(Some((executor, request)))
+        Ok(GateStep::Run(executor, request))
     }
 
     pub(super) fn hold_unverified(
@@ -975,7 +992,9 @@ impl FileRuns {
         }
     }
 
-    /// Loads every pack available for `quick.board`, ensuring the workflow's own pack is present.
+    /// Loads every enabled pack available for `quick.board`, filtering out packs switched off by the run's profile
+    /// (`packs.off`, honoring user-profile origin rules) and including extra packs pinned by `packs.on`. Ensures the
+    /// workflow's own pack is present unless disabled.
     pub(super) fn loaded_packs_with_dirs(
         &self,
         quick: &QuickRun,
@@ -987,15 +1006,27 @@ impl FileRuns {
             && let Ok(loaded) = ops.loaded_packs(&quick.board, repo)
         {
             for (name, manifest, dir) in loaded {
-                manifests.insert(name.clone(), manifest);
-                dirs.insert(name, dir);
+                if quick.pack_enabled(&name) {
+                    manifests.insert(name.clone(), manifest);
+                    dirs.insert(name, dir);
+                }
+            }
+        }
+        for pinned in &quick.extra_packs {
+            if quick.pack_enabled(&pinned.name) {
+                manifests
+                    .entry(pinned.name.clone())
+                    .or_insert_with(|| pinned.manifest.clone());
+                dirs.entry(pinned.name.clone())
+                    .or_insert_with(|| pinned.dir.clone());
             }
         }
         let workflow_pack = quick
             .workflow
             .split_once('/')
             .map_or("collide", |(pack, _)| pack);
-        if !manifests.contains_key(workflow_pack)
+        if quick.pack_enabled(workflow_pack)
+            && !manifests.contains_key(workflow_pack)
             && let Ok((manifest, dir)) = self.read_pack_files(&quick.board, repo, workflow_pack)
         {
             manifests.insert(workflow_pack.to_string(), manifest);

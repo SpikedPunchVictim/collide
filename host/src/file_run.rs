@@ -656,9 +656,19 @@ impl RunContext {
         }
     }
 
-    /// The role of the current phase: the workflow pack's role when set, else the built-in builder.
+    /// The role of the current phase: the workflow pack's role when set, else the built-in builder. Any role options
+    /// set by the run's profile are applied on top.
     fn role(&self) -> Role {
         let mut role = self.phase_role.clone().unwrap_or_else(builder_role);
+        if self.phase_role.is_none()
+            && let Some(options) = self
+                .quick
+                .as_ref()
+                .and_then(|quick| quick.profile_def())
+                .and_then(|profile| profile.roles.get(BUILDER_ROLE_NAME))
+        {
+            collide_core::profile::apply_role_options(&mut role, options);
+        }
         if self.config.is_some() {
             role.config = self.config;
         }
@@ -1334,6 +1344,11 @@ impl FileRuns {
                 session_budget_extra_usd: 0.0,
             },
         };
+        // Initialize start-phase role/model/outputs from the workflow table (e.g. `collide/review-agy`'s `agy-builder`).
+        let mut ctx = ctx;
+        if let Err(error) = self.init_start_phase(&mut ctx) {
+            return Err(vec![problem(error)]);
+        }
         locked(&self.presences).insert(run.clone(), ctx.presence);
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
             return Err(vec![problem(format!("recording the run: {error}"))]);
@@ -1345,9 +1360,6 @@ impl FileRuns {
                 "run {run}: its task file was not recorded: {error}"
             ));
         }
-        // Initialize start-phase role/model/outputs from the workflow table (e.g. `collide/review-agy`'s `agy-builder`).
-        let mut ctx = ctx;
-        self.init_start_phase(&mut ctx);
         let workspace = restored_workspace(&self.config, &ctx);
         let live = Arc::new(Mutex::new(Live { workspace, ctx }));
         // In the table before the phase starts, so a phase that ends at once finds its run.
@@ -1448,7 +1460,20 @@ impl FileRuns {
         budget_usd: Option<f64>,
         problems: &mut Vec<LaunchProblem>,
     ) -> Option<ModelRef> {
-        let role = builder_role();
+        self.check_agent_with_profile(alias, budget_usd, None, problems)
+    }
+
+    fn check_agent_with_profile(
+        &self,
+        alias: Option<&str>,
+        budget_usd: Option<f64>,
+        profile: Option<&collide_core::profile::Profile>,
+        problems: &mut Vec<LaunchProblem>,
+    ) -> Option<ModelRef> {
+        let mut role = builder_role();
+        if let Some(options) = profile.and_then(|p| p.roles.get(BUILDER_ROLE_NAME)) {
+            collide_core::profile::apply_role_options(&mut role, options);
+        }
         for message in check_role(BUILDER_ROLE_NAME, &role, &capabilities()) {
             problems.push(problem(message));
         }
@@ -1461,11 +1486,21 @@ impl FileRuns {
                     None
                 }
                 Ok(models) => {
-                    match resolve_model_alias(chosen, &models.mapping_for("claude"), None) {
-                        Ok(model) => Some(model),
-                        Err(error) => {
+                    let mapping = models.mapping_for("claude");
+                    if profile.is_some_and(|p| p.models.contains_key(chosen)) {
+                        if let Err(error) = collide_core::profile::resolve_profile_model(
+                            chosen, profile, &mapping, None,
+                        ) {
                             problems.push(problem(error.to_string()));
-                            None
+                        }
+                        None
+                    } else {
+                        match collide_core::resolve::resolve_model_alias(chosen, &mapping, None) {
+                            Ok(model) => Some(model),
+                            Err(error) => {
+                                problems.push(problem(error.to_string()));
+                                None
+                            }
                         }
                     }
                 }
