@@ -1,7 +1,7 @@
 ---
 id: ts-0443-yp
 kind: task
-status: ready
+status: active
 title: "Find where a phase's context was wasted"
 owners: []
 links:
