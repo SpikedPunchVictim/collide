@@ -7,17 +7,18 @@ use super::accept::{Reviewed, adds, commit_file, reviewed_in, status};
 use super::common::plan_rig::{DEADLINE, EPIC, task as task_file};
 use super::common::{TempRoot, bundle, find_on_path, wait_until};
 use super::file_run::{Fixture, Setup};
-use super::quick_run::{answer, call, git_out, open, report_with, started, wait_ended, wait_item};
+use super::quick_run::{answer, call, git_out, open, report_with, started, wait_ended};
 use collide_core::item::Category;
 use collide_core::owner::{
     BoardTrustParams, BoardTrustResult, BoardTrustReviewParams, BoardTrustReviewResult,
-    QueueAnswer, QueueAnswerResult, QueueListParams, QueueListResult, TaskGetParams, TaskGetResult,
-    TaskListParams, TaskListResult, TrustState,
+    QueueAnswer, QueueAnswerResult, QueueKind, QueueListParams, QueueListResult, TaskGetParams,
+    TaskGetResult, TaskListParams, TaskListResult, TrustState,
 };
 use collide_core::provider::Task;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 const EPIC_DIR: &str = ".collide/planning/epics/ep-001-aa-alpha";
 const TASK: &str = "ts-0001-aa";
@@ -205,6 +206,12 @@ fn a_fake_run_follows_the_brief_and_on_end_keeps_its_wait() {
         json!({"dump_env": env_dump.to_str().unwrap()}),
         json!({
             "run": [
+                "sh", "-c",
+                "test -f \"$COLLIDE_DAEMON_ROOT/data/runs/$COLLIDE_RUN/token\""
+            ]
+        }),
+        json!({
+            "run": [
                 "collide", "task", "create", "Which storage backend?",
                 "kind=question",
                 "question=Pick one backend for the cache.",
@@ -270,9 +277,29 @@ fn a_fake_run_follows_the_brief_and_on_end_keeps_its_wait() {
         res.task.is_some()
     });
 
+    // Hide the owner's token while the run executes so `collide` cannot fall back to it if `<run_dir>/token` is absent.
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = collide_host::os::fs::set_mode(&self.0, 0o600);
+        }
+    }
+    let token_file = fx.paths().token_file.clone();
+    collide_host::os::fs::set_mode(&token_file, 0o000).unwrap();
+    let _restore_token = RestoreMode(token_file);
+
     let run = started(&mut fx, &board, &key);
-    let _review = wait_item(&mut fx, &run, collide_core::owner::QueueKind::Review);
+    wait_until(
+        "a Review item for the run",
+        Duration::from_secs(120),
+        || {
+            fx.queue(&run)
+                .into_iter()
+                .any(|item| item.kind == QueueKind::Review)
+        },
+    );
     let _ended = wait_ended(&mut fx, &run);
+    drop(_restore_token);
 
     // The fake ran the real `collide` CLI with this run's identity and token, and the token is gone afterwards.
     let agent_env: Value = serde_json::from_str(&fs::read_to_string(&env_dump).unwrap()).unwrap();
