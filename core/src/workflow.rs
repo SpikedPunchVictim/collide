@@ -730,6 +730,17 @@ pub struct WorkflowOp {
     pub when: Option<String>,
 }
 
+/// How a workflow's work lands on the line's ref (0.4; revision 22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Landing {
+    /// Every workspace goes through accept, the gates, and `integrate`.
+    #[default]
+    Integrate,
+    /// The repository's own flow merges outside Collide; Collide observes the line's ref.
+    Observed,
+}
+
 /// One entry of `workflows:`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -745,6 +756,9 @@ pub struct Workflow {
     /// A `pack/name` integrate implementation. A workflow without one cannot be accepted (0.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integrate: Option<String>,
+    /// How the workflow's work lands on the line's ref (0.4; revision 22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<Landing>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_start: Vec<WorkflowOp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -762,6 +776,11 @@ impl Workflow {
     /// The phase a run begins at, when the table has one.
     pub fn start_phase(&self) -> Option<&str> {
         self.start.as_deref().or_else(|| self.phases.first())
+    }
+
+    /// The effective landing rule (`integrate` when omitted).
+    pub fn landing(&self) -> Landing {
+        self.landing.unwrap_or_default()
     }
 }
 
