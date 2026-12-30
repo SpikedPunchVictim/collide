@@ -1,7 +1,7 @@
 ---
 id: ts-0391-ep
 kind: task
-status: review
+status: done
 title: "Show a run's question first on its task"
 owners: []
 links:
@@ -26,3 +26,4 @@ Let a person see and answer a waiting question from the task (0.8; notes 40, 44 
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
+- Dogfooded via `collide/review-agy` (`run-1798612538760-795`, `0a26abbf`); c1–c3 all met. Verified: `@collide/app` typecheck + `drawer-questions`/`loop-page`/`loop-view` 374/374, `run_questions` 2/2, 3/3 new `holds::` daemon tests, `names: ok`.
