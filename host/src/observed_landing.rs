@@ -233,7 +233,7 @@ fn diff_name_only(
     from: &str,
     to: &str,
 ) -> Result<Vec<String>, WorkspaceError> {
-    let bytes = git.run(repo, &["diff", "--name-only", "-z", from, to])?;
+    let bytes = git.run(repo, &["diff", "--name-only", "--no-renames", "-z", from, to])?;
     Ok(parse_nul_paths(&bytes))
 }
 

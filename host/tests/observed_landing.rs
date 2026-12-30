@@ -462,3 +462,51 @@ fn landed_branch_with_uncommitted_worktree_changes_raises_queue_item() {
     assert!(detail.contains("leftover.txt"), "{detail}");
     assert!(detail.contains("1 uncommitted file"), "{detail}");
 }
+
+#[test]
+fn renaming_protected_file_keeps_original_path_and_raises_queue_item() {
+    let repo = TempRepo::new("rename-protected");
+    repo.write(".agents/rule.md", "line 1\nline 2\nline 3\nline 4\n");
+    let base = repo.commit("add protected rule");
+
+    repo.git(&["checkout", "-b", "feat/move-rule"]);
+    repo.git(&["mv", ".agents/rule.md", "notes.md"]);
+    repo.commit("move rule out of protected path");
+    repo.git(&["checkout", "main"]);
+    repo.write("other.txt", "unrelated on main\n");
+    repo.commit("unrelated main commit");
+    repo.git(&["merge", "--no-ff", "feat/move-rule", "-m", "merge move-rule"]);
+
+    let obs = observe_branch(&BranchCheck {
+        repo: &repo.dir,
+        line_ref: "main",
+        branch: "feat/move-rule",
+        base: Some(&base),
+        worktree: None,
+        git_dir: None,
+        task: Some("ts-rename".to_string()),
+    })
+    .unwrap();
+    assert_eq!(obs.landed, Some(LandedBy::Ancestry));
+    assert!(
+        obs.changed_files.contains(&".agents/rule.md".to_string()),
+        "changed_files={:?}",
+        obs.changed_files
+    );
+    assert!(
+        obs.changed_files.contains(&"notes.md".to_string()),
+        "changed_files={:?}",
+        obs.changed_files
+    );
+
+    let res = observe_landing(
+        &ended_run("ts-rename"),
+        &[obs],
+        &[".agents/**".to_string()],
+        1_000,
+    );
+    assert_eq!(res.landed_tasks.len(), 1);
+    assert_eq!(res.queue_items.len(), 1);
+    assert_eq!(res.queue_items[0].kind, QueueKind::Acknowledge);
+    assert_eq!(res.queue_items[0].detail.as_deref(), Some(".agents/rule.md"));
+}
