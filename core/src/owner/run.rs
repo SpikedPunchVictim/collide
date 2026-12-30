@@ -1069,14 +1069,32 @@ pub struct RunOutputNotice {
     pub entry: OutputEntry,
 }
 
+/// A file or picture sent with a chat message (`run.intervene`, ts-0548-at): either a local path (copied into the
+/// run's attachments folder when outside the project) or inline bytes from drag-and-drop/paste (base64-encoded).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatAttachmentInput {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// Local path to a file on disk. Mutually exclusive with `data_base64`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Base64-encoded bytes of a dropped or pasted file. Mutually exclusive with `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_base64: Option<String>,
+}
+
 /// `run.intervene` params: send a note to a running phase (0.11, Talking to an agent is the exception). The note is
-/// the person's words and goes to the agent as a message.
+/// the person's words and goes to the agent as a message, optionally with attached files or pictures (`ts-0548-at`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunIntervenParams {
     pub run: String,
     pub phase: String,
     pub note: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ChatAttachmentInput>,
 }
 
 /// `run.take_over` params: open the phase's session in a terminal through the owner's PTY, or attach again to one

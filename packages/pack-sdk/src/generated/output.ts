@@ -1494,6 +1494,7 @@ export interface Schemas {
   BoardTrustReviewResult?: BoardTrustReviewResult
   Capabilities?: Capabilities
   Change?: Change
+  ChatAttachmentInput?: ChatAttachmentInput
   Claim?: Claim
   CollectionsChanged?: CollectionsChanged
   CollidePointer?: CollidePointer
@@ -3016,6 +3017,22 @@ export interface Rename {
   checkout?: string | null
   from: string
   to: string
+}
+/**
+ * A file or picture sent with a chat message (`run.intervene`, ts-0548-at): either a local path (copied into the
+ * run's attachments folder when outside the project) or inline bytes from drag-and-drop/paste (base64-encoded).
+ */
+export interface ChatAttachmentInput {
+  /**
+   * Base64-encoded bytes of a dropped or pasted file. Mutually exclusive with `path`.
+   */
+  data_base64?: string | null
+  mime_type?: string | null
+  name: string
+  /**
+   * Local path to a file on disk. Mutually exclusive with `data_base64`.
+   */
+  path?: string | null
 }
 /**
  * `collections.changed`: collections, or what a task is in, changed with no change to the task's file.
@@ -5420,9 +5437,10 @@ export interface UserFlag {
 }
 /**
  * `run.intervene` params: send a note to a running phase (0.11, Talking to an agent is the exception). The note is
- * the person's words and goes to the agent as a message.
+ * the person's words and goes to the agent as a message, optionally with attached files or pictures (`ts-0548-at`).
  */
 export interface RunIntervenParams {
+  attachments?: ChatAttachmentInput[]
   note: string
   phase: string
   run: string

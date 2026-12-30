@@ -10,6 +10,7 @@ pub mod ask_runner;
 pub mod ask_test;
 pub mod ask_usage;
 pub mod atomic_write;
+pub mod attachments;
 pub mod auth;
 pub mod base_env;
 pub mod board_cli;

@@ -128,7 +128,8 @@ use collide_core::never_list::program_of_rule;
 use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{AnswerKind, HostAsk, HostReply, QueueItem, QueueKind};
 use collide_core::presence::{
-    Presence, RULE_NO_PERSON_PRESENT, RULE_READ_DENY, read_deny_message, refusal_message,
+    Presence, RULE_ATTACHMENT_ALLOW, RULE_NO_PERSON_PRESENT, RULE_READ_DENY, read_deny_message,
+    refusal_message,
 };
 use collide_core::run_hosts::is_git_host;
 use collide_core::shim::{DaemonMessage, ExitEnd, ExitRecord, ShimMessage};
@@ -660,6 +661,13 @@ struct PhasesShared {
 #[derive(Clone)]
 pub struct Phases {
     shared: Arc<PhasesShared>,
+}
+
+/// What the daemon's [`ReadGuard`] decided for a single tool request.
+enum ReadCheck {
+    Denied,
+    AllowAttachment,
+    Pass,
 }
 
 /// The text stored as a phase's failure when it ended with no `result` on a full volume.
@@ -1896,20 +1904,27 @@ impl Phases {
             self.store_record(entry, &record);
         }
         for request in &pumped.requests {
-            // A path the run may not read is first, so the decision names the real reason whoever is there. Then a
-            // person who is not there: nothing asks, and nothing is held for a run that has no one to allow. Then a
-            // host the run holds for this phase's role is answered by the daemon, and the rest ask.
-            if self.read_denied(&entry.key, request) {
-                self.refuse_read(entry, link, request);
-            } else if self.presence_of(&entry.key.run) == Presence::Absent {
-                self.refuse_permission(entry, link, request);
-            } else if let Some(host) = request
-                .network_host()
-                .filter(|host| self.is_held(&entry.key, host))
-            {
-                self.allow_held(entry, link, request, &host);
-            } else {
-                self.ask_permission(&entry.key, request);
+            // A path the run may not read is first, so the decision names the real reason whoever is there. Next is
+            // an exact plain `Read` of a sent chat attachment (before `Presence::Absent` so unattended runs can read
+            // what the person attached, and without prompting the Queue when present). Then a person who is not there:
+            // nothing asks, and nothing is held for a run that has no one to allow. Then a host the run holds for this
+            // phase's role is answered by the daemon, and the rest ask.
+            match self.check_read(&entry.key, request) {
+                ReadCheck::Denied => self.refuse_read(entry, link, request),
+                ReadCheck::AllowAttachment => self.allow_attachment(entry, link, request),
+                ReadCheck::Pass if self.presence_of(&entry.key.run) == Presence::Absent => {
+                    self.refuse_permission(entry, link, request);
+                }
+                ReadCheck::Pass => {
+                    if let Some(host) = request
+                        .network_host()
+                        .filter(|host| self.is_held(&entry.key, host))
+                    {
+                        self.allow_held(entry, link, request, &host);
+                    } else {
+                        self.ask_permission(&entry.key, request);
+                    }
+                }
             }
         }
         if pumped.turn_ended {
@@ -2002,18 +2017,69 @@ impl Phases {
         );
     }
 
-    /// Whether the request is one of a file tool for a path the run may not read: under a row of its read-deny list and
-    /// not under a path it keeps ([`ReadGuard::holds`]). The list is the run's snapshot's, so a run with no snapshot
-    /// holds none.
-    fn read_denied(&self, key: &PhaseKey, request: &PermissionRequest) -> bool {
+    /// Evaluates a file tool's request against a single [`ReadGuard`] snapshot so there is no gap between denying
+    /// forbidden paths and auto-allowing exact sent chat attachments (`ts-0548-at`).
+    fn check_read(&self, key: &PhaseKey, request: &PermissionRequest) -> ReadCheck {
         if !read_guard::is_file_tool(request) {
-            return false;
+            return ReadCheck::Pass;
         }
-        self.shared
-            .read_guard_of
-            .as_ref()
-            .and_then(|source| source(key))
-            .is_some_and(|guard| guard.holds(request))
+        let Some(guard) = self.shared.read_guard_of.as_ref().and_then(|source| source(key)) else {
+            return ReadCheck::Pass;
+        };
+        if guard.holds(request) {
+            ReadCheck::Denied
+        } else if guard.allows_exact_attachment(request) {
+            ReadCheck::AllowAttachment
+        } else {
+            ReadCheck::Pass
+        }
+    }
+
+    /// Answers a plain `Read` of an exact allowlisted chat attachment (`ts-0548-at`): an allow the daemon gives, with
+    /// no Queue item and no wait, recorded as the daemon's own `allow` (`ActorKind::Workflow`) and a `guard.decision`
+    /// of layer `harness`, rule [`RULE_ATTACHMENT_ALLOW`], and scope `once`.
+    fn allow_attachment(
+        &self,
+        entry: &Arc<Entry>,
+        link: &Arc<Link>,
+        request: &PermissionRequest,
+    ) {
+        let Some(feed) = &entry.feed else { return };
+        let (step, events) = {
+            let mut feed = locked(feed);
+            let step = feed.answer(&request.id, PermissionReply::Allow {});
+            (step, feed.take_events())
+        };
+        self.record_events(&entry.key, &events);
+        if step.writes.is_empty() {
+            return;
+        }
+        for bytes in &step.writes {
+            if let Err(error) = send_unawaited(link, bytes) {
+                self.log(&format!(
+                    "phase {}: the allow of a chat attachment was not sent: {error}",
+                    entry.key
+                ));
+            }
+        }
+        self.record_given(
+            &entry.key,
+            request,
+            PermissionAnswer::Allow,
+            Decision {
+                layer: GuardLayer::Harness,
+                verdict: GuardVerdict::Allow,
+                rule: Some(RULE_ATTACHMENT_ALLOW.to_string()),
+                scope: GuardScope::Once,
+                actor: ActorKind::Workflow,
+                program: None,
+                host: None,
+            },
+        );
+        self.log(&format!(
+            "phase {}: allowed Read of a sent chat attachment",
+            entry.key
+        ));
     }
 
     /// Answers a request of a file tool for a path the run may not read (ts-0265-kd): a deny with the message of

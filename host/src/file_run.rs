@@ -100,7 +100,7 @@ use crate::models::load_user_models;
 use crate::os::fs::DirBuilderExt;
 use crate::phases::{HostFacts, PhaseEnd, PhaseKey, PhasePause, PhaseSpec, Phases};
 use crate::queue::Queue;
-use crate::read_guard::ReadGuard;
+use crate::read_guard::{AttachmentGuard, ReadGuard};
 use crate::ref_watch::RefsRead;
 use crate::run_hosts;
 use crate::run_token;
@@ -3038,13 +3038,23 @@ impl FileRuns {
             })
             .and_then(|value| ShimSpec::from_json(&value).map_err(|error| error.to_string()));
         match cwd {
-            Ok(spec) => Some(ReadGuard {
-                cwd: spec.cwd,
-                home: self.config.home.as_deref().map(PathBuf::from),
-                deny: lists.deny,
-                keep: lists.keep,
-                sessions: lists.sessions,
-            }),
+            Ok(spec) => {
+                let att_dir = crate::attachments::attachments_dir(&run_dir);
+                let attachments = crate::sandbox_plan::real_path(&att_dir).ok().map(|dir| {
+                    AttachmentGuard {
+                        dir,
+                        allowed: crate::attachments::read_allowed(&run_dir),
+                    }
+                });
+                Some(ReadGuard {
+                    cwd: spec.cwd,
+                    home: self.config.home.as_deref().map(PathBuf::from),
+                    deny: lists.deny,
+                    keep: lists.keep,
+                    sessions: lists.sessions,
+                    attachments,
+                })
+            }
             Err(error) => self.read_guard_failed(key, &spec, &error),
         }
     }

@@ -1,25 +1,37 @@
 // The shared chat on a page of its own (ts-0545-ch), for the browser tests. `window.collideChat` lets a test answer.
 import { useEffect, useRef, useState } from 'react'
+import { attachmentsSummary, type ChatAttachment } from '../../src/chat/attachments.ts'
 import { Chat } from '../../src/chat/Chat.tsx'
+import { MessageBox } from '../../src/chat/MessageBox.tsx'
 import type { ChatTurn } from '../../src/chat/turns.ts'
 
 type SendMode = 'accept' | 'reject' | 'false' | 'sync-false' | 'hold'
+
+interface SentAttachmentInfo {
+  readonly name: string
+  readonly kind: string
+  readonly mimeType: string
+  readonly size: number
+}
 
 declare global {
   interface Window {
     collideChat: {
       reply(text: string): void
       sent(): string[]
+      sentAttachments(): SentAttachmentInfo[][]
       setTurns(turns: ChatTurn[]): void
       setDraft(draft: string): void
       setNextTurnId(id: string | null): void
       setSendMode(mode: SendMode): void
       settlePending(ok: boolean): void
+      setFormatNote(enabled: boolean): void
     }
   }
 }
 
 const sent: string[] = []
+const sentAttachments: SentAttachmentInfo[][] = []
 
 const sample = (n: number): ChatTurn => ({
   id: `t${n}`,
@@ -30,27 +42,43 @@ const sample = (n: number): ChatTurn => ({
 })
 
 export function ChatPage({ count }: { count: number }) {
+  const textOnly = new URLSearchParams(window.location.hash.slice(1)).get('textonly') === '1'
   const [turns, setTurns] = useState(() => Array.from({ length: count }, (_, index) => sample(index + 1)))
   const [draft, setDraft] = useState('')
   const nextTurnIdRef = useRef<string | null>(null)
   const sendModeRef = useRef<SendMode>('accept')
+  const formatNoteRef = useRef(false)
   const pendingRef = useRef<{
     text: string
+    attachments: readonly ChatAttachment[]
     resolve: (ok: boolean) => void
     reject: (reason: unknown) => void
   } | null>(null)
 
-  const accept = (text: string) => {
+  const accept = (text: string, attachments: readonly ChatAttachment[] = []) => {
     sent.push(text)
+    sentAttachments.push(
+      attachments.map(({ name, kind, mimeType, size }) => ({ name, kind, mimeType, size })),
+    )
     const override = nextTurnIdRef.current
     nextTurnIdRef.current = null
-    setTurns((was) => [...was, { id: override ?? `s${was.length}`, mine: text, reply: null }])
+    let mine = text === '' && attachments.length > 0 ? attachmentsSummary(attachments) : text
+    if (formatNoteRef.current && attachments.length > 0) {
+      // Browser uploads are always copied by the host, so match the copied-attachment header.
+      const header = [
+        'Attached files (open copied attachments with the Read tool; shell/Bash access to staged attachments is restricted):',
+        ...attachments.map((item) => `- ${item.name} (${item.kind}): /data/attachments/r1/m1/${item.name}`),
+      ].join('\n')
+      mine = text.trim() === '' ? header : `${header}\n\n${text.trim()}`
+    }
+    setTurns((was) => [...was, { id: override ?? `s${was.length}`, mine, reply: null }])
     setDraft('')
   }
 
   useEffect(() => {
     window.collideChat = {
       sent: () => [...sent],
+      sentAttachments: () => sentAttachments.map((batch) => [...batch]),
       reply: (text) =>
         setTurns((was) =>
           was.at(-1)?.reply === null
@@ -70,14 +98,33 @@ export function ChatPage({ count }: { count: number }) {
         if (pending === null) return
         pendingRef.current = null
         if (ok) {
-          accept(pending.text)
+          accept(pending.text, pending.attachments)
           pending.resolve(true)
         } else {
           pending.reject(new Error('send failed'))
         }
       },
+      setFormatNote: (enabled) => {
+        formatNoteRef.current = enabled
+      },
     }
   }, [])
+  if (textOnly) {
+    return (
+      <main className="flex h-dvh flex-col justify-end">
+        <MessageBox
+          label="Talk with the agent"
+          hint="Text only"
+          draft={draft}
+          onDraft={setDraft}
+          onSend={(text) => {
+            sent.push(text)
+            setDraft('')
+          }}
+        />
+      </main>
+    )
+  }
   return (
     <main className="flex h-dvh flex-col">
       <Chat
@@ -87,17 +134,17 @@ export function ChatPage({ count }: { count: number }) {
         draft={draft}
         onDraft={setDraft}
         empty={<p>Nothing said yet</p>}
-        onSend={(text) => {
+        onSend={(text, attachments = []) => {
           const mode = sendModeRef.current
           if (mode === 'reject') return Promise.reject(new Error('send failed'))
           if (mode === 'false') return Promise.resolve(false)
           if (mode === 'sync-false') return false
           if (mode === 'hold') {
             return new Promise<boolean>((resolve, reject) => {
-              pendingRef.current = { text, resolve, reject }
+              pendingRef.current = { text, attachments, resolve, reject }
             })
           }
-          accept(text)
+          accept(text, attachments)
         }}
       />
     </main>

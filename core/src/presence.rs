@@ -64,6 +64,10 @@ pub const RULE_NO_PERSON_PRESENT: &str = "no-person-present";
 /// path is under a row of the run's read-deny list and is not one the run keeps (ts-0265-kd).
 pub const RULE_READ_DENY: &str = "read-deny";
 
+/// The rule an auto-allow of a plain `Read` of an exact staged chat attachment names in the decision record
+/// (`guard.decision`, layer `harness`, `ts-0548-at`).
+pub const RULE_ATTACHMENT_ALLOW: &str = "chat-attachment";
+
 /// What the agent is told when a file tool's request is refused because its path is outside what the run may read: what
 /// was refused, why, and not to try another way. It names the tool, cut to plain characters as [`refusal_message`]
 /// does, and never the path.

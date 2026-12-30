@@ -51,6 +51,7 @@ impl Rig {
                 base.join("tmp/claude/-mine"),
             ],
             sessions: vec![base.join("tmp/claude")],
+            attachments: None,
         };
         Rig { root, guard }
     }

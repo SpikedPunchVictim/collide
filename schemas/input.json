@@ -2876,6 +2876,39 @@
         }
       ]
     },
+    "ChatAttachmentInput": {
+      "additionalProperties": false,
+      "description": "A file or picture sent with a chat message (`run.intervene`, ts-0548-at): either a local path (copied into the\nrun's attachments folder when outside the project) or inline bytes from drag-and-drop/paste (base64-encoded).",
+      "properties": {
+        "data_base64": {
+          "description": "Base64-encoded bytes of a dropped or pasted file. Mutually exclusive with `path`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Local path to a file on disk. Mutually exclusive with `data_base64`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "CheckId": {
       "description": "What a first-run check looks at (0.11, First run works with no pack and no tasks).",
       "oneOf": [
@@ -12011,8 +12044,14 @@
     },
     "RunIntervenParams": {
       "additionalProperties": false,
-      "description": "`run.intervene` params: send a note to a running phase (0.11, Talking to an agent is the exception). The note is\nthe person's words and goes to the agent as a message.",
+      "description": "`run.intervene` params: send a note to a running phase (0.11, Talking to an agent is the exception). The note is\nthe person's words and goes to the agent as a message, optionally with attached files or pictures (`ts-0548-at`).",
       "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/ChatAttachmentInput"
+          },
+          "type": "array"
+        },
         "note": {
           "type": "string"
         },
@@ -18376,6 +18415,9 @@
     },
     "Change": {
       "$ref": "#/$defs/Change"
+    },
+    "ChatAttachmentInput": {
+      "$ref": "#/$defs/ChatAttachmentInput"
     },
     "Claim": {
       "$ref": "#/$defs/Claim"

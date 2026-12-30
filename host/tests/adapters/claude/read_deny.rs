@@ -359,3 +359,213 @@ fn a_bash_request_that_names_the_other_runs_file_asks_as_today() {
     let run = rig.start(None);
     assert_asked(&mut rig.fx, &run);
 }
+
+// ---- mid-phase chat attachments (ts-0548-at) ---------------------------------------------------------------------
+
+fn wait_for_file(path: &Path) {
+    let until = Instant::now() + Duration::from_secs(30);
+    while !path.exists() {
+        assert!(Instant::now() < until, "timed out waiting for {}", path.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn mid_phase_stream(recording: &TempRoot, ready: &Path, go: &Path, say_file: &Path, expected: Value) {
+    let steps = vec![
+        json!({"init": true}),
+        json!({"touch": path_text(ready)}),
+        json!({"wait_file": path_text(go)}),
+        json!({"say_file": path_text(say_file)}),
+        json!({"expect": {"type": "control_response", "response": {
+            "subtype": "success", "request_id": "req-01", "response": expected}}}),
+    ];
+    let written = stream_named(recording, STREAM, &steps);
+    assert_eq!(written, recording.join(STREAM));
+}
+
+fn assert_mid_phase_exact_read_allowed(presence: collide_core::presence::Presence) {
+    use collide_core::owner::ChatAttachmentInput;
+    use collide_core::presence::RULE_ATTACHMENT_ALLOW;
+    use collide_host::attachments::{attachments_dir, stage_inputs};
+    use collide_host::os::fs::canonicalize;
+
+    let rig = Rig::new();
+    let ready = rig.recording.join("ready");
+    let go = rig.recording.join("go");
+    let say_file = rig.recording.join("request.jsonl");
+    mid_phase_stream(
+        &rig.recording,
+        &ready,
+        &go,
+        &say_file,
+        json!({"behavior": "allow"}),
+    );
+
+    let mut params = start_params(&rig.board, &[&rig.key], None);
+    params.presence = presence;
+    let mut fx = rig.fx;
+    let run = match start(&mut fx, &params) {
+        RunStartResult::Started { run } => run,
+        RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
+    };
+    wait_for_file(&ready);
+
+    // Stage the attachment AFTER launch snapshot settings.json has already been frozen.
+    let run_dir = fx.root.join("data/runs").join(&run);
+    let settings_path = run_dir.join("snapshot/settings.json");
+    wait_for_file(&settings_path);
+    let settings_text = fs::read_to_string(&settings_path).unwrap();
+    let settings: Value = serde_json::from_str(&settings_text).unwrap();
+    let perm_deny = settings["permissions"]["deny"].as_array().unwrap();
+    assert!(!perm_deny.iter().any(|v| v.as_str().is_some_and(|s| s.contains("attachments"))));
+
+    let outside = rig.recording.join("outside.txt");
+    fs::write(&outside, "mid-phase body").unwrap();
+    let staged = stage_inputs(
+        &run_dir,
+        None,
+        "msg-mid",
+        &[ChatAttachmentInput {
+            name: "outside.txt".into(),
+            mime_type: Some("text/plain".into()),
+            path: Some(path_text(&outside)),
+            data_base64: None,
+        }],
+    )
+    .unwrap();
+    let staged_path = canonicalize(&staged[0].path).unwrap();
+    let att_dir = attachments_dir(&run_dir);
+    let allow_read = settings["sandbox"]["filesystem"]["allowRead"].as_array().unwrap();
+    assert!(!allow_read.iter().any(|v| v.as_str() == Some(path_text(&att_dir).as_str())));
+    assert!(!allow_read.iter().any(|v| v.as_str() == Some(path_text(&staged_path).as_str())));
+
+    let req_line = json!({"type": "control_request", "request_id": "req-01", "request": {
+        "subtype": "can_use_tool", "tool_name": "Read", "display_name": "Read",
+        "input": {"file_path": path_text(&staged_path)},
+        "description": "Read attached file", "tool_use_id": "toolu_01"}});
+    fs::write(&say_file, format!("{req_line}\n")).unwrap();
+    fs::write(&go, "").unwrap();
+
+    wait_denied(&fx, &run);
+    assert_eq!(
+        answers(&fx, &run),
+        [(PermissionAnswer::Allow, ActorKind::Workflow)]
+    );
+    assert_eq!(
+        decisions(&fx, &run),
+        [(
+            GuardLayer::Harness,
+            GuardVerdict::Allow,
+            Some(RULE_ATTACHMENT_ALLOW.to_string()),
+            GuardScope::Once,
+            ActorKind::Workflow,
+            None,
+            None,
+        )]
+    );
+}
+
+#[test]
+fn mid_phase_attachment_read_is_auto_allowed_when_present_without_queue_item() {
+    assert_mid_phase_exact_read_allowed(collide_core::presence::Presence::Present);
+}
+
+#[test]
+fn mid_phase_attachment_read_is_auto_allowed_when_absent_without_refusal() {
+    assert_mid_phase_exact_read_allowed(collide_core::presence::Presence::Absent);
+}
+
+#[test]
+fn mid_phase_attachment_sibling_manifest_dir_symlink_write_and_search_are_denied() {
+    use collide_core::owner::ChatAttachmentInput;
+    use collide_host::attachments::{MANIFEST_FILE, attachments_dir, stage_inputs};
+    use collide_host::os::fs::symlink;
+
+    let cases: &[(&str, &str, &str)] = &[
+        ("sibling", "Read", READ_REFUSAL),
+        ("manifest", "Read", READ_REFUSAL),
+        ("dir", "Read", READ_REFUSAL),
+        ("escape", "Read", READ_REFUSAL),
+        (
+            "grep",
+            "Grep",
+            "Grep was refused. Rule: that path is outside what this run may read or change, and no person is asked \
+             about it. Instead: work with the files of your worktree, and do not try another way to reach that path.",
+        ),
+        (
+            "glob",
+            "Glob",
+            "Glob was refused. Rule: that path is outside what this run may read or change, and no person is asked \
+             about it. Instead: work with the files of your worktree, and do not try another way to reach that path.",
+        ),
+        ("write", "Write", "Write was refused. Rule: that path is outside what this run may read or change, and no person is asked about it. Instead: work with the files of your worktree, and do not try another way to reach that path."),
+        ("edit", "Edit", EDIT_REFUSAL),
+    ];
+
+    for (kind, tool, refusal) in cases {
+        let rig = Rig::new();
+        let ready = rig.recording.join("ready");
+        let go = rig.recording.join("go");
+        let say_file = rig.recording.join("request.jsonl");
+        mid_phase_stream(
+            &rig.recording,
+            &ready,
+            &go,
+            &say_file,
+            json!({"behavior": "deny", "message": refusal}),
+        );
+
+        let params = start_params(&rig.board, &[&rig.key], None);
+        let mut fx = rig.fx;
+        let run = match start(&mut fx, &params) {
+            RunStartResult::Started { run } => run,
+            RunStartResult::Refused { problems } => panic!("refused: {problems:?}"),
+        };
+        wait_for_file(&ready);
+
+        let run_dir = fx.root.join("data/runs").join(&run);
+        let outside = rig.recording.join("outside.txt");
+        let secret = rig.recording.join("secret.txt");
+        fs::write(&outside, "allowed").unwrap();
+        fs::write(&secret, "secret").unwrap();
+        let staged = stage_inputs(
+            &run_dir,
+            None,
+            "msg-mid",
+            &[ChatAttachmentInput {
+                name: "outside.txt".into(),
+                mime_type: Some("text/plain".into()),
+                path: Some(path_text(&outside)),
+                data_base64: None,
+            }],
+        )
+        .unwrap();
+        let staged_path = &staged[0].path;
+        let staged_dir = staged_path.parent().unwrap();
+        let att_dir = attachments_dir(&run_dir);
+        let sibling = staged_dir.join("unsent.txt");
+        let escape = staged_dir.join("escape.txt");
+        fs::write(&sibling, "nope").unwrap();
+        symlink(&secret, &escape).unwrap();
+
+        let input = match *kind {
+            "sibling" => json!({"file_path": path_text(&sibling)}),
+            "manifest" => json!({"file_path": path_text(&att_dir.join(MANIFEST_FILE))}),
+            "dir" => json!({"file_path": path_text(staged_dir)}),
+            "escape" => json!({"file_path": path_text(&escape)}),
+            "grep" => json!({"pattern": "allowed", "path": path_text(staged_dir)}),
+            "glob" => json!({"pattern": format!("{}/*", path_text(&att_dir))}),
+            "write" => json!({"file_path": path_text(staged_path), "content": "nope"}),
+            "edit" => json!({"file_path": path_text(staged_path), "old_string": "a", "new_string": "b"}),
+            _ => unreachable!(),
+        };
+        let req_line = json!({"type": "control_request", "request_id": "req-01", "request": {
+            "subtype": "can_use_tool", "tool_name": tool, "display_name": tool,
+            "input": input, "description": "Use the tool", "tool_use_id": "toolu_01"}});
+        fs::write(&say_file, format!("{req_line}\n")).unwrap();
+        fs::write(&go, "").unwrap();
+
+        wait_denied(&fx, &run);
+        assert_denied(&fx, &run);
+    }
+}

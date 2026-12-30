@@ -194,6 +194,14 @@ pub fn resolve_read_deny_rows(plan: &SandboxPlan) -> Result<Vec<ReadDeny>, Strin
             reason: "the other runs' worktrees (the run's own is read again)",
         });
     }
+    let attachments = crate::attachments::attachments_dir(&plan.run_dir);
+    if !attachments.starts_with(&plan.data_dir) {
+        rows.push(ReadDeny {
+            path: attachments,
+            kind: Kind::Folder,
+            reason: "the run's staged chat attachments (only exact sent files are allowed)",
+        });
+    }
     rows.push(ReadDeny {
         path: plan.token_file.clone(),
         kind: Kind::File,
@@ -227,6 +235,15 @@ pub fn build_seatbelt_config(
     if let Some(toolchain) = &plan.toolchain {
         read_allows.push(toolchain.cache.clone());
     }
+    let attachment_dir = crate::attachments::attachments_dir(&plan.run_dir);
+    let attachment_allows = real_path(&attachment_dir)
+        .map(|real_att| {
+            crate::attachments::read_allowed(&plan.run_dir)
+                .into_iter()
+                .filter(|path| path.starts_with(&real_att))
+                .collect()
+        })
+        .unwrap_or_default();
     let network = SeatbeltNetwork {
         proxy_port,
         allow_loopback_bind,
@@ -236,6 +253,8 @@ pub fn build_seatbelt_config(
         plan,
         read_denies: denies,
         read_allows,
+        attachment_dir_deny: Some(attachment_dir),
+        attachment_allows,
         network,
         extra_mach_services: Vec::new(),
     })
