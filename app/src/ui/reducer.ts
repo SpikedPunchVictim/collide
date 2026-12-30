@@ -459,7 +459,11 @@ function applyOpen(state: UiState, action: Extract<AgentAction, { type: 'agent/o
   const id = openedId(input.value.id, surface.value, state)
   if (!id.ok) return refused(state, id.error)
 
-  const selection = id.value === null ? state.screen.selection : { ...state.screen.selection, [surface.value]: id.value }
+  const clearSelection = id.value === null && (surface.value === 'tracks' || surface.value === 'queue')
+  const selection =
+    id.value === null && !clearSelection
+      ? state.screen.selection
+      : { ...state.screen.selection, [surface.value]: id.value }
   const next: ScreenState = { ...state.screen, surface: surface.value, selection }
   return change(state, action, 'open', next, {
     statement: `open: ${surface.value}${id.value === null ? '' : `, ${id.value}`}`,

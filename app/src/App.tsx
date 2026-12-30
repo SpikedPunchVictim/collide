@@ -530,8 +530,9 @@ function Window({
       const { surface, selection } = ui.get().screen
       if (surface !== 'tracks' && surface !== 'queue') return
       seenOpenChip.current = chip.id
-      if (surface === 'tracks' && selection.tracks !== null) onPaletteOpenRun(selection.tracks)
-      else if (surface === 'queue' && selection.queue !== null) onOpenItem(selection.queue)
+      const hasId = chip.statement.startsWith(`open: ${surface}, `)
+      if (hasId && surface === 'tracks' && selection.tracks !== null) onPaletteOpenRun(selection.tracks)
+      else if (hasId && surface === 'queue' && selection.queue !== null) onOpenItem(selection.queue)
       else {
         setSettingsOpen(false)
         setTab(tabOfAction('show-overview') ?? 'overview')

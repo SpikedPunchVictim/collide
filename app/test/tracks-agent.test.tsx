@@ -539,6 +539,62 @@ describe('show_groups bands, highlight, and open', () => {
     expect(html).toContain('aria-label="Opened outside lens"')
     expect(html).toContain(larder(10))
   })
+
+  test('id-less open on tracks after a prior id clears selection and does not reveal stale run outside a lens', () => {
+    const store = makeStore()
+    call(store, 'show_groups', {
+      surface: 'tracks',
+      title: 'Only R-102',
+      groups: [{ name: 'Picked', ids: ['R-102'], reason: 'focus' }],
+      rest: 'hide',
+    })
+    const withId = call(store, 'open', { surface: 'tracks', id: 'R-110' })
+    expect(withId.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('tracks')
+    expect(store.get().screen.selection.tracks).toBe('R-110')
+    expect(store.get().chips.at(-1)?.statement).toBe('open: tracks, R-110')
+    expect(renderOverview(store)).toContain('aria-label="Opened outside lens"')
+
+    const toTasks = call(store, 'open', { surface: 'tasks' })
+    expect(toTasks.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('tasks')
+
+    const withoutId = call(store, 'open', { surface: 'tracks' })
+    expect(withoutId.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('tracks')
+    expect(store.get().screen.selection.tracks).toBeNull()
+    expect(store.get().chips.at(-1)?.statement).toBe('open: tracks')
+    const html = renderOverview(store)
+    expect(html).not.toContain('aria-label="Opened outside lens"')
+    expect(html).not.toContain(larder(10))
+
+    store.dispatch({ type: 'user/undo' })
+    expect(store.get().screen.surface).toBe('tasks')
+    expect(store.get().screen.selection.tracks).toBe('R-110')
+  })
+
+  test('id-less open on queue after a prior id clears selection instead of preserving stale item id', () => {
+    const store = makeStore()
+    const withId = call(store, 'open', { surface: 'queue', id: 'Q-2' })
+    expect(withId.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('queue')
+    expect(store.get().screen.selection.queue).toBe('Q-2')
+    expect(store.get().chips.at(-1)?.statement).toBe('open: queue, Q-2')
+
+    const toTasks = call(store, 'open', { surface: 'tasks' })
+    expect(toTasks.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('tasks')
+
+    const withoutId = call(store, 'open', { surface: 'queue' })
+    expect(withoutId.isError).toBe(false)
+    expect(store.get().screen.surface).toBe('queue')
+    expect(store.get().screen.selection.queue).toBeNull()
+    expect(store.get().chips.at(-1)?.statement).toBe('open: queue')
+
+    store.dispatch({ type: 'user/undo' })
+    expect(store.get().screen.surface).toBe('tasks')
+    expect(store.get().screen.selection.queue).toBe('Q-2')
+  })
 })
 
 describe('midnight-wrapping clock windows and cross-board task filters', () => {
