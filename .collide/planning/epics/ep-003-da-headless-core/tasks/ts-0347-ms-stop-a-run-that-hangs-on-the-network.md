@@ -1,7 +1,7 @@
 ---
 id: ts-0347-ms
 kind: task
-status: ready
+status: active
 title: "Stop a run that retries before its first model answer"
 owners: []
 links:
