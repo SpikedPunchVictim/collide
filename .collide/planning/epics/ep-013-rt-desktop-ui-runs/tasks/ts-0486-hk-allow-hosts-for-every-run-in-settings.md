@@ -1,7 +1,7 @@
 ---
 id: ts-0486-hk
 kind: task
-status: ready
+status: active
 title: "Allow hosts for every run in Settings"
 owners: []
 links: []
