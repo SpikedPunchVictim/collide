@@ -1,7 +1,7 @@
 ---
 id: ts-0412-vj
 kind: task
-status: active
+status: review
 title: "Keep notes and pins beside a session, in a dock on every page"
 owners: []
 links:
