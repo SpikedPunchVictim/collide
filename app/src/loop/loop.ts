@@ -944,6 +944,7 @@ class LoopController implements Loop {
     if (this.state.sending) return 'Another answer is being sent.'
     this.dispatch({ type: 'sending', item })
     await this.deliver(item, { type: 'text', text })
+    if (this.state.refusalItem === item && this.state.refusal !== null) return this.state.refusal
     return this.state.items.some((each) => each.id === item) ? 'The answer was not taken.' : null
   }
 

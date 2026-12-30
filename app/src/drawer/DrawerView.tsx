@@ -5,19 +5,22 @@
 import { openIncludedQuestionsOf } from '../planning/model.ts'
 import { type PlanTarget, planTargetOf } from '../planning/session.ts'
 import { ListState } from '../components/list-state.tsx'
-import { type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { Callout } from '@/components/callout'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { UntrustedMark } from '@/components/untrusted-mark'
 import { cn } from '@/lib/utils'
+import type { QueueItem } from '../loop/types.ts'
+import type { DrawerQuestionAnswer } from '../runs/questions.ts'
 import { DOT, TEXT } from '../tasks/colours.ts'
 import { tailOf } from '../tasks/model.ts'
 import { untrustWhy } from '../tasks/trust.ts'
 import type { TasksData, Task } from '../tasks/types.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { ChangesPart } from './Changes.tsx'
-import { countOf } from '../lib/format.ts'
+import { countOf, whenWords } from '../lib/format.ts'
 import type { DiffTarget } from './changes.ts'
 import { type Bodies, type DecisionRow, decisionsOf, type Ref } from './decisions.ts'
 import type { ChangesRead } from './changes-feed.ts'
@@ -84,6 +87,14 @@ export interface DrawerViewProps {
   ) => Promise<string | null>
   /** Accept handler for a proposal shown in the drawer (ts-0433-fz). Refused while a question in it is open. */
   readonly onAcceptProposal?: () => Promise<string | null>
+  /** Live run questions waiting on a person's answer, shown first in the drawer (ts-0391-ep). */
+  readonly waitingQuestions?: readonly QueueItem[]
+  /** Whether a question answer is currently being sent. */
+  readonly questionSending?: boolean
+  /** The id of the waiting question whose answer is on its way. */
+  readonly answeringQuestion?: string | null
+  /** Sends an answer to a waiting run question right from the drawer (ts-0391-ep). */
+  readonly onAnswerQuestion?: (item: QueueItem, answer: DrawerQuestionAnswer) => Promise<string | null>
 }
 
 /** The heading takes the focus when a crumb or the arrow shows another target, so that the focus is not lost. */
@@ -183,6 +194,13 @@ export function DrawerView(props: DrawerViewProps) {
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <WaitingQuestions
+          items={props.waitingQuestions ?? []}
+          now={props.now}
+          sending={props.questionSending === true}
+          answering={props.answeringQuestion ?? null}
+          onAnswer={props.onAnswerQuestion}
+        />
         {problem === null ? null : (
           <div className="px-4 py-3">
             <ListState kind="error" title="The task could not be read." reason={problem} />
@@ -212,6 +230,7 @@ export function DrawerView(props: DrawerViewProps) {
                   input={input}
                   changes={props.changes}
                   bodies={props.bodies ?? null}
+                  waitingQuestions={props.waitingQuestions ?? []}
                   onShowQueue={props.onShowQueue}
                   onAnswerDecision={props.onAnswerDecision}
                   onOpenTask={props.onOpenTask}
@@ -338,13 +357,24 @@ interface PartBodyProps {
   readonly input: DrawerInput
   readonly changes: ChangesRead | null
   readonly bodies: Bodies | null
+  readonly waitingQuestions: readonly QueueItem[]
   readonly onShowQueue: (() => void) | undefined
   readonly onAnswerDecision: DrawerViewProps['onAnswerDecision']
   readonly onOpenTask: (key: string) => void
   readonly onOpenFile: (target: DiffTarget) => void
 }
 
-function PartBody({ id, input, changes, bodies, onShowQueue, onAnswerDecision, onOpenTask, onOpenFile }: PartBodyProps) {
+function PartBody({
+  id,
+  input,
+  changes,
+  bodies,
+  waitingQuestions,
+  onShowQueue,
+  onAnswerDecision,
+  onOpenTask,
+  onOpenFile,
+}: PartBodyProps) {
   const { got, data } = input
   const task = got.task ?? input.shown
   const source = data.sources.find((each) => each.name === task.key.slice(0, task.key.indexOf(':')))
@@ -358,6 +388,14 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onAnswerDecision, o
           onShowQueue={onShowQueue}
           onAnswerDecision={onAnswerDecision}
           onOpenTask={onOpenTask}
+        />
+      )
+    case 'questions':
+      return (
+        <QuestionsPart
+          questions={got.questions ?? []}
+          waitingIds={new Set(waitingQuestions.map((item) => item.id))}
+          now={input.now}
         />
       )
     case 'waits':
@@ -406,6 +444,256 @@ function PartBody({ id, input, changes, bodies, onShowQueue, onAnswerDecision, o
     case 'details':
       return <Details input={input} />
   }
+}
+
+type RunQuestionRow = NonNullable<Got['questions']>[number]
+
+const QUESTION_KIND_WORDS: Record<RunQuestionRow['kind'], string> = {
+  ask_human: 'Question',
+  human_phase: 'Human step',
+  follow_up: 'Follow-up',
+}
+
+/**
+ * Live run questions waiting on a person, drawn first in the drawer above every other section (0.8; notes 40, 44, 45;
+ * ts-0391-ep). Shows what the agent offers and a box for the answer; sending it resumes the run and clears the Queue.
+ */
+function WaitingQuestions({
+  items,
+  now,
+  sending,
+  answering,
+  onAnswer,
+}: {
+  items: readonly QueueItem[]
+  now: number
+  sending: boolean
+  answering: string | null
+  onAnswer: DrawerViewProps['onAnswerQuestion']
+}) {
+  if (items.length === 0) return null
+  return (
+    <section
+      data-waiting-questions
+      aria-label="Needs you"
+      className="flex flex-col gap-2 border-b bg-ask-tint/60 px-4 py-3"
+    >
+      {items.map((item) => (
+        <WaitingQuestionCard
+          key={item.id}
+          item={item}
+          now={now}
+          sending={sending}
+          busy={answering === item.id}
+          onAnswer={onAnswer}
+        />
+      ))}
+    </section>
+  )
+}
+
+function WaitingQuestionCard({
+  item,
+  now,
+  sending,
+  busy,
+  onAnswer,
+}: {
+  item: QueueItem
+  now: number
+  sending: boolean
+  busy: boolean
+  onAnswer: DrawerViewProps['onAnswerQuestion']
+}) {
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const takes = (kind: QueueItem['answers'][number]) => item.answers.includes(kind)
+  const tokens = item.tokens ?? []
+  const hasBox = takes('text') || tokens.length > 0 || takes('proceed')
+  const send = async (answer: DrawerQuestionAnswer) => {
+    if (onAnswer === undefined) return
+    setError(null)
+    const refused = await onAnswer(item, answer)
+    if (refused !== null) {
+      setError(refused)
+      return
+    }
+    if (answer.type === 'text') setDraft('')
+  }
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    const trimmed = draft.trim()
+    if (trimmed === '') return
+    void send({ type: 'text', text: trimmed })
+  }
+  const meta = [
+    item.kind === 'human_phase' ? 'Human step' : 'Question',
+    item.run,
+    item.phase,
+    whenWords(item.since_ms, now),
+  ]
+    .filter((part) => part != null && part !== '')
+    .join(' · ')
+  return (
+    <div
+      data-waiting-question={item.id}
+      className="flex flex-col gap-2 rounded-md border border-ask-edge bg-card p-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="warning" data-tone="warning">
+          Needs you
+        </Badge>
+        <span className="text-xs text-muted-foreground">{meta}</span>
+      </div>
+      <p className="font-semibold break-words">{item.title}</p>
+      {item.show.length === 0 ? null : (
+        <p className="font-mono text-xs text-muted-foreground">{`See: ${item.show.join(', ')}`}</p>
+      )}
+      {tokens.length === 0 && !takes('proceed') && !takes('dismiss') && !takes('stop') ? null : (
+        <div className="flex flex-wrap gap-1.5">
+          {tokens.map((token) => (
+            <Button
+              key={token}
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={sending || onAnswer === undefined}
+              onClick={() => void send({ type: 'text', text: token })}
+            >
+              {token}
+            </Button>
+          ))}
+          {takes('proceed') ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={sending || onAnswer === undefined}
+              onClick={() => void send({ type: 'proceed' })}
+            >
+              Proceed
+            </Button>
+          ) : null}
+          {takes('dismiss') ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={sending || onAnswer === undefined}
+              onClick={() => void send({ type: 'dismiss' })}
+            >
+              Dismiss
+            </Button>
+          ) : null}
+          {takes('stop') ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={sending || onAnswer === undefined}
+              onClick={() => void send({ type: 'stop' })}
+            >
+              Stop run
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {hasBox ? (
+        <form className="flex flex-col gap-2" onSubmit={onSubmit}>
+          <Textarea
+            aria-label="Answer the question"
+            placeholder="Write your answer…"
+            value={draft}
+            disabled={sending || onAnswer === undefined}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div className="flex items-center justify-between gap-2">
+            {busy ? (
+              <span role="status" className="text-xs text-muted-foreground">
+                Sending your answer…
+              </span>
+            ) : (
+              <span />
+            )}
+            <Button
+              type="submit"
+              size="sm"
+              disabled={sending || onAnswer === undefined || draft.trim() === ''}
+            >
+              Send answer
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {error === null ? null : (
+        <Callout tone="error" role="alert" className="p-2 text-xs">
+          {error}
+        </Callout>
+      )}
+    </div>
+  )
+}
+
+/** Every question a run asked about this task, newest first. A permission prompt is never listed (0.8). */
+function QuestionsPart({
+  questions,
+  waitingIds,
+  now,
+}: {
+  questions: readonly RunQuestionRow[]
+  waitingIds: ReadonlySet<string>
+  now: number
+}) {
+  const rows = questions.filter(
+    (q) => q.kind === 'ask_human' || q.kind === 'human_phase' || q.kind === 'follow_up',
+  )
+  return (
+    <ul className="flex flex-col gap-2">
+      {rows.map((q) => {
+        const phaseLabel =
+          q.phase == null
+            ? null
+            : q.round != null && q.round > 1
+              ? `${q.phase} (round ${q.round})`
+              : q.phase
+        const meta = [QUESTION_KIND_WORDS[q.kind], q.run, phaseLabel, whenWords(q.asked_ms, now)]
+          .filter((part) => part != null && part !== '')
+          .join(' · ')
+        const waiting = q.answer == null && waitingIds.has(q.id)
+        return (
+          <li
+            key={q.id}
+            data-question={q.id}
+            className="flex flex-col gap-1 rounded-md border px-2.5 py-2 text-sm"
+          >
+            <div className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+              <span>{meta}</span>
+            </div>
+            <p className="font-semibold break-words">{q.text}</p>
+            {q.answer != null ? (
+              <p className="border-l-2 border-done pl-2 break-words whitespace-pre-wrap">
+                {q.answer}
+                {q.answered_by == null && q.answered_ms == null ? null : (
+                  <span className="text-xs text-muted-foreground">
+                    {[
+                      '',
+                      q.answered_by != null ? `by ${q.answered_by}` : null,
+                      q.answered_ms != null ? whenWords(q.answered_ms, now) : null,
+                    ]
+                      .filter((part) => part !== null)
+                      .join(' · ')}
+                  </span>
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {waiting ? 'Waiting for your answer' : 'Unanswered'}
+              </p>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
 /** The id of a question: a button that opens its task when the board holds it, else plain text. */

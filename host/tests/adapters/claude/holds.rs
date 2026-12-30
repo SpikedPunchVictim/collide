@@ -9,8 +9,8 @@ use super::quick_run::{
 };
 use collide_core::events::EventBody;
 use collide_core::owner::{
-    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, RunStartResult,
-    RunStopResult,
+    QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueItem, QueueKind, RunQuestionKind,
+    RunStartResult, RunStopResult, TaskGetParams, TaskGetResult,
 };
 use collide_core::state::{PauseCause, RunState};
 use serde_json::json;
@@ -396,4 +396,165 @@ fn run_stop_stops_a_shell_script_gate_and_what_it_started() {
             },
         );
     }
+}
+
+fn task_get(fx: &mut Fixture, board: &str, key: &str) -> TaskGetResult {
+    call(
+        fx,
+        "task.get",
+        &TaskGetParams {
+            board: board.to_string(),
+            id: key.to_string(),
+            checkout: None,
+        },
+    )
+}
+
+#[test]
+fn answering_a_run_question_from_the_task_records_it_and_two_answers_at_once_apply_one() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick_with_node(&root);
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("next.js"),
+        answers_with("{ status: 'ok', outputs: { token: 'unsure' } }"),
+    )
+    .unwrap();
+    own_pack(&fx, DECIDE);
+    trust_the_line(&mut fx, &board);
+    let params = start_params(&board, &[&key], Some("mine/decide"));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+
+    let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    assert_eq!(item.task.as_deref(), Some(key.as_str()));
+
+    // Before answering, `task.get` lists the open question with run, phase, time, and no answer yet.
+    let before = task_get(&mut fx, &board, &key);
+    assert_eq!(before.questions.len(), 1);
+    let q = &before.questions[0];
+    assert_eq!(q.kind, RunQuestionKind::AskHuman);
+    assert_eq!(q.run, run);
+    assert!(q.phase.is_some());
+    assert!(q.asked_ms > 0);
+    assert_eq!(q.tokens, ["verify"]);
+    assert_eq!(q.answer, None);
+    assert_eq!(q.answered_by, None);
+
+    // Send two answers concurrently: exactly one applies and the other is refused.
+    let paths = fx.paths();
+    let mut client1 = collide_host::owner_client::OwnerClient::connect(&paths, "drawer-1").unwrap();
+    let mut client2 = collide_host::owner_client::OwnerClient::connect(&paths, "drawer-2").unwrap();
+    let item_id = item.id.clone();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let b1 = barrier.clone();
+    let id1 = item_id.clone();
+    let t1 = std::thread::spawn(move || {
+        b1.wait();
+        client1.call::<_, QueueAnswerResult>(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: id1,
+                answer: token("verify"),
+            },
+            None,
+        )
+    });
+    let id2 = item_id.clone();
+    let t2 = std::thread::spawn(move || {
+        barrier.wait();
+        client2.call::<_, QueueAnswerResult>(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: id2,
+                answer: token("verify"),
+            },
+            None,
+        )
+    });
+    let r1 = t1.join().unwrap();
+    let r2 = t2.join().unwrap();
+    let applied = [&r1, &r2]
+        .iter()
+        .filter(|r| matches!(r, Ok(QueueAnswerResult::Done {})))
+        .count();
+    let rejected = [&r1, &r2]
+        .iter()
+        .filter(|r| matches!(r, Ok(QueueAnswerResult::Refused { .. }) | Err(_)))
+        .count();
+    assert_eq!(applied, 1, "expected exactly one applied: {r1:?}, {r2:?}");
+    assert_eq!(rejected, 1, "expected exactly one rejected: {r1:?}, {r2:?}");
+
+    // Queue item is cleared and run resumes to verify and ends at review.
+    let queue_now: collide_core::owner::QueueListResult = call(
+        &mut fx,
+        "queue.list",
+        &collide_core::owner::QueueListParams {
+            board: None,
+            run: Some(run.clone()),
+            kinds: vec![QueueKind::AskHuman],
+        },
+    );
+    assert!(queue_now.items.is_empty());
+    assert_eq!(wait_end(&mut fx, &run), ["make", "verify"]);
+
+    // `task.get` now lists the answered question with who answered and when.
+    let after = task_get(&mut fx, &board, &key);
+    assert_eq!(after.questions.len(), 1);
+    let q = &after.questions[0];
+    assert_eq!(q.answer.as_deref(), Some("verify"));
+    assert_eq!(q.answered_by.as_deref(), Some("person"));
+    assert!(q.answered_ms.is_some());
+}
+
+#[test]
+fn a_permission_prompt_is_never_listed_as_a_task_question() {
+    let root = TempRoot::new();
+    let command = "echo hi";
+    let expected = json!({"behavior": "allow", "updatedInput": {"command": command, "description": "Print hi"}});
+    let recording = super::pause::edited(&root, "permission-request", |line| {
+        if line.starts_with('#') {
+            return None;
+        }
+        let mut step: serde_json::Value = serde_json::from_str(line).expect("a recording line is JSON");
+        if let Some(sent) = step.pointer_mut("/say/request") {
+            sent["input"]["command"] = json!(command);
+        }
+        if step.pointer("/expect/type") == Some(&json!("control_response")) {
+            step = json!({"expect": {"type": "control_response", "response": {
+                "subtype": "success", "request_id": "req-01", "response": expected}}});
+        }
+        Some(step.to_string())
+    });
+    let (mut fx, board, key) = quick_in(Fixture::new(&recording, Setup::default()));
+    let params = start_params(&board, &[&key], None);
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused");
+    };
+    let perm = wait_item(&mut fx, &run, QueueKind::Permission);
+    let during = task_get(&mut fx, &board, &key);
+    assert!(
+        during.questions.is_empty(),
+        "permission prompt must not be listed: {:?}",
+        during.questions
+    );
+    assert_eq!(
+        answer(
+            &mut fx,
+            &perm,
+            QueueAnswer::Permission {
+                reply: collide_core::agent::PermissionReply::Allow {}
+            }
+        ),
+        QueueAnswerResult::Done {}
+    );
+    wait_end(&mut fx, &run);
+    let after = task_get(&mut fx, &board, &key);
+    assert!(
+        after.questions.is_empty(),
+        "answered permission prompt must not be listed: {:?}",
+        after.questions
+    );
 }

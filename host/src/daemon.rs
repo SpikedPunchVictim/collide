@@ -4830,9 +4830,14 @@ fn queue_answer(
         .into_iter()
         .find(|item| item.id == params.item && item.kind == QueueKind::Review)
         .and_then(|item| item.run);
+    let answered_by = match session.actor().kind {
+        ActorKind::Person => "person",
+        ActorKind::Workflow => "workflow",
+        ActorKind::Agent => "agent",
+    };
     let answered = shared
         .file_runs
-        .answer(&shared.phases, &params.item, &params.answer);
+        .answer(&shared.phases, &params.item, &params.answer, answered_by);
     // The run was decided on its own review, so an accept that was asked for it has nothing left to confirm.
     if let (Some(run), Ok(result)) = (&reviewed, &answered)
         && !matches!(result, QueueAnswerResult::Refused { .. })
@@ -8074,6 +8079,7 @@ fn task_get(
     if let Some(task) = &result.task {
         let mut keys = vec![task.key.clone()];
         keys.extend(former);
+        result.questions = shared.file_runs.task_questions(&keys);
         let rows = runs_of(shared, &params.board, &keys)?;
         result.latest_run = rows.iter().find_map(latest_of);
         result.runs = rows.into_iter().map(|row| row.run).collect();
@@ -8185,6 +8191,7 @@ fn empty_get() -> TaskGetResult {
         ops: Vec::new(),
         link_types: Vec::new(),
         views: Vec::new(),
+        questions: Vec::new(),
         global: false,
     }
 }

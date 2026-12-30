@@ -63,6 +63,13 @@ import { useDeskSync } from './desk/useDeskSync.ts'
 import { OverviewPage } from './overview/OverviewPage.tsx'
 import { runIsOver } from './runs/runFilter.ts'
 import { WorkingContext, keepBordersInTime, workingTasks } from './runs/working.ts'
+import {
+  type DrawerQuestionAnswer,
+  NeedsYouContext,
+  WaitingQuestionsContext,
+  needsYouTasks,
+} from './runs/questions.ts'
+import type { QueueItem } from './loop/types.ts'
 import type { RunFilter } from './runs/runFilter.ts'
 import { createUiStore } from './ui/store.ts'
 import { useUiTools } from './ui/useUiTools.ts'
@@ -189,6 +196,40 @@ function Window({
   const working = useMemo(
     () => workingTasks(state.boardId, state.runs, state.items, Date.now()),
     [state.boardId, state.runs, state.items],
+  )
+  const needsYou = useMemo(
+    () => needsYouTasks(state.boardId, state.runs, state.items),
+    [state.boardId, state.runs, state.items],
+  )
+  const answerQuestion = useCallback(
+    async (item: QueueItem, answer: DrawerQuestionAnswer): Promise<string | null> => {
+      switch (answer.type) {
+        case 'text':
+          return loop.answerText(item.id, answer.text)
+        case 'proceed':
+          await loop.proceed(item.id)
+          break
+        case 'dismiss':
+          await loop.dismiss(item.id)
+          break
+        case 'stop':
+          await loop.stopItem(item.id)
+          break
+      }
+      const after = loop.getState()
+      return after.refusalItem === item.id ? after.refusal : null
+    },
+    [loop],
+  )
+  const waitingQuestions = useMemo(
+    () => ({
+      items: state.items,
+      runs: state.runs,
+      sending: state.sending,
+      answering: state.answering,
+      onAnswer: answerQuestion,
+    }),
+    [state.items, state.runs, state.sending, state.answering, answerQuestion],
   )
   const usage = useUsage(owner, state.runs)
   const phaseModels = usePhaseModels(owner)
@@ -387,6 +428,8 @@ function Window({
       stamp={tasksPage.updatedAt}
     >
       <WorkingContext.Provider value={working}>
+        <NeedsYouContext.Provider value={needsYou}>
+        <WaitingQuestionsContext.Provider value={waitingQuestions}>
         {top}
         <Frame
           tab={tab}
@@ -698,6 +741,8 @@ function Window({
             onClosed={() => setLaunching(null)}
           />
         ) : null}
+        </WaitingQuestionsContext.Provider>
+        </NeedsYouContext.Provider>
       </WorkingContext.Provider>
     </Peek>
   )

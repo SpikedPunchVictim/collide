@@ -12558,6 +12558,90 @@
       ],
       "type": "object"
     },
+    "RunQuestion": {
+      "additionalProperties": false,
+      "description": "One question a run asked a person, kept with its task (0.8, Question; ts-0391-ep).",
+      "properties": {
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "asked_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RunQuestionKind"
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "round": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "run": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "tokens": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "task",
+        "run",
+        "asked_ms",
+        "text"
+      ],
+      "type": "object"
+    },
+    "RunQuestionKind": {
+      "description": "The kind of a question a run asked a person (0.8, Question). A permission prompt is never a question.",
+      "enum": [
+        "ask_human",
+        "human_phase",
+        "follow_up"
+      ],
+      "type": "string"
+    },
     "RunRecordParams": {
       "additionalProperties": false,
       "description": "`run.record` params (`collide run`, ts-0069-bn).",
@@ -15585,7 +15669,7 @@
     },
     "TaskGetResult": {
       "additionalProperties": false,
-      "description": "`task.get` result. `task` is absent when nothing matches, which is an answer and not an error (as the provider's\n`get`). When a short id matches several items (two tasks numbered 12) `task` is absent and `ambiguous` lists their\nkeys, so the caller asks for the suffix. `runs` are the ids of the task's runs, newest first. `links` are the task's\nlinks one hop out in both directions, as a hook reads them (0.5). `ops` are the ops its source declares for its\nkind: what `collide task <id> <op>` maps its words to. `link_types` are the link types its source declares, so a\nreader can name the other end of a link (`inverse`). `views` are the names of the board's views that hold the task,\nas `task.list` evaluates them. All four are additive.",
+      "description": "`task.get` result. `task` is absent when nothing matches, which is an answer and not an error (as the provider's\n`get`). When a short id matches several items (two tasks numbered 12) `task` is absent and `ambiguous` lists their\nkeys, so the caller asks for the suffix. `runs` are the ids of the task's runs, newest first. `links` are the task's\nlinks one hop out in both directions, as a hook reads them (0.5). `ops` are the ops its source declares for its\nkind: what `collide task <id> <op>` maps its words to. `link_types` are the link types its source declares, so a\nreader can name the other end of a link (`inverse`). `views` are the names of the board's views that hold the task,\nas `task.list` evaluates them. `questions` are the questions runs asked about this task, newest first (0.8; a\npermission prompt is never listed). All are additive.",
       "properties": {
         "ambiguous": {
           "default": [],
@@ -15638,6 +15722,13 @@
         "ops": {
           "items": {
             "$ref": "#/$defs/OpDecl"
+          },
+          "type": "array"
+        },
+        "questions": {
+          "description": "The questions runs asked about this task, newest first (0.8, Question). Permission prompts are never listed.",
+          "items": {
+            "$ref": "#/$defs/RunQuestion"
           },
           "type": "array"
         },

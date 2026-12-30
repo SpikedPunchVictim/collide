@@ -30,7 +30,7 @@ use crate::egress_log::RecordedEgress;
 use crate::run_store::note_transition;
 use collide_core::agent::Usage;
 use collide_core::events::{Event, EventBody};
-use collide_core::owner::{RecordedDecision, RunWarning};
+use collide_core::owner::{RecordedDecision, RunQuestion, RunQuestionKind, RunWarning};
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior, params};
 use std::ffi::OsString;
 use std::fmt;
@@ -71,7 +71,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 21] = [
+pub const MIGRATIONS: [Migration; 22] = [
     Migration {
         version: 1,
         name: "events",
@@ -214,7 +214,31 @@ pub const MIGRATIONS: [Migration; 21] = [
         name: "usage_first_answer",
         sql: "ALTER TABLE usage_rows ADD COLUMN first_answer_ms INTEGER",
     },
+    Migration {
+        version: 22,
+        name: "run_questions",
+        sql: RUN_QUESTIONS_SQL,
+    },
 ];
+
+/// Questions runs asked a person (0.8, Question; ts-0391-ep). Permission prompts are never stored here.
+const RUN_QUESTIONS_SQL: &str = "
+    CREATE TABLE run_questions (
+        id          TEXT PRIMARY KEY,
+        kind        TEXT NOT NULL,
+        task        TEXT NOT NULL,
+        run         TEXT NOT NULL,
+        phase       TEXT,
+        round       INTEGER,
+        asked_ms    INTEGER NOT NULL,
+        text        TEXT NOT NULL,
+        tokens      TEXT NOT NULL,
+        answer      TEXT,
+        answered_by TEXT,
+        answered_ms INTEGER
+    );
+    CREATE INDEX run_questions_by_task ON run_questions (task, asked_ms);
+";
 
 /// Each connection a shim's egress proxy decided (ts-0346-bt), keyed on the line of the log it was read from, so that
 /// reading a log again adds nothing.
@@ -946,6 +970,126 @@ impl Store {
             "SELECT id, json FROM queue_items ORDER BY rowid",
             "reading the queue items",
         )
+    }
+
+    /// Stores a question a run asked a person (0.8, Question; ts-0391-ep). Re-asking the same `id` clears any prior
+    /// answer so the new hold shows as open.
+    pub fn record_question_asked(&self, question: &RunQuestion) -> Result<(), StoreError> {
+        let kind = match question.kind {
+            RunQuestionKind::AskHuman => "ask_human",
+            RunQuestionKind::HumanPhase => "human_phase",
+            RunQuestionKind::FollowUp => "follow_up",
+        };
+        let tokens = serde_json::to_string(&question.tokens).unwrap_or_else(|_| "[]".to_string());
+        let asked_ms = i64::try_from(question.asked_ms).unwrap_or(i64::MAX);
+        let round = question.round.map(i64::from);
+        self.connect()?
+            .execute(
+                "INSERT INTO run_questions
+                 (id, kind, task, run, phase, round, asked_ms, text, tokens, answer, answered_by, answered_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, NULL)
+                 ON CONFLICT (id) DO UPDATE SET
+                     kind = excluded.kind,
+                     task = excluded.task,
+                     run = excluded.run,
+                     phase = excluded.phase,
+                     round = excluded.round,
+                     asked_ms = excluded.asked_ms,
+                     text = excluded.text,
+                     tokens = excluded.tokens,
+                     answer = NULL,
+                     answered_by = NULL,
+                     answered_ms = NULL",
+                params![
+                    question.id,
+                    kind,
+                    question.task,
+                    question.run,
+                    question.phase,
+                    round,
+                    asked_ms,
+                    question.text,
+                    tokens
+                ],
+            )
+            .map_err(|e| sql_error("writing a run question", e))?;
+        Ok(())
+    }
+
+    /// Records the answer to a run question, who answered it, and when.
+    pub fn record_question_answered(
+        &self,
+        id: &str,
+        answer: &str,
+        answered_by: &str,
+        answered_ms: u64,
+    ) -> Result<(), StoreError> {
+        let answered_ms = i64::try_from(answered_ms).unwrap_or(i64::MAX);
+        self.connect()?
+            .execute(
+                "UPDATE run_questions
+                 SET answer = ?2, answered_by = ?3, answered_ms = ?4
+                 WHERE id = ?1",
+                params![id, answer, answered_by, answered_ms],
+            )
+            .map_err(|e| sql_error("updating a run question answer", e))?;
+        Ok(())
+    }
+
+    /// All questions runs asked about any of `tasks`, newest first.
+    pub fn run_questions_for_tasks(
+        &self,
+        tasks: &[String],
+    ) -> Result<Vec<RunQuestion>, StoreError> {
+        if tasks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = std::iter::repeat_n("?", tasks.len())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT id, kind, task, run, phase, round, asked_ms, text, tokens, answer, answered_by, answered_ms
+             FROM run_questions
+             WHERE task IN ({placeholders})
+             ORDER BY asked_ms DESC, rowid DESC"
+        );
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(&sql)
+            .map_err(|e| sql_error("reading run questions", e))?;
+        let params: Vec<&dyn rusqlite::ToSql> =
+            tasks.iter().map(|t| t as &dyn rusqlite::ToSql).collect();
+        let rows = statement
+            .query_map(params.as_slice(), |row| {
+                let kind_str: String = row.get(1)?;
+                let kind = match kind_str.as_str() {
+                    "human_phase" => RunQuestionKind::HumanPhase,
+                    "follow_up" => RunQuestionKind::FollowUp,
+                    _ => RunQuestionKind::AskHuman,
+                };
+                let round: Option<i64> = row.get(5)?;
+                let asked_ms: i64 = row.get(6)?;
+                let tokens_json: String = row.get(8)?;
+                let tokens: Vec<String> = serde_json::from_str(&tokens_json).unwrap_or_default();
+                let answered_ms: Option<i64> = row.get(11)?;
+                Ok(RunQuestion {
+                    id: row.get(0)?,
+                    kind,
+                    task: row.get(2)?,
+                    run: row.get(3)?,
+                    phase: row.get(4)?,
+                    round: round.and_then(|r| u32::try_from(r).ok()),
+                    asked_ms: u64::try_from(asked_ms).unwrap_or(0),
+                    text: row.get(7)?,
+                    tokens,
+                    answer: row.get(9)?,
+                    answered_by: row.get(10)?,
+                    answered_ms: answered_ms.and_then(|ms| u64::try_from(ms).ok()),
+                })
+            })
+            .map_err(|e| sql_error("reading run questions", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| sql_error("reading run questions", e))
     }
 
     fn pairs(&self, sql: &str, context: &str) -> Result<Vec<(String, String)>, StoreError> {
@@ -2902,5 +3046,79 @@ mod tests {
         let all = store.all_session_seen().unwrap();
         assert_eq!(all.get("run-1"), Some(&3));
         assert_eq!(all.get("run-2"), Some(&1));
+    }
+
+    #[test]
+    fn run_questions_record_answer_and_order_newest_first() {
+        let dir = TempDir::new();
+        let store = Store::open(dir.path()).unwrap();
+        let q1 = RunQuestion {
+            id: "r1-ask-a".to_string(),
+            kind: RunQuestionKind::AskHuman,
+            task: "plan:ts-1".to_string(),
+            run: "r1".to_string(),
+            phase: Some("make-1".to_string()),
+            round: Some(1),
+            asked_ms: 100,
+            text: "First?".to_string(),
+            tokens: vec!["yes".to_string(), "no".to_string()],
+            answer: None,
+            answered_by: None,
+            answered_ms: None,
+        };
+        let q2 = RunQuestion {
+            id: "r2-human-check-2".to_string(),
+            kind: RunQuestionKind::HumanPhase,
+            task: "plan:ts-1".to_string(),
+            run: "r2".to_string(),
+            phase: Some("check".to_string()),
+            round: Some(2),
+            asked_ms: 200,
+            text: "Second?".to_string(),
+            tokens: vec!["accept".to_string()],
+            answer: None,
+            answered_by: None,
+            answered_ms: None,
+        };
+        let other = RunQuestion {
+            id: "r3-ask-b".to_string(),
+            kind: RunQuestionKind::AskHuman,
+            task: "plan:ts-2".to_string(),
+            run: "r3".to_string(),
+            phase: None,
+            round: None,
+            asked_ms: 300,
+            text: "Other?".to_string(),
+            tokens: Vec::new(),
+            answer: None,
+            answered_by: None,
+            answered_ms: None,
+        };
+        store.record_question_asked(&q1).unwrap();
+        store.record_question_asked(&q2).unwrap();
+        store.record_question_asked(&other).unwrap();
+        store
+            .record_question_answered("r1-ask-a", "yes", "person", 150)
+            .unwrap();
+
+        let listed = store
+            .run_questions_for_tasks(&["plan:ts-1".to_string()])
+            .unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, "r2-human-check-2");
+        assert_eq!(listed[0].answer, None);
+        assert_eq!(listed[1].id, "r1-ask-a");
+        assert_eq!(listed[1].answer.as_deref(), Some("yes"));
+        assert_eq!(listed[1].answered_by.as_deref(), Some("person"));
+        assert_eq!(listed[1].answered_ms, Some(150));
+
+        // Re-asking the same id resets its answer.
+        store.record_question_asked(&q1).unwrap();
+        let relisted = store
+            .run_questions_for_tasks(&["plan:ts-1".to_string()])
+            .unwrap();
+        assert_eq!(relisted[1].answer, None);
+        assert_eq!(relisted[1].answered_by, None);
+        assert_eq!(relisted[1].answered_ms, None);
     }
 }

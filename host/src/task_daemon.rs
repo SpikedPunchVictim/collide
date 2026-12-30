@@ -646,6 +646,7 @@ fn empty_get() -> TaskGetResult {
         ops: Vec::new(),
         link_types: Vec::new(),
         views: Vec::new(),
+        questions: Vec::new(),
         global: false,
     }
 }

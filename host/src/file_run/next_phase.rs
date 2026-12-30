@@ -764,6 +764,7 @@ impl FileRuns {
         let own = self
             .live_of(&run)
             .ok_or_else(|| restore(format!("run {run} is not live")))?;
+        let recorded_answer = text.as_deref().unwrap_or("proceed").to_string();
         let (target_phase, note) = {
             let mut live = locked(&own);
             let quick = live
@@ -834,7 +835,7 @@ impl FileRuns {
             if let Some(budget) = live.ctx.budget_usd
                 && spent >= budget
             {
-                self.answered(phases, &item, "proceed");
+                self.answered(phases, &item, &recorded_answer);
                 self.hold_budget_ask(
                     phases,
                     &mut live,
@@ -870,7 +871,7 @@ impl FileRuns {
             (next_phase.to_string(), owner_note)
         };
         let _ = (target_phase, note);
-        self.answered(phases, &item, "proceed");
+        self.answered(phases, &item, &recorded_answer);
         self.start_due_phase(phases, own);
         Ok(())
     }

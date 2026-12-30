@@ -261,13 +261,47 @@ pub struct TaskCopy {
     pub version: String,
 }
 
+/// The kind of a question a run asked a person (0.8, Question). A permission prompt is never a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunQuestionKind {
+    AskHuman,
+    HumanPhase,
+    FollowUp,
+}
+
+/// One question a run asked a person, kept with its task (0.8, Question; ts-0391-ep).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunQuestion {
+    pub id: String,
+    pub kind: RunQuestionKind,
+    pub task: String,
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    pub asked_ms: u64,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tokens: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_ms: Option<u64>,
+}
+
 /// `task.get` result. `task` is absent when nothing matches, which is an answer and not an error (as the provider's
 /// `get`). When a short id matches several items (two tasks numbered 12) `task` is absent and `ambiguous` lists their
 /// keys, so the caller asks for the suffix. `runs` are the ids of the task's runs, newest first. `links` are the task's
 /// links one hop out in both directions, as a hook reads them (0.5). `ops` are the ops its source declares for its
 /// kind: what `collide task <id> <op>` maps its words to. `link_types` are the link types its source declares, so a
 /// reader can name the other end of a link (`inverse`). `views` are the names of the board's views that hold the task,
-/// as `task.list` evaluates them. All four are additive.
+/// as `task.list` evaluates them. `questions` are the questions runs asked about this task, newest first (0.8; a
+/// permission prompt is never listed). All are additive.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskGetResult {
@@ -291,6 +325,9 @@ pub struct TaskGetResult {
     pub link_types: Vec<LinkTypeDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<String>,
+    /// The questions runs asked about this task, newest first (0.8, Question). Permission prompts are never listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<RunQuestion>,
     /// Whether the task's source is global (GitHub): its one state is held by a service, so a write goes there and
     /// not into a checkout, and `--checkout` and `--commit` have nothing to act on. Left out when it is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

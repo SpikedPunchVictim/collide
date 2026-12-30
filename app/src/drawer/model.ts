@@ -12,6 +12,7 @@ import type { BoardNote, Got, GotLink } from './types.ts'
 export type PartId =
   | 'description'
   | 'decisions'
+  | 'questions'
   | 'waits'
   | 'unblocks'
   | 'carries'
@@ -464,6 +465,13 @@ export function partsOf(input: DrawerInput): Part[] {
   if (decisions.rows.length > 0) {
     const note = decisions.open > 0 ? `${countWords(decisions.open)} open` : null
     parts.push({ id: 'decisions', title: 'Decisions', note })
+  }
+  // Questions runs asked about this task (0.8; ts-0391-ep). Permission prompts are never listed here.
+  const runQuestions = (got.questions ?? []).filter((q) => q.kind === 'ask_human' || q.kind === 'human_phase' || q.kind === 'follow_up')
+  if (runQuestions.length > 0) {
+    const open = runQuestions.filter((q) => q.answer == null).length
+    const note = open > 0 ? `${countWords(open)} open` : null
+    parts.push({ id: 'questions', title: 'Questions and answers', note })
   }
   // A collided key has no links to read: the daemon names no task for it.
   if (!isCollided(got) && blockingLinks(got, source) !== null) {

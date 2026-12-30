@@ -32,7 +32,7 @@ use collide_core::hook::WorkspaceKind;
 use collide_core::hook::{
     HookInput, HookKind, HookPhase, HookResult, HookState, HookStatus, HookWorkspace,
 };
-use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::owner::{AnswerKind, QueueItem, QueueKind, RunQuestion, RunQuestionKind};
 use collide_core::pack::{PackManifest, Role};
 use collide_core::points::Point;
 use collide_core::ports::HookRequest;
@@ -199,6 +199,55 @@ impl FileRuns {
         self.hold_with_wait(phases, live, item, WaitKind::Person);
     }
 
+    /// Records a run question (`AskHuman` or `HumanPhase`) for its task. Permission prompts and other Queue kinds
+    /// are never stored as questions (0.8).
+    pub(super) fn record_question_asked(&self, item: &QueueItem, live: &Live) {
+        let kind = match item.kind {
+            QueueKind::AskHuman => RunQuestionKind::AskHuman,
+            QueueKind::HumanPhase => RunQuestionKind::HumanPhase,
+            _ => return,
+        };
+        let (Some(task), Some(run)) = (&item.task, &item.run) else {
+            return;
+        };
+        let round = match kind {
+            RunQuestionKind::HumanPhase => live
+                .ctx
+                .human_phase
+                .as_deref()
+                .and_then(|name| live.ctx.rounds.get(name).copied()),
+            _ => live.ctx.rounds.get(&live.ctx.phase).copied(),
+        };
+        let phase = match kind {
+            RunQuestionKind::HumanPhase => live
+                .ctx
+                .human_phase
+                .clone()
+                .or_else(|| item.phase.clone()),
+            _ => item.phase.clone(),
+        };
+        let question = RunQuestion {
+            id: item.id.clone(),
+            kind,
+            task: task.clone(),
+            run: run.clone(),
+            phase,
+            round,
+            asked_ms: item.since_ms,
+            text: item.title.clone(),
+            tokens: item.tokens.clone(),
+            answer: None,
+            answered_by: None,
+            answered_ms: None,
+        };
+        if let Err(error) = self.config.store.record_question_asked(&question) {
+            self.log(&format!(
+                "run {run}: question {} was not stored: {error}",
+                item.id
+            ));
+        }
+    }
+
     /// Holds the run with a Queue item of the run's own, counting the wait as `wait`.
     pub(super) fn hold_with_wait(
         &self,
@@ -221,6 +270,7 @@ impl FileRuns {
             wait,
             Some(&item.id),
         );
+        self.record_question_asked(&item, live);
         self.config.queue.push(item);
     }
 
@@ -273,6 +323,7 @@ impl FileRuns {
                 WaitKind::Budget,
                 Some(&item.id),
             );
+            self.record_question_asked(&item, live);
             self.config.queue.push(item);
         } else {
             self.hold_with_wait(phases, live, item, WaitKind::Budget);
