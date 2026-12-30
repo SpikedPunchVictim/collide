@@ -1531,6 +1531,8 @@ export interface Schemas {
   DaemonAgentVersionsResult?: DaemonAgentVersionsResult
   DaemonHostSampleParams?: DaemonHostSampleParams
   DaemonHostSampleResult?: DaemonHostSampleResult
+  DaemonLogParams?: DaemonLogParams
+  DaemonLogResult?: DaemonLogResult
   DaemonMessage?: DaemonMessage
   DaemonRecaptureEnvironmentParams?: DaemonRecaptureEnvironmentParams
   DaemonRecaptureEnvironmentResult?: DaemonRecaptureEnvironmentResult
@@ -3612,6 +3614,73 @@ export interface RunResourceSampleWire {
   resident_bytes: number
   run: string
   work_copy?: string | null
+}
+/**
+ * `daemon.log` params (ts-0431-nc): read the last lines of the daemon's log, or follow new lines after `after`.
+ */
+export interface DaemonLogParams {
+  /**
+   * Byte offset in the current log file to read new complete lines after.
+   * When omitted, returns the last `max_lines` lines.
+   */
+  after?: number | null
+  /**
+   * File generation from the previous answer, used to detect rotation or replacement.
+   */
+  generation?: number | null
+  /**
+   * Maximum number of lines to return (default 200, clamped to 1..=1000).
+   */
+  max_lines?: number | null
+}
+/**
+ * `daemon.log` result (ts-0431-nc): redacted log lines and explicit counts of anything left out.
+ */
+export interface DaemonLogResult {
+  /**
+   * Byte offset at the end of the last complete line returned (pass as `after` to follow).
+   */
+  cursor: number
+  /**
+   * Lines whose body was cut to the per-line byte limit.
+   */
+  cut_lines?: number
+  /**
+   * File generation (changes on rotation or replacement).
+   */
+  generation: number
+  /**
+   * Complete lines in chronological order (oldest first, newest last), each already redacted.
+   */
+  lines: string[]
+  /**
+   * True when `daemon.log` does not exist yet.
+   */
+  missing?: boolean
+  /**
+   * Bytes skipped before the returned slice, including `daemon.log.1` when present.
+   */
+  omitted_bytes: number
+  /**
+   * Complete lines skipped in the read window because of `max_lines`.
+   */
+  omitted_lines: number
+  /**
+   * Trailing bytes after the last newline that are still being written and held back for the next read.
+   */
+  partial_bytes?: number
+  /**
+   * Number of secret-shaped values replaced with `[redacted]`.
+   */
+  redacted?: number
+  /**
+   * True when rotation or truncation invalidated the caller's `after` cursor and the tail was reloaded.
+   */
+  reset?: boolean
+  /**
+   * True when older lines or bytes (including a rotated `daemon.log.1`) were left out.
+   */
+  truncated: boolean
 }
 /**
  * `daemon.recapture_environment` params: none. The app asks for it when it starts (0.2, The base environment).

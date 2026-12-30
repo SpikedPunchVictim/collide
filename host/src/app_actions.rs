@@ -31,6 +31,7 @@ pub const ACTIONS: &[(&str, By)] = &[
         "daemon.subscribe",
         By::Window("it is a stream of notices; `collide runs <run> wait` waits for a run"),
     ),
+    ("daemon.log", By::Call),
     ("board.list", By::Command("board")),
     ("board.open", By::Call),
     ("board.ecosystems", By::Call),

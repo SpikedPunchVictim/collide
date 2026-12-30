@@ -222,6 +222,55 @@ pub struct DaemonSubscribeResult {
     pub replayed: u64,
 }
 
+/// `daemon.log` params (ts-0431-nc): read the last lines of the daemon's log, or follow new lines after `after`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonLogParams {
+    /// Maximum number of lines to return (default 200, clamped to 1..=1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_lines: Option<u32>,
+    /// Byte offset in the current log file to read new complete lines after.
+    /// When omitted, returns the last `max_lines` lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<u64>,
+    /// File generation from the previous answer, used to detect rotation or replacement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+}
+
+/// `daemon.log` result (ts-0431-nc): redacted log lines and explicit counts of anything left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonLogResult {
+    /// Complete lines in chronological order (oldest first, newest last), each already redacted.
+    pub lines: Vec<String>,
+    /// Byte offset at the end of the last complete line returned (pass as `after` to follow).
+    pub cursor: u64,
+    /// File generation (changes on rotation or replacement).
+    pub generation: u64,
+    /// True when older lines or bytes (including a rotated `daemon.log.1`) were left out.
+    pub truncated: bool,
+    /// Bytes skipped before the returned slice, including `daemon.log.1` when present.
+    pub omitted_bytes: u64,
+    /// Complete lines skipped in the read window because of `max_lines`.
+    pub omitted_lines: u64,
+    /// Lines whose body was cut to the per-line byte limit.
+    #[serde(default)]
+    pub cut_lines: u64,
+    /// Trailing bytes after the last newline that are still being written and held back for the next read.
+    #[serde(default)]
+    pub partial_bytes: u64,
+    /// Number of secret-shaped values replaced with `[redacted]`.
+    #[serde(default)]
+    pub redacted: u64,
+    /// True when rotation or truncation invalidated the caller's `after` cursor and the tail was reloaded.
+    #[serde(default)]
+    pub reset: bool,
+    /// True when `daemon.log` does not exist yet.
+    #[serde(default)]
+    pub missing: bool,
+}
+
 /// The params of the `daemon.event` notification are an [`Event`], as the log holds it: `seq`, and the `actor` the
 /// daemon recorded.
 pub type DaemonEvent = Event;

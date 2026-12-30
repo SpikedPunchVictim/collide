@@ -172,6 +172,10 @@ impl Fixture {
         self.repo.root().path()
     }
 
+    pub fn log_file(&self) -> &Path {
+        &self.daemon.paths().log_file
+    }
+
     /// Writes a file of the checkout, to be committed with [`Fixture::commit`].
     pub fn write(&self, rel: &str, text: &str) {
         self.repo.write(rel, text.as_bytes());

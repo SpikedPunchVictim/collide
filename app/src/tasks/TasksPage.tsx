@@ -105,6 +105,12 @@ export interface TasksPageProps {
   /** Controlled screen-context sharing toggle kept in sync with DeskDock (ts-0498-hb). */
   readonly includeContext?: boolean
   readonly onToggleContext?: (next: boolean) => void
+  /** Request to open a specific task's drawer from outside the page (e.g., command palette, ts-0431-nc). */
+  readonly openTaskRequest?: { readonly key: string; readonly n: number } | null
+  readonly onOpenTaskRequestTaken?: () => void
+  /** Request to open the Filters panel and focus its search input (e.g., command palette, ts-0431-nc). */
+  readonly openFiltersRequest?: number | null
+  readonly onOpenFiltersRequestTaken?: () => void
   /** The clock of the loading delay, and the delay (ts-0309-ga); a test passes 0 to draw the bars at once. */
   readonly clock?: Clock
   readonly loadingDelayMs?: number
@@ -147,6 +153,10 @@ export function TasksPage({
   onFocusChange,
   includeContext,
   onToggleContext,
+  openTaskRequest,
+  onOpenTaskRequestTaken,
+  openFiltersRequest,
+  onOpenFiltersRequestTaken,
   clock,
   loadingDelayMs,
 }: TasksPageProps) {
@@ -218,6 +228,10 @@ export function TasksPage({
       onFocusChange={onFocusChange}
       includeContext={includeContext}
       onToggleContext={onToggleContext}
+      openTaskRequest={openTaskRequest}
+      onOpenTaskRequestTaken={onOpenTaskRequestTaken}
+      openFiltersRequest={openFiltersRequest}
+      onOpenFiltersRequestTaken={onOpenFiltersRequestTaken}
       onRetry={tasksPage.reload}
     />
     </MarkedContext.Provider>
@@ -292,12 +306,16 @@ interface BoardProps {
   readonly onFocusChange?: (next: FocusState) => void
   readonly includeContext?: boolean
   readonly onToggleContext?: (next: boolean) => void
+  readonly openTaskRequest?: { readonly key: string; readonly n: number } | null
+  readonly onOpenTaskRequestTaken?: () => void
+  readonly openFiltersRequest?: number | null
+  readonly onOpenFiltersRequestTaken?: () => void
 }
 
 function Board(props: BoardProps) {
   const { owner, boardId, board, view, entry, goal, onGoal, data, groupBy, sort, flashed, updatedAt, store, notices } =
     props
-  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, onRetry } = props
+  const { describe, onShowQueue, onLaunchTask, onPlan, onOpenDesk, onScreen, focus, onFocusChange, includeContext, onToggleContext, openTaskRequest, onOpenTaskRequestTaken, openFiltersRequest, onOpenFiltersRequestTaken, onRetry } = props
   const { lens, selectedIds, onSelectGroup, columns, onColumns } = props
   const { views, filters, onFilters, onSave } = props
   const kept = useKeptStore(store)
@@ -422,6 +440,25 @@ function Board(props: BoardProps) {
   const goBack = () => {
     if (backIndex >= 0) goTo(backIndex)
   }
+  // Opening the Filters pill requested from outside the page (command palette `filter-search`).
+  const takenFiltersReq = useRef<number | null>(null)
+  useEffect(() => {
+    if (openFiltersRequest == null || takenFiltersReq.current === openFiltersRequest) return
+    takenFiltersReq.current = openFiltersRequest
+    onOpenFiltersRequestTaken?.()
+    setOpenFiltersSignal((n) => n + 1)
+  }, [openFiltersRequest, onOpenFiltersRequestTaken])
+  // Opening a task requested from the command palette starts a fresh drawer trail.
+  const takenTaskReq = useRef<number | null>(null)
+  useEffect(() => {
+    if (openTaskRequest == null || takenTaskReq.current === openTaskRequest.n) return
+    const target =
+      data.tasks.find((each) => each.key === openTaskRequest.key) ??
+      everyTask.find((each) => each.key === openTaskRequest.key)
+    takenTaskReq.current = openTaskRequest.n
+    onOpenTaskRequestTaken?.()
+    if (target !== undefined) select(cardIdOf(target))
+  })
   // After a crumb or back the focus is on the drawer's heading, which the button that was clicked may have left.
   useEffect(() => {
     if (!wantHeading) return
@@ -857,6 +894,7 @@ function Columns({
     <div
       ref={columnsRef}
       aria-label="Columns"
+      data-board-columns="true"
       className="flex min-w-0 flex-1 items-start gap-3 overflow-x-auto pb-2"
       onKeyDown={onKeyDown}
     >

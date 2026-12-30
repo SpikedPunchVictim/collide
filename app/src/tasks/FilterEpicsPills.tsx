@@ -72,10 +72,12 @@ export function FilterEpicsPills({
     setOpen('filters')
     setPinned(true)
     const raf = requestAnimationFrame(() => {
-      const search = rootRef.current?.querySelector<HTMLElement>(
-        'input[type="search"], input[aria-label*="Search" i], input',
-      )
-      search?.focus()
+      const search = rootRef.current?.querySelector<HTMLElement>('input[type="search"]')
+      if (search !== null && search !== undefined) {
+        search.focus()
+      } else {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))
+      }
     })
     return () => cancelAnimationFrame(raf)
   }, [openFiltersSignal])

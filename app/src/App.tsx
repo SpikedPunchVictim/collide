@@ -1,5 +1,5 @@
 import { ListState } from './components/list-state.tsx'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceDecl } from './tasks/types.ts'
 import { Button } from '@/components/ui/button'
 import { AskButton } from './ask/AskButton.tsx'
@@ -36,7 +36,10 @@ import { tasksScopeOf, useTasks } from './tasks/useTasks.ts'
 import { useSnapshots } from './tasks/useSnapshots.ts'
 import { ALL_TASKS, ViewPicker } from './tasks/ViewPicker.tsx'
 import { boardName, defaultLine, isMissing, missingReason } from './frame/boards.ts'
-import { tabOfAction } from './frame/actions.ts'
+import { type ActionName, keyOf, tabOfAction } from './frame/actions.ts'
+import { CommandPalette } from './frame/CommandPalette.tsx'
+import type { ExtraCommandId, PaletteActionContext, PaletteRun, PaletteTask } from './frame/palette.ts'
+import { shortIdOf } from './tasks/model.ts'
 import { Frame } from './frame/Frame.tsx'
 import { lookAtFolder } from './frame/look.ts'
 import { LocateWindow } from './frame/LocateWindow.tsx'
@@ -295,10 +298,161 @@ function Window({
     setSettingsRequest((now) => ({ tab: 'agents', n: (now?.n ?? 0) + 1 }))
     setSettingsOpen(true)
   }
+  const openDaemonLog = () => {
+    setSettingsRequest((now) => ({ tab: 'log', n: (now?.n ?? 0) + 1 }))
+    setSettingsOpen(true)
+  }
+  const [first, setFirst] = useState<FirstRun | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteLastFocus, setPaletteLastFocus] = useState<HTMLElement | null>(null)
+  const boardLoaded = tasksPage.data !== null
+  const boardEmpty = tasksPage.data !== null && tasksPage.data.corpus.length === 0 && !tasksPage.data.settling
+  const [paletteCtx, setPaletteCtx] = useState<PaletteActionContext>({
+    tab: 'tasks',
+    settingsOpen: false,
+    hasBoard: false,
+    boardMissing: false,
+    firstRunOpen: false,
+    boardLoaded: false,
+    boardEmpty: false,
+    drawerOpen: false,
+    drawerCanBack: false,
+    drawerHasEdge: false,
+    hasCards: false,
+    boardLayout: false,
+  })
+  const [openTaskRequest, setOpenTaskRequest] = useState<{ key: string; n: number } | null>(null)
+  const nextRunReq = useRef(0)
+  const [openRunRequest, setOpenRunRequest] = useState<{ id: string; n: number } | null>(null)
+  const nextFiltersReq = useRef(0)
+  const [openFiltersRequest, setOpenFiltersRequest] = useState<number | null>(null)
+  const DRAWER_CLOSE_SELECTOR =
+    'button[aria-label="Close the task drawer"], button[aria-label="Close the epic drawer"]'
+  const isUsableButton = (btn: HTMLButtonElement | null): btn is HTMLButtonElement =>
+    btn !== null && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true'
+  const openPalette = useCallback(() => {
+    if (paletteOpen) return
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const drawerHeading = document.querySelector<HTMLElement>('[data-drawer-heading]')
+    const closeBtn = document.querySelector<HTMLButtonElement>(DRAWER_CLOSE_SELECTOR)
+    const backBtn = document.querySelector<HTMLButtonElement>(
+      'nav[aria-label="Back through the drawer"] button[aria-label^="Back to "]',
+    )
+    const edge = document.querySelector<HTMLElement>('[role="separator"][aria-label="Task drawer width"]')
+    const boardLayout = document.querySelector('[data-board-columns]') !== null
+    const hasCards = document.querySelector('[data-board-columns] [data-card]') !== null
+    setPaletteLastFocus(active)
+    setPaletteCtx({
+      tab,
+      settingsOpen,
+      hasBoard: board !== undefined,
+      boardMissing: missing,
+      firstRunOpen: first !== null,
+      boardLoaded,
+      boardEmpty,
+      drawerOpen: isUsableButton(closeBtn) || drawerHeading !== null,
+      drawerCanBack: isUsableButton(backBtn),
+      drawerHasEdge: edge !== null && edge.getAttribute('aria-disabled') !== 'true',
+      hasCards,
+      boardLayout,
+    })
+    setPaletteOpen(true)
+  }, [paletteOpen, tab, settingsOpen, board, missing, first, boardLoaded, boardEmpty])
+  const paletteTasks = useMemo<readonly PaletteTask[]>(() => {
+    const data = tasksPage.data
+    if (data === null) return []
+    const all = data.corpus.length > 0 ? data.corpus : data.tasks
+    return all.map((task) => ({
+      key: task.key,
+      shortId: shortIdOf(task, data.sources),
+      title: task.title,
+      status: task.state.status,
+    }))
+  }, [tasksPage.data])
+  const paletteRuns = useMemo<readonly PaletteRun[]>(() => {
+    const titles = new Map(paletteTasks.map((t) => [t.key, t.title]))
+    return state.runs.map((run) => {
+      const taskKey = run.tasks[0]?.key ?? null
+      const title = run.tasks[0]?.title ?? (taskKey === null ? null : (titles.get(taskKey) ?? null))
+      return {
+        id: run.id,
+        taskKey,
+        title,
+        workflow: run.workflow,
+        state: run.state.state,
+      }
+    })
+  }, [state.runs, paletteTasks])
+  const runPaletteAction = (name: ActionName): boolean => {
+    const nextTab = tabOfAction(name)
+    if (nextTab !== null) {
+      if (name === 'show-waiting' && !settingsOpen && tab === 'overview') setWaitingSignal((n) => n + 1)
+      setSettingsOpen(false)
+      setTab(nextTab)
+      return true
+    }
+    if (name === 'open-palette') return true
+    if (name === 'filter-search') {
+      if (board === undefined || missing || first !== null || !boardLoaded || boardEmpty) return false
+      setSettingsOpen(false)
+      setTab('tasks')
+      setOpenFiltersRequest(++nextFiltersReq.current)
+      return true
+    }
+    if (name === 'drawer-close') {
+      const closeBtn = document.querySelector<HTMLButtonElement>(DRAWER_CLOSE_SELECTOR)
+      if (!isUsableButton(closeBtn)) return false
+      setTimeout(() => closeBtn.click(), 0)
+      return true
+    }
+    if (name === 'drawer-back') {
+      const backBtn = document.querySelector<HTMLButtonElement>(
+        'nav[aria-label="Back through the drawer"] button[aria-label^="Back to "]',
+      )
+      if (!isUsableButton(backBtn)) return false
+      setTimeout(() => backBtn.click(), 0)
+      return true
+    }
+    if (name === 'drawer-wider' || name === 'drawer-narrower') {
+      const edge = document.querySelector<HTMLElement>('[role="separator"][aria-label="Task drawer width"]')
+      if (edge === null || edge.getAttribute('aria-disabled') === 'true') return false
+      setTimeout(() => {
+        edge.focus()
+        edge.dispatchEvent(new KeyboardEvent('keydown', { key: keyOf(name), bubbles: true, cancelable: true }))
+      }, 0)
+      return true
+    }
+    // Card navigation actions on the Tasks Board columns layout.
+    if (settingsOpen || tab !== 'tasks') return false
+    const targetCard =
+      paletteLastFocus?.closest<HTMLElement>('[data-board-columns] [data-card]') ??
+      document.querySelector<HTMLElement>('[data-board-columns] [data-card]')
+    if (targetCard === null) return false
+    setTimeout(() => {
+      targetCard.focus()
+      targetCard.dispatchEvent(new KeyboardEvent('keydown', { key: keyOf(name), bubbles: true, cancelable: true }))
+    }, 0)
+    return true
+  }
+  const onPaletteCommand = (command: ExtraCommandId) => {
+    if (command === 'open-settings') openSettings(true)
+    else if (command === 'show-daemon-log') openDaemonLog()
+  }
+  const onPaletteOpenTask = (key: string) => {
+    if (board === undefined || missing || first !== null) return
+    setSettingsOpen(false)
+    setTab('tasks')
+    setOpenTaskRequest((now) => ({ key, n: (now?.n ?? 0) + 1 }))
+  }
+  const onPaletteOpenRun = (runId: string) => {
+    setSettingsOpen(false)
+    setRunFilter('all')
+    setOpenRunRequest({ id: runId, n: ++nextRunReq.current })
+    showOverview()
+  }
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
   const pickFolder = shell ? async () => (await owner.rpc('shell.pick_folder')).path : null
-  const [first, setFirst] = useState<FirstRun | null>(null)
   const [makingRepo, setMakingRepo] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [addingPack, setAddingPack] = useState(false)
@@ -440,12 +594,14 @@ function Window({
           settingsOpen={settingsOpen}
           onSettingsOpen={openSettings}
           onShowWaiting={() => setWaitingSignal((n) => n + 1)}
+          onOpenPalette={openPalette}
           boards={state.boards}
           boardId={state.boardId}
           folderProblems={state.folderProblems}
           onChooseBoard={(id) => {
             setFirst(null)
             setSettingsOpen(false)
+            setOpenFiltersRequest(null)
             loop.chooseBoard(id)
           }}
           onOpenFolder={look}
@@ -502,6 +658,8 @@ function Window({
               onTrust={trust.prompt === null ? null : trust.show}
               onShowTasks={showTasks}
               waitingSignal={waitingSignal}
+              openRunRequest={openRunRequest}
+              onOpenRunRequestTaken={() => setOpenRunRequest(null)}
               drawer={drawerOfRun}
             />
           }
@@ -625,6 +783,10 @@ function Window({
                 onFocusChange={setDeskFocus}
                 includeContext={shareDeskContext}
                 onToggleContext={setShareDeskContext}
+                openTaskRequest={openTaskRequest}
+                onOpenTaskRequestTaken={() => setOpenTaskRequest(null)}
+                openFiltersRequest={openFiltersRequest}
+                onOpenFiltersRequestTaken={() => setOpenFiltersRequest(null)}
                 describe={
                   <DescribeBox
                     state={ask.state}
@@ -742,6 +904,18 @@ function Window({
               return outcome
             }}
             onClosed={() => setLaunching(null)}
+          />
+        ) : null}
+        {paletteOpen ? (
+          <CommandPalette
+            context={paletteCtx}
+            tasks={paletteTasks}
+            runs={paletteRuns}
+            onAction={runPaletteAction}
+            onCommand={onPaletteCommand}
+            onOpenTask={onPaletteOpenTask}
+            onOpenRun={onPaletteOpenRun}
+            onClosed={() => setPaletteOpen(false)}
           />
         ) : null}
         </WaitingQuestionsContext.Provider>

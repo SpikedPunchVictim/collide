@@ -37,6 +37,7 @@ export const ACTIONS = [
   { name: 'drawer-back', label: 'Go back through the task drawer', key: '[', scope: 'drawer', mod: true },
   { name: 'drawer-wider', label: 'Make the task drawer wider', key: 'ArrowLeft', scope: 'drawer-edge' },
   { name: 'drawer-narrower', label: 'Make the task drawer narrower', key: 'ArrowRight', scope: 'drawer-edge' },
+  { name: 'open-palette', label: 'Open the command palette', key: 'k', scope: 'window', mod: true },
 ] as const satisfies readonly NamedAction[]
 
 const SHOW = 'show-'
@@ -46,7 +47,10 @@ export type ActionName = (typeof ACTIONS)[number]['name']
 /** The action a key does in a scope, or null. `mod` says the key is pressed with the modifier of `NamedAction`. */
 export function actionForKey(key: string, scope: ActionScope, mod = false): ActionName | null {
   const found = ACTIONS.find(
-    (action: NamedAction) => action.scope === scope && action.key === key && (action.mod ?? false) === mod,
+    (action: NamedAction) =>
+      action.scope === scope &&
+      (action.key === key || (mod && action.key.length === 1 && action.key.toLowerCase() === key.toLowerCase())) &&
+      (action.mod ?? false) === mod,
   )
   return found?.name ?? null
 }
