@@ -70,6 +70,7 @@ pub mod metrics;
 pub mod metrics_store;
 pub mod models;
 pub mod notifications;
+pub mod observed_landing;
 pub mod os;
 pub mod otlp;
 pub mod owner_client;

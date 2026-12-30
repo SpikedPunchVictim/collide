@@ -49,6 +49,7 @@ fn hooks_env_and_pack_implementations_are_refused() {
     let yaml = "
 workspace: pack/ws
 integrate: pack/merge
+landing: observed
 on_end: [{ op: setStatus }]
 phases:
   build:
@@ -75,6 +76,7 @@ phases:
     for key in [
         "workspace",
         "integrate",
+        "landing",
         "on_end",
         "env",
         "gates",

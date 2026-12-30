@@ -7629,6 +7629,21 @@
       ],
       "type": "object"
     },
+    "Landing": {
+      "description": "How a workflow's work lands on the line's ref (0.4; revision 22).",
+      "oneOf": [
+        {
+          "const": "integrate",
+          "description": "Every workspace goes through accept, the gates, and `integrate`.",
+          "type": "string"
+        },
+        {
+          "const": "observed",
+          "description": "The repository's own flow merges outside Collide; Collide observes the line's ref.",
+          "type": "string"
+        }
+      ]
+    },
     "LastCall": {
       "additionalProperties": false,
       "description": "The last `tools/call` the endpoint accepted from any client: when, which tool, and who made it.",
@@ -17903,6 +17918,17 @@
             "string",
             "null"
           ]
+        },
+        "landing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Landing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the workflow's work lands on the line's ref (0.4; revision 22)."
         },
         "on_end": {
           "items": {

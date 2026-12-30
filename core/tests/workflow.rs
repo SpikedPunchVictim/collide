@@ -5,7 +5,7 @@ use collide_core::duration::Duration;
 use collide_core::pack::PackManifest;
 use collide_core::schema;
 use collide_core::workflow::{
-    ASK_HUMAN, Adoption, DEFAULT_WAIT_INTERVAL, Phase, PhaseKind, Target, Then, Workflow,
+    ASK_HUMAN, Adoption, DEFAULT_WAIT_INTERVAL, Landing, Phase, PhaseKind, Target, Then, Workflow,
 };
 use collide_core::workflow_check::{
     AdoptionError, LaunchRefusal, WorkflowError, check_adoption, check_launch, identical_instances,
@@ -752,4 +752,23 @@ fn a_workflow_lists_what_it_may_do_outside_the_machine() {
     );
     assert_eq!(parsed.external.len(), 1);
     assert_eq!(parsed.external[0].branches, ["feat/a"]);
+}
+
+#[test]
+fn landing_defaults_to_integrate_and_accepts_observed_only() {
+    let omitted = workflow("phases:\n  make: { role: collide/builder, prompt: make }\n");
+    assert_eq!(omitted.landing, None);
+    assert_eq!(omitted.landing(), Landing::Integrate);
+
+    let integrate =
+        workflow("landing: integrate\nphases:\n  make: { role: collide/builder, prompt: make }\n");
+    assert_eq!(integrate.landing(), Landing::Integrate);
+
+    let observed =
+        workflow("landing: observed\nphases:\n  make: { role: collide/builder, prompt: make }\n");
+    assert_eq!(observed.landing(), Landing::Observed);
+
+    let error =
+        parse_error("landing: magic\nphases:\n  make: { role: collide/builder, prompt: make }\n");
+    assert!(error.contains("magic"), "{error}");
 }

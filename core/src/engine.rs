@@ -15,6 +15,7 @@ use crate::hook::{
 };
 use crate::item::{Category, OpDecl, StatusDecl};
 use crate::non_empty::NonEmpty;
+use crate::owner::{AnswerKind, QueueItem, QueueKind};
 use crate::pack::{Binding, HookEntry, PackManifest, ProtectedPaths, Role};
 use crate::points::Point;
 use crate::ports::{HookRequest, HookRunError, HookRunner, ProviderError, TaskProvider};
@@ -1719,6 +1720,33 @@ pub fn check_protected_paths(
     }
 }
 
+/// All `protectedPaths` globs across `packs` (both review-flagged lists and `at: phase-end`), sorted and deduplicated.
+pub fn protected_paths_globs(packs: &BTreeMap<String, PackManifest>) -> Vec<String> {
+    let mut globs = BTreeSet::new();
+    for manifest in packs.values() {
+        if let Some(protected) = &manifest.protected_paths {
+            for glob in protected.paths() {
+                globs.insert(glob.clone());
+            }
+        }
+    }
+    globs.into_iter().collect()
+}
+
+/// Filters `changed_files` to those matching any glob in `globs`, sorted and deduplicated.
+pub fn matching_protected_paths(changed_files: &[String], globs: &[String]) -> Vec<String> {
+    if globs.is_empty() {
+        return Vec::new();
+    }
+    let mut matched = BTreeSet::new();
+    for path in changed_files {
+        if globs.iter().any(|glob| path_glob_matches(glob, path)) {
+            matched.insert(path.clone());
+        }
+    }
+    matched.into_iter().collect()
+}
+
 /// Filters `files` to those matching any repo-rooted [`ConfigPath`] pattern of the agent tool (0.3), sorted and
 /// deduplicated.
 pub fn changed_config_paths(files: &[String], config_paths: &[ConfigPath]) -> Vec<String> {
@@ -1733,4 +1761,241 @@ pub fn changed_config_paths(files: &[String], config_paths: &[ConfigPath]) -> Ve
         }
     }
     matched.into_iter().collect()
+}
+
+/// Which rule matched when an observed branch landed on the line's ref (0.4; revision 22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandedBy {
+    /// The branch's commits are reachable from the line's ref (fast-forward or merge commit).
+    Ancestry,
+    /// Every commit on the branch has an equivalent patch on the line's ref (rebase or cherry-pick).
+    Patch,
+    /// The line's ref already holds the branch's changes to the files it touched (squash).
+    /// The reaper never removes a workspace on an inferred landing.
+    Inferred,
+}
+
+impl LandedBy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LandedBy::Ancestry => "ancestry",
+            LandedBy::Patch => "patch",
+            LandedBy::Inferred => "inferred",
+        }
+    }
+
+    /// Whether the reaper may remove the workspace based on this rule (0.4: never on `inferred`).
+    pub fn allows_reap(self) -> bool {
+        !matches!(self, LandedBy::Inferred)
+    }
+}
+
+/// What Collide observed for one workspace or branch against a line's ref (0.4; revision 22).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedBranch {
+    pub branch: String,
+    /// Task key if known; `None` lands no task (the merge is shown for the person to name the task).
+    pub task: Option<String>,
+    /// Whether the branch landed, and which rule matched.
+    pub landed: Option<LandedBy>,
+    /// Repo-relative paths changed in the merged range (when `landed.is_some()`).
+    pub changed_files: Vec<String>,
+    /// Uncommitted (tracked or untracked-but-not-ignored) paths in the workspace.
+    pub uncommitted_files: Vec<String>,
+    /// Number of commits on the branch not yet on the line's ref.
+    pub unlanded_commits: u64,
+    /// Human-readable summary of unlanded work size (e.g. `"2 commits, 3 files (+12/-4)"`).
+    pub size: String,
+}
+
+impl ObservedBranch {
+    /// Whether this workspace has commits or uncommitted changes not on the line's ref.
+    pub fn has_unlanded_work(&self) -> bool {
+        !self.uncommitted_files.is_empty() || (self.landed.is_none() && self.unlanded_commits > 0)
+    }
+}
+
+/// A task whose work was observed as landed on the line's ref.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LandedTask {
+    pub task: String,
+    pub branch: String,
+    pub by: LandedBy,
+    /// Protected paths touched by the merged range (empty when clean).
+    pub protected_paths: Vec<String>,
+}
+
+/// Result of applying `landing: observed` to a run's observed branches (0.4; revision 22).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObservedResult {
+    /// Tasks that landed, with the branch and rule that matched.
+    pub landed_tasks: Vec<LandedTask>,
+    /// Merged branches whose task is unknown: no task is landed; the person names the task.
+    pub unknown_merges: Vec<ObservedBranch>,
+    /// Queue items raised (protected paths touched by a merged range, or unlanded work on a terminal run).
+    pub queue_items: Vec<QueueItem>,
+}
+
+fn id_slug(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+fn is_terminal(state: &RunState) -> bool {
+    matches!(
+        state,
+        RunState::Ended { .. } | RunState::Failed { .. } | RunState::Stopped {}
+    )
+}
+
+fn format_unlanded_line(obs: &ObservedBranch) -> String {
+    let mut changes = Vec::new();
+    if obs.landed.is_none() && obs.unlanded_commits > 0 {
+        let word = if obs.unlanded_commits == 1 {
+            "commit"
+        } else {
+            "commits"
+        };
+        changes.push(format!("{} unlanded {word}", obs.unlanded_commits));
+    }
+    if !obs.uncommitted_files.is_empty() {
+        let count = obs.uncommitted_files.len();
+        let word = if count == 1 { "file" } else { "files" };
+        changes.push(format!(
+            "{count} uncommitted {word} ({})",
+            obs.uncommitted_files.join(", ")
+        ));
+    }
+    let what = changes.join(", ");
+    if obs.size.is_empty() {
+        format!("{}: {what}", obs.branch)
+    } else {
+        format!("{}: {what} [{}]", obs.branch, obs.size)
+    }
+}
+
+/// Applies the `landing: observed` rule to a run's observed branches (0.4; revision 22):
+/// - Each landed branch with a known task lands that task, recording which rule matched.
+/// - A landed branch with no known task lands no task and is returned in `unknown_merges`.
+/// - A merged range that touches any glob in `protected_globs` raises a Queue item (`QueueKind::Acknowledge`).
+/// - When `run` is terminal (`ended`, `failed`, or `stopped`) and any workspace still has commits or uncommitted
+///   changes not on the line's ref, raises a Queue item (`QueueKind::Conflict`) listing each workspace with its
+///   branch, its changes, and its size.
+pub fn observe_landing(
+    run: &Run,
+    branches: &[ObservedBranch],
+    protected_globs: &[String],
+    since_ms: u64,
+) -> ObservedResult {
+    let mut landed_tasks = Vec::new();
+    let mut unknown_merges = Vec::new();
+    let mut queue_items = Vec::new();
+
+    for obs in branches {
+        let Some(by) = obs.landed else {
+            continue;
+        };
+        let protected = matching_protected_paths(&obs.changed_files, protected_globs);
+        if !protected.is_empty() {
+            queue_items.push(QueueItem {
+                id: format!("{}-protected-{}", run.id, id_slug(&obs.branch)),
+                kind: QueueKind::Acknowledge,
+                run: Some(run.id.clone()),
+                phase: None,
+                task: obs.task.clone(),
+                since_ms,
+                title: format!(
+                    "Merged branch `{}` touched protected paths ({})",
+                    obs.branch,
+                    by.as_str()
+                ),
+                permission: None,
+                host: None,
+                source: None,
+                detail: Some(protected.join("\n")),
+                status: None,
+                untrusted_input: false,
+                cache: None,
+                reset_ms: None,
+                show: Vec::new(),
+                tokens: Vec::new(),
+                answers: vec![AnswerKind::Acknowledge, AnswerKind::Dismiss],
+            });
+        }
+        match &obs.task {
+            Some(task) => landed_tasks.push(LandedTask {
+                task: task.clone(),
+                branch: obs.branch.clone(),
+                by,
+                protected_paths: protected,
+            }),
+            None => unknown_merges.push(obs.clone()),
+        }
+    }
+
+    if is_terminal(&run.state) {
+        let unlanded: Vec<&ObservedBranch> = branches
+            .iter()
+            .filter(|obs| obs.has_unlanded_work())
+            .collect();
+        if !unlanded.is_empty() {
+            let title = if unlanded.len() == 1 {
+                "1 workspace has work that has not landed on the line".to_string()
+            } else {
+                format!(
+                    "{} workspaces have work that has not landed on the line",
+                    unlanded.len()
+                )
+            };
+            let detail = unlanded
+                .iter()
+                .map(|obs| format_unlanded_line(obs))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let task = if run.tasks.len() == 1 {
+                Some(run.tasks[0].key.clone())
+            } else {
+                None
+            };
+            queue_items.push(QueueItem {
+                id: format!("{}-unlanded", run.id),
+                kind: QueueKind::Conflict,
+                run: Some(run.id.clone()),
+                phase: None,
+                task,
+                since_ms,
+                title,
+                permission: None,
+                host: None,
+                source: None,
+                detail: Some(detail),
+                status: None,
+                untrusted_input: false,
+                cache: None,
+                reset_ms: None,
+                show: Vec::new(),
+                tokens: Vec::new(),
+                answers: vec![
+                    AnswerKind::Reprompt,
+                    AnswerKind::Accept,
+                    AnswerKind::Discard,
+                    AnswerKind::Dismiss,
+                ],
+            });
+        }
+    }
+
+    ObservedResult {
+        landed_tasks,
+        unknown_merges,
+        queue_items,
+    }
 }

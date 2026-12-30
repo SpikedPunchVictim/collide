@@ -911,6 +911,10 @@ export type Follow = 'depends_on'
  */
 export type LayoutKind = 'board' | 'run-order' | 'graph'
 export type SortDir = 'asc' | 'desc'
+/**
+ * How a workflow's work lands on the line's ref (0.4; revision 22).
+ */
+export type Landing = 'integrate' | 'observed'
 export type Phase = AgentPhase | ScriptPhase | WaitPhase | HumanPhase
 /**
  * A prompt: the name of one of the pack's prompts, or an earlier phase's artifact (`{ artifact: brief/x.md }`).
@@ -4802,6 +4806,10 @@ export interface Workflow {
    * A `pack/name` integrate implementation. A workflow without one cannot be accepted (0.4).
    */
   integrate?: string | null
+  /**
+   * How the workflow's work lands on the line's ref (0.4; revision 22).
+   */
+  landing?: Landing | null
   on_end?: WorkflowOp[]
   on_start?: WorkflowOp[]
   /**
