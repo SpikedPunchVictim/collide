@@ -668,11 +668,105 @@ pub struct RunRecordParams {
     pub run: String,
 }
 
+/// One compaction event recorded in a phase (0.13, ts-0443-yp). Each figure the line lacked is absent, never zero.
+/// `tokens_after` is the next response's context, not `post_tokens`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedCompaction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_before: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_after: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default)]
+    pub mid_task: bool,
+    pub wall_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Money>,
+}
+
+/// One cold return recorded in a phase (0.13, ts-0443-yp): the run returned after `idle_ms` past the cache lifetime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedColdReturn {
+    pub cause: String,
+    pub idle_ms: u64,
+    pub wall_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_before: Option<u64>,
+}
+
+/// One tool result the agent cut/persisted or dropped as oversized (0.13, ts-0443-yp). Holds shapes only, never content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedOversizedOutput {
+    pub call_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+}
+
+/// A privacy-reduced command that failed more than once without being refused (0.13, ts-0443-yp).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedRepeatedFailure {
+    pub command: String,
+    pub failures: u64,
+    /// Sum of durations of the repeated failed attempts (after the first) when all were timed; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeated_ms: Option<u64>,
+}
+
+/// One stream-level finding recorded in the store (`failed_open` or `missing_tool`; 0.13, ts-0443-yp).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedFinding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<i64>,
+    pub detector: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    pub cause: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Money>,
+    pub cost_basis: String,
+}
+
+/// Context metrics and detector inputs recorded for one phase (0.13, ts-0443-yp). Missing figures are absent, never 0.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedPhaseContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_weight: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_context: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compactions: Vec<RecordedCompaction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cold_returns: Vec<RecordedColdReturn>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oversized_outputs: Vec<RecordedOversizedOutput>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeated_failures: Vec<RecordedRepeatedFailure>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<RecordedFinding>,
+}
+
 /// What one phase of a run took (ts-0442-er). Each figure is absent when it was not recorded, which is not zero.
 /// `active_ms` is the phase's time without its waits and `wait_ms` is those waits, as `pnpm dogfood` counts them.
 /// `cpu_ms` and `max_rss_bytes` are from the shim's exit totals, and `workspace_bytes` is the workspace's size when
 /// the phase last ended.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecordedPhase {
     pub phase: String,
@@ -689,6 +783,9 @@ pub struct RecordedPhase {
     /// The phase did not start: it has no time and no process, so it takes nothing from the run's totals.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub never_ran: bool,
+    /// Context metrics and detector inputs for this phase (0.13, ts-0443-yp).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RecordedPhaseContext>,
 }
 
 /// One model call of a run's record, as `collide run` prints it. Each figure is absent when the agent did not report

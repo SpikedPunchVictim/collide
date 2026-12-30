@@ -4766,14 +4766,41 @@ fn run_record(
             })
             .collect(),
         calls: crate::run_record::recorded_calls(&spans, &rows, now_ns),
-        phases: crate::run_record::recorded_phases(
-            &spans,
-            &shared
+        phases: {
+            let mut phases = crate::run_record::recorded_phases(
+                &spans,
+                &shared
+                    .store
+                    .phase_ends(&run)
+                    .map_err(|e| unreadable("phase ends", e))?,
+                &running,
+            );
+            let compactions = shared
                 .store
-                .phase_ends(&run)
-                .map_err(|e| unreadable("phase ends", e))?,
-            &running,
-        ),
+                .compactions(&run)
+                .map_err(|e| unreadable("compactions", e))?;
+            let cold_returns = shared
+                .store
+                .cold_returns(&run)
+                .map_err(|e| unreadable("cold returns", e))?;
+            let findings = shared
+                .store
+                .findings(&run)
+                .map_err(|e| unreadable("findings", e))?;
+            let tool_signals = shared
+                .store
+                .tool_signals(&run)
+                .map_err(|e| unreadable("tool signals", e))?;
+            crate::run_record::attach_phase_contexts(
+                &mut phases,
+                &rows,
+                &compactions,
+                &cold_returns,
+                &findings,
+                &tool_signals,
+            );
+            phases
+        },
         egress_decisions: {
             crate::egress_log::record_run_egress(&shared.store, &shared.paths.runs_dir, &run)
                 .map_err(|e| unreadable("egress decisions", e))?;

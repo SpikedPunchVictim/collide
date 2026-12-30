@@ -74,7 +74,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 23] = [
+pub const MIGRATIONS: [Migration; 24] = [
     Migration {
         version: 1,
         name: "events",
@@ -227,6 +227,11 @@ pub const MIGRATIONS: [Migration; 23] = [
         name: "run_questions_history_and_board",
         sql: RUN_QUESTIONS_V2_SQL,
     },
+    Migration {
+        version: 24,
+        name: "tool_calls_oversized",
+        sql: TOOL_CALLS_OVERSIZED_SQL,
+    },
 ];
 
 /// Questions runs asked a person (0.8, Question; ts-0391-ep). Permission prompts are never stored here.
@@ -317,6 +322,10 @@ const TOOL_CALL_TIMES_SQL: &str = "
     ALTER TABLE tool_calls ADD COLUMN command TEXT;
     ALTER TABLE tool_calls ADD COLUMN failed INTEGER;
 ";
+
+/// Whether the agent cut/persisted or dropped a tool result as oversized (0.13, ts-0443-yp): Bash `persistedOutputPath`
+/// or MCP's fixed `exceeds maximum allowed tokens` text. NULL for calls recorded before this migration.
+const TOOL_CALLS_OVERSIZED_SQL: &str = "ALTER TABLE tool_calls ADD COLUMN oversized INTEGER";
 
 /// When a board was removed from Collide (ts-0222-gx), in milliseconds of the wall clock. NULL for a board that is
 /// listed. Removing hides a board and keeps its row, its scratch tasks and everything keyed by its name, so opening

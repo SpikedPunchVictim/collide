@@ -47,6 +47,7 @@ fn end(id: &str, failed: bool) -> AgentEvent {
         tool_call_id: id.into(),
         bytes: 1,
         failed,
+        oversized: false,
     }
 }
 
