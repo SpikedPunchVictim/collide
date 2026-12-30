@@ -9,6 +9,7 @@ import type { OwnerClient } from '../owner/client.ts'
 import { toOwnerError } from '../owner/index.ts'
 import type { FoldStore } from '../tasks/folds.ts'
 import type { TasksState } from '../tasks/useTasks.ts'
+import { featuresLensOf } from '../ui/reducer.ts'
 import type { UiStore } from '../ui/store.ts'
 import type { Apply, Drafts } from './PlanDoc.tsx'
 import { PlanSession } from './PlanSession.tsx'
@@ -69,10 +70,11 @@ function BoardPlanning(props: PlanningPageProps) {
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
   const [say, setSay] = useState<string | null>(null)
   const [undoSort, setUndoSort] = useState<{ readonly label: string; readonly writes: readonly UndoWrite[] } | null>(null)
+  const readSortLens = () => (ui === undefined ? null : featuresLensOf(ui.get(), boardId))
   const sortLens = useSyncExternalStore(
     useCallback((listener) => (ui === undefined ? () => {} : ui.subscribe(listener)), [ui]),
-    () => ui?.get().screen.lens.features ?? null,
-    () => null,
+    readSortLens,
+    readSortLens,
   )
   const plan = usePlan(owner, boardId)
   const { start, close, open, words: started } = plan
@@ -124,13 +126,18 @@ function BoardPlanning(props: PlanningPageProps) {
       return toOwnerError(failure).message
     }
   }
-  const runRename = async (source: string, from: string, to: string): Promise<string | null> => {
+  const runRename = async (
+    source: string,
+    from: string,
+    to: string,
+    ids?: readonly string[],
+  ): Promise<string | null> => {
     if (boardId === null) return 'No board is open.'
     try {
       const { result, queued } = await owner.rpc('task.apply', {
         board: boardId,
         source,
-        apply: { op: 'renameSection', args: { from, to } },
+        apply: { op: 'renameSection', args: { from, to, ...(ids === undefined ? {} : { ids: [...ids] }) } },
       })
       if (result?.outcome === 'ok') {
         reload()
@@ -147,7 +154,7 @@ function BoardPlanning(props: PlanningPageProps) {
     if (boardId === null) return 'No board is open.'
     for (const write of writes) {
       if (write.op === 'renameSection') {
-        const err = await runRename(write.source, write.args.from, write.args.to)
+        const err = await runRename(write.source, write.args.from, write.args.to, write.args.ids)
         if (err !== null) return err
         continue
       }
@@ -177,18 +184,49 @@ function BoardPlanning(props: PlanningPageProps) {
     return null
   }
   const applySortChip = async (chip: SortChip): Promise<string | null> => {
+    if (boardId === null) return 'No board is open.'
     if (tasksPage.data === null) return 'The plan has not been read yet.'
     if (chip.kind === 'move') {
-      const writes = undoWritesForMove(chip, tasksPage.data)
-      const err = await apply(chip.proposalKey, 'moveFeature', {
-        feature: chip.shortFeatureId,
-        section: chip.section,
-      })
+      let got: { task?: { body?: string | null; version?: string } | null }
+      try {
+        got = await owner.rpc('task.get', { board: boardId, id: chip.proposalKey })
+      } catch (failure) {
+        return toOwnerError(failure).message
+      }
+      const writes = undoWritesForMove(chip, tasksPage.data, got.task?.body)
+      const err = await apply(
+        chip.proposalKey,
+        'moveFeature',
+        {
+          feature: chip.shortFeatureId,
+          section: chip.section,
+        },
+        got.task?.version,
+      )
       if (err !== null) return err
       setUndoSort({ label: `${chip.shortFeatureId} move`, writes })
       return null
     }
-    const writes = undoWritesForSectionChip(chip, tasksPage.data)
+    let bodies: ReadonlyMap<string, string | null> | undefined
+    if (chip.kind === 'merge') {
+      const proposalKeys = [
+        ...new Set(
+          chip.featureIds.flatMap((id) => {
+            const hash = id.lastIndexOf('#')
+            return hash < 0 ? [] : [id.slice(0, hash)]
+          }),
+        ),
+      ]
+      if (proposalKeys.length > 0) {
+        try {
+          const got = await owner.rpc('task.bodies', { board: boardId, ids: proposalKeys })
+          bodies = new Map(got.bodies.map((entry) => [entry.id, entry.body ?? null]))
+        } catch (failure) {
+          return toOwnerError(failure).message
+        }
+      }
+    }
+    const writes = undoWritesForSectionChip(chip, tasksPage.data, bodies)
     const err = await runRename(chip.source, chip.from, chip.to)
     if (err !== null) return err
     setUndoSort({ label: `${chip.from} → ${chip.to}`, writes })

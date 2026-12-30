@@ -154,6 +154,12 @@ const FEATURE_OPS: OpDecls = [
           pattern: FEATURE_PATTERN,
           description: 'Optional feature id in the target section to insert before (used by Undo).',
         },
+        beforeSection: {
+          type: 'string',
+          minLength: 1,
+          maxLength: SECTION_MAX,
+          description: 'Optional section heading to insert a newly created section before (used by Undo).',
+        },
         pruneEmpty: {
           type: 'boolean',
           description: 'Optional: remove the source heading if moving this feature leaves it empty (used by Undo).',
@@ -315,6 +321,12 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
           type: 'object',
           additionalProperties: { type: 'string' },
           description: 'The version of each proposal you read, by id. A file that has moved on is a conflict.',
+        },
+        ids: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'string', minLength: 1 },
+          description: 'Optional list of proposal ids to limit the rename to (used by Undo).',
         },
       },
       required: ['from', 'to'],

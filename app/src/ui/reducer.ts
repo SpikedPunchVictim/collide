@@ -221,14 +221,27 @@ function sameScreen(a: ScreenState, b: ScreenState): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+export function boardOfScope(scope: string): string {
+  return scope.split('\n', 1)[0] ?? ''
+}
+
+/** The features Sort lens when it belongs to `boardId`, or null when another board (or none) owns `tasksScope`. */
+export function featuresLensOf(state: UiState, boardId: string | null): Lens | null {
+  if (boardId === null || state.tasksScope === null) return null
+  return boardOfScope(state.tasksScope) === boardId ? state.screen.lens.features : null
+}
+
 /**
  * The Tasks page's view is the view of one board and one saved view: when either changes, its filter, sort and grouping
- * start again, and the Undo that belonged to them goes. The same scope leaves the state as it was.
+ * start again, and the Undo that belonged to them goes. When the board itself changes, the features Sort lens clears
+ * too, so switching boards never leaks one board's Sort lens onto another. The same scope leaves the state as it was.
  */
 function scoped(state: UiState, scope: string): UiState {
   if (state.tasksScope === scope) return state
   const tasks = { filter: NO_FILTERS, sort: null, groupBy: null }
-  return { ...state, tasksScope: scope, screen: { ...state.screen, tasks }, undo: null }
+  const boardChanged = state.tasksScope !== null && boardOfScope(state.tasksScope) !== boardOfScope(scope)
+  const lens = boardChanged ? { ...state.screen.lens, features: null } : state.screen.lens
+  return { ...state, tasksScope: scope, screen: { ...state.screen, tasks, lens }, undo: null }
 }
 
 function undo(state: UiState): ActionResult {

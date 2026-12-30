@@ -1,5 +1,5 @@
 export * from './actions.ts'
-export { applyAction, canUndo, reducer } from './reducer.ts'
+export { applyAction, boardOfScope, canUndo, featuresLensOf, reducer } from './reducer.ts'
 export * from './state.ts'
 export {
   DESCRIBE_REFUSAL,

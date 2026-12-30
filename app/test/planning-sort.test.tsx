@@ -6,13 +6,15 @@ import { PlanningView } from '../src/planning/PlanningView.tsx'
 import { featureRowsOf } from '../src/planning/model.ts'
 import {
   SORT_REQUEST,
+  hasSectionHeading,
   mergeWritesOf,
   nearDuplicateGroupsOf,
+  nextSectionHeadingAfter,
   sortChipsOf,
   undoWritesForMove,
   undoWritesForSectionChip,
 } from '../src/planning/sort.ts'
-import { answerToolCall, corpusOf, createUiStore } from '../src/ui/index.ts'
+import { answerToolCall, corpusOf, createUiStore, featuresLensOf } from '../src/ui/index.ts'
 import type { TaskOutput } from '../src/owner/generated.ts'
 import { TasksWorld, PLAN, task } from './support/tasks-world.ts'
 
@@ -259,5 +261,196 @@ describe('Sort chips, Undo writes, and near-duplicate merge', () => {
     expect(said).toContain('Undo F1 move')
     expect(SORT_REQUEST).toContain('show_groups')
     expect(SORT_REQUEST).toContain('features')
+  })
+})
+
+describe('regression fixes for Sort', () => {
+  test('r1-A-1: switching boards hides the previous board Sort lens even before tasks_scoped fires', async () => {
+    const { data, sections } = await twelveFeatureWorld()
+    const store = createUiStore()
+    store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(data.corpus) })
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b-alpha\nnull' })
+    callTool(store, data.corpus, 'show_groups', {
+      surface: 'features',
+      title: 'Alpha sort',
+      groups: [{ name: 'Field', ids: [fid('pr-0001-aa', 'F1')], reason: 'Alpha only' }],
+    })
+    expect(featuresLensOf(store.get(), 'b-alpha')?.title).toBe('Alpha sort')
+    expect(featuresLensOf(store.get(), 'b-beta')).toBeNull()
+    expect(featuresLensOf(store.get(), null)).toBeNull()
+
+    const noop = () => {}
+    const alphaHtml = renderToString(
+      <PlanningView
+        data={data}
+        sections={sections}
+        shown="all"
+        onShow={noop}
+        drafts={{ values: {}, set: noop }}
+        onOpenTask={noop}
+        sortLens={featuresLensOf(store.get(), 'b-alpha')}
+      />,
+    )
+    expect(words(alphaHtml)).toContain('Alpha sort')
+
+    const betaHtml = renderToString(
+      <PlanningView
+        data={data}
+        sections={sections}
+        shown="all"
+        onShow={noop}
+        drafts={{ values: {}, set: noop }}
+        onOpenTask={noop}
+        sortLens={featuresLensOf(store.get(), 'b-beta')}
+      />,
+    )
+    expect(words(betaHtml)).not.toContain('Alpha sort')
+    expect(words(betaHtml)).not.toContain('Sort suggestions')
+
+    store.dispatch({ type: 'user/tasks_scoped', scope: 'b-beta\nnull' })
+    expect(store.get().screen.lens.features).toBeNull()
+    expect(featuresLensOf(store.get(), 'b-alpha')).toBeNull()
+  })
+
+  test('r1-A-2: undoWritesForMove checks proposal body headings instead of only feature entries', async () => {
+    const { data } = await twelveFeatureWorld()
+    const bodyWithEmpty = '## Features\n\n### Field\n- **F1 A**: a\n- **F2 B**: b\n\n### Empty\n\n### Unsorted\n'
+    const bodyWithoutUnsortedHeading = '## Features\n\n- **F0 Top**: top\n\n### Field\n- **F1 A**: a\n'
+    expect(hasSectionHeading(bodyWithEmpty, 'Empty')).toBe(true)
+    expect(hasSectionHeading(bodyWithEmpty, '')).toBe(true)
+    expect(hasSectionHeading(bodyWithoutUnsortedHeading, '')).toBe(false)
+    expect(nextSectionHeadingAfter('## Features\n\n### Setting\n- **F1 A**: a\n\n### Settings\n- **F2 B**: b\n', 'Setting')).toBe('Settings')
+
+    const toEmpty = {
+      id: 'move:plan:pr-0001-aa#F1->empty',
+      kind: 'move' as const,
+      op: 'moveFeature' as const,
+      featureId: 'plan:pr-0001-aa#F1',
+      proposalKey: 'plan:pr-0001-aa',
+      shortFeatureId: 'F1',
+      title: 'Column layout',
+      from: 'Field',
+      fromSection: 'Field',
+      to: 'Empty',
+      section: 'Empty',
+      reason: 'move to empty',
+    }
+    expect(undoWritesForMove(toEmpty, data, bodyWithEmpty)).toEqual([
+      { op: 'moveFeature', id: 'plan:pr-0001-aa', args: { feature: 'F1', section: 'Field', before: 'F2' } },
+    ])
+    expect(undoWritesForMove({ ...toEmpty, to: 'Unsorted', section: '' }, data, bodyWithEmpty)).toEqual([
+      { op: 'moveFeature', id: 'plan:pr-0001-aa', args: { feature: 'F1', section: 'Field', before: 'F2' } },
+    ])
+    expect(undoWritesForMove({ ...toEmpty, to: 'Unsorted', section: '' }, data, bodyWithoutUnsortedHeading)).toEqual([
+      {
+        op: 'moveFeature',
+        id: 'plan:pr-0001-aa',
+        args: { feature: 'F1', section: 'Field', before: 'F2', pruneEmpty: true },
+      },
+    ])
+  })
+
+  test('r1-A-3: undoWritesForSectionChip restores onlyFrom via scoped renameSection and both via moveFeature', async () => {
+    const world = new TasksWorld()
+    world.sources = [PLAN]
+    world.collections = [{ id: EPIC, title: 'Sort fixture', groups: [], path: 'epics/ep-001-aa/epic.md' }]
+    world.listing = [
+      task(EPIC, 'Sort fixture', 'active', 'active', { kind: 'epic' }),
+      task('plan:pr-0001-aa', 'Only from', 'draft', 'active', {
+        collections: [EPIC],
+        kind: 'proposal',
+        features: [feat('F1', 'Setting', 'Only in from'), feat('F2', 'Other', 'Other item')],
+      }),
+      task('plan:pr-0002-bb', 'Only to', 'draft', 'active', {
+        collections: [EPIC],
+        kind: 'proposal',
+        features: [feat('F1', 'Settings', 'Only in to')],
+      }),
+      task('plan:pr-0003-cc', 'Both sections', 'draft', 'active', {
+        collections: [EPIC],
+        kind: 'proposal',
+        features: [
+          feat('F1', 'Setting', 'First in from'),
+          feat('F2', 'Setting', 'Second in from'),
+          feat('F3', 'Settings', 'In to'),
+        ],
+      }),
+    ]
+    const data = await loadTasks(world.owner, 'b-alpha', null)
+    const bodies = new Map<string, string | null>([
+      ['plan:pr-0001-aa', '## Features\n\n### Setting\n- **F1 Only in from**: a\n\n### Other\n- **F2 Other item**: b\n'],
+      ['plan:pr-0003-cc', '## Features\n\n### Setting\n- **F1 First in from**: a\n- **F2 Second in from**: b\n\n### Settings\n- **F3 In to**: c\n'],
+    ])
+    const chip = {
+      id: 'merge:Setting->Settings',
+      kind: 'merge' as const,
+      op: 'renameSection' as const,
+      from: 'Setting',
+      to: 'Settings',
+      source: 'plan',
+      featureIds: [fid('pr-0001-aa', 'F1'), fid('pr-0003-cc', 'F1'), fid('pr-0003-cc', 'F2')],
+      reason: 'Merge near-duplicates',
+    }
+    expect(undoWritesForSectionChip(chip, data, bodies)).toEqual([
+      {
+        op: 'renameSection',
+        source: 'plan',
+        args: { from: 'Settings', to: 'Setting', ids: ['pr-0001-aa'] },
+      },
+      {
+        op: 'moveFeature',
+        id: 'plan:pr-0003-cc',
+        args: { feature: 'F2', section: 'Setting', beforeSection: 'Settings' },
+      },
+      {
+        op: 'moveFeature',
+        id: 'plan:pr-0003-cc',
+        args: { feature: 'F1', section: 'Setting', before: 'F2' },
+      },
+    ])
+  })
+
+  test('r1-A-4: query(subject: "features") deduplicates collided proposal keys and paginates cleanly', async () => {
+    const collided = [
+      task('plan:pr-0001-aa', 'Proposal Copy 1', 'draft', 'active', {
+        kind: 'proposal',
+        features: [feat('F1', 'Field', 'One'), feat('F2', 'Field', 'Two')],
+      }),
+      task('plan:pr-0001-aa', 'Proposal Copy 2', 'draft', 'active', {
+        kind: 'proposal',
+        features: [feat('F1', 'Field', 'One'), feat('F2', 'Field', 'Two')],
+      }),
+      task('plan:pr-0002-bb', 'Proposal Two', 'draft', 'active', {
+        kind: 'proposal',
+        features: [feat('F1', 'Drawer', 'Three')],
+      }),
+    ]
+    const store = createUiStore()
+    store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(collided) })
+
+    const seen: string[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const reply = callTool(store, collided, 'query', {
+        subject: 'features',
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      expect(reply.isError).toBe(false)
+      const body = JSON.parse(reply.content[0]!.text) as {
+        total: number
+        more: number
+        next_cursor?: string
+        rows: Array<{ id: string }>
+      }
+      expect(body.total).toBe(3)
+      seen.push(...body.rows.map((row) => row.id))
+      if (body.more === 0) {
+        expect(body.next_cursor).toBeUndefined()
+        break
+      }
+      cursor = body.next_cursor
+    }
+    expect(seen).toEqual([fid('pr-0001-aa', 'F1'), fid('pr-0001-aa', 'F2'), fid('pr-0002-bb', 'F1')])
   })
 })

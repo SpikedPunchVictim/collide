@@ -144,11 +144,24 @@ const wanted = (section: string): string => (section.trim() === '' ? UNSORTED : 
  * Puts `entry` at the end of the section `name`: after the last line of its heading, or, when the part has no such
  * heading, under a new `### <name>` at the end of the part. Returns the section name that the entry has.
  */
-function place(lines: string[], part: FeaturePart, name: string, entry: string[], edit: Splice, eol: string): string {
+function place(
+  lines: string[],
+  part: FeaturePart,
+  name: string,
+  entry: string[],
+  edit: Splice,
+  eol: string,
+  beforeSection?: string,
+): string {
   const heading = headingOf(part, name)
   if (heading !== undefined) {
     insertAfter(edit, lastContent(lines, heading.line, endOfSection(part, heading.line)), entry)
     return sectionOf(heading.name)
+  }
+  const anchorHeading = beforeSection === undefined ? undefined : headingOf(part, beforeSection)
+  if (anchorHeading !== undefined) {
+    insertBefore(edit, anchorHeading.line, [`### ${name}${eol}`, ...entry, eol])
+    return sectionOf(name)
   }
   const last = lastContent(lines, part.start, part.end)
   insertAfter(edit, last, [eol, `### ${name}${eol}`, ...entry])
@@ -188,6 +201,7 @@ export function addEntry(
 /** Optional positioning and empty-heading cleanup for `moveEntry` (used by Undo to restore exact bytes). */
 export interface MoveOptions {
   before?: string
+  beforeSection?: string
   pruneEmpty?: boolean
 }
 
@@ -239,7 +253,7 @@ export function moveEntry(
   } else {
     for (let at = entry.first; at <= entry.last; at++) edit.remove.add(at)
     const text = lines.slice(entry.first, entry.last + 1).map((line) => withEnding(line, eol))
-    into = place(lines, part, name, text, edit, eol)
+    into = place(lines, part, name, text, edit, eol, options.beforeSection)
   }
   if (options.pruneEmpty && !sameSection) {
     const sourceHeading = part.headings.filter((h) => h.line < entry.first).at(-1)

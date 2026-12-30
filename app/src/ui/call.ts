@@ -4,6 +4,7 @@
 // here by hand: its shape is two fields, and the tools answer in text, so no MCP SDK is needed.
 //
 // It is a pure function over the state and the rows the window holds, so a test needs no browser and no shell.
+import { distinct } from '../epics/model.ts'
 import { type Filters, NO_FILTERS } from '../filters/model.ts'
 import { sourceOf } from '../tasks/model.ts'
 import { trustedOf } from '../tasks/trust.ts'
@@ -75,7 +76,7 @@ const EXTERNAL = 'external'
 /** What the window knows of its tasks that a call is checked against: ids, epics, statuses, labels and sources. */
 /** Feature rows of non-dropped proposals, for `corpusOf` and `query(subject: 'features')`. */
 function featureItemsOf(tasks: readonly Task[]) {
-  return tasks
+  return distinct(tasks)
     .filter((task) => task.kind === 'proposal' && task.state.category !== 'dropped')
     .flatMap((proposal) =>
       (proposal.features ?? []).map((feature) => ({
@@ -91,16 +92,16 @@ function featureItemsOf(tasks: readonly Task[]) {
 }
 
 export function corpusOf(tasks: readonly Task[], inView: readonly Task[] = tasks): Corpus {
-  const distinct = (values: readonly string[]) => [...new Set(values)]
+  const unique = (values: readonly string[]) => [...new Set(values)]
   return {
     ...NO_CORPUS,
     tasks: tasks.map((task) => task.key),
     inView: inView.map((task) => task.key),
-    features: distinct(featureItemsOf(tasks).map((item) => item.id)),
-    epics: distinct(tasks.flatMap((task) => task.collections)),
-    statuses: distinct(tasks.map((task) => task.state.status)),
-    labels: distinct(tasks.flatMap((task) => task.labels)),
-    sources: distinct(tasks.map((task) => sourceOf(task.key))),
+    features: unique(featureItemsOf(tasks).map((item) => item.id)),
+    epics: unique(tasks.flatMap((task) => task.collections)),
+    statuses: unique(tasks.map((task) => task.state.status)),
+    labels: unique(tasks.flatMap((task) => task.labels)),
+    sources: unique(tasks.map((task) => sourceOf(task.key))),
   }
 }
 
