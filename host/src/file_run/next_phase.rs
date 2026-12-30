@@ -1104,14 +1104,14 @@ pub(super) fn is_due(live: &Live) -> bool {
     live.ctx.phase_due && live.ctx.run_state == (RunState::Running {})
 }
 
-/// Captures `HEAD` and `git status --porcelain` before a `readOnly: true` phase starts.
+/// Captures `HEAD` and `git status --porcelain -uall` before a `readOnly: true` phase starts.
 pub(super) fn capture_read_only_baseline(
     git_env: &[(String, String)],
     worktree: &Path,
 ) -> (Option<String>, Option<String>) {
     let git = Git::with_env(git_env.to_vec());
     let head = git.text(worktree, &["rev-parse", "HEAD"]).ok();
-    let status = git.text(worktree, &["status", "--porcelain"]).ok();
+    let status = git.text(worktree, &["status", "--porcelain", "-uall"]).ok();
     (head, status)
 }
 
@@ -1972,5 +1972,43 @@ mod tests {
         };
         assert!(compute_run_cost("verify", Some(1.0), 0.40, Err(err())).is_err());
         assert!(compute_run_cost("verify", None, 0.40, Err(err())).is_err());
+    }
+
+    #[test]
+    fn read_only_baseline_and_check_agree_with_untracked_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "collide-ro-baseline-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let git_env: Vec<(String, String)> = vec![
+            ("GIT_AUTHOR_NAME".into(), "Test".into()),
+            ("GIT_AUTHOR_EMAIL".into(), "test@example.com".into()),
+            ("GIT_COMMITTER_NAME".into(), "Test".into()),
+            ("GIT_COMMITTER_EMAIL".into(), "test@example.com".into()),
+        ];
+        let git = Git::with_env(git_env.clone());
+        git.run(&dir, &["init"]).unwrap();
+        fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        git.run(&dir, &["add", "a.txt"]).unwrap();
+        git.run(&dir, &["commit", "-m", "init"]).unwrap();
+
+        fs::create_dir_all(dir.join("untracked_dir")).unwrap();
+        fs::write(dir.join("untracked_dir/f.txt"), "one\n").unwrap();
+
+        let (head, status) = capture_read_only_baseline(&git_env, &dir);
+        let head = head.unwrap();
+        let status = status.unwrap();
+        assert!(
+            status.contains("untracked_dir/f.txt"),
+            "expected -uall path in baseline status, got: {status:?}"
+        );
+        assert_eq!(
+            check_read_only_unchanged(&git_env, &dir, &head, &status),
+            Ok(())
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
