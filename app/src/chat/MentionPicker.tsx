@@ -37,7 +37,7 @@ export function MentionPicker({ id, items, activeIndex, onHighlight, onPick }: M
       role="listbox"
       aria-label="Mention a task, run or file"
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute right-0 bottom-full left-0 z-20 mb-1.5 max-h-60 overflow-auto rounded-md border border-border bg-card p-1 shadow-lg"
+      className="absolute right-0 bottom-full left-0 z-20 mb-1.5 max-h-60 overflow-auto rounded-md border border-border bg-card p-1 shadow-pop"
     >
       {items.length === 0 ? (
         <p className="px-2.5 py-2 text-xs text-muted-foreground">No matching tasks, runs or files.</p>
