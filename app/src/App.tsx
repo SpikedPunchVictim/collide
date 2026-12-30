@@ -49,7 +49,7 @@ import { TABS, type TabId } from './frame/tabs.ts'
 import { shownGuard } from './loop/guard.ts'
 import { ExternalLinks } from './markdown/ExternalLinks.tsx'
 import { useLoop } from './loop/useLoop.ts'
-import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
+import { OPEN_ITEM_EVENT, type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
@@ -497,12 +497,54 @@ function Window({
     setTab('tasks')
     setOpenTaskRequest((now) => ({ key, n: (now?.n ?? 0) + 1 }))
   }
-  const onPaletteOpenRun = (runId: string) => {
+  const onPaletteOpenRun = useCallback((runId: string) => {
     setSettingsOpen(false)
     setRunFilter('all')
     setOpenRunRequest({ id: runId, n: ++nextRunReq.current })
-    showOverview()
-  }
+    setTab(tabOfAction('show-overview') ?? 'overview')
+  }, [])
+  // Tray icon reopen support (ts-0415-he): handle hash params when reopening a destroyed window, and live
+  // `shell.open_item` events when the main window is already open.
+  useEffect(() => {
+    const applyTarget = (item: string | null | undefined, run: string | null | undefined) => {
+      if (run != null && run !== '') {
+        onPaletteOpenRun(run)
+      } else if (item != null && item !== '') {
+        setSettingsOpen(false)
+        setRunFilter('all')
+        setWaitingSignal((n) => n + 1)
+        setTab(tabOfAction('show-overview') ?? 'overview')
+      }
+    }
+    const keys = new URLSearchParams(currentHash().replace(/^#/, ''))
+    const hashItem = keys.get('open_item')
+    const hashRun = keys.get('open_run')
+    if (hashItem !== null || hashRun !== null) {
+      applyTarget(hashItem, hashRun)
+      keys.delete('open_item')
+      keys.delete('open_run')
+      const rest = keys.toString()
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}${rest === '' ? '' : `#${rest}`}`,
+      )
+    }
+    let active = true
+    let unsubscribe: (() => void) | null = null
+    void owner.subscribe((event) => {
+      if (event.method === OPEN_ITEM_EVENT) {
+        applyTarget(event.params.item, event.params.run)
+      }
+    }).then((fn) => {
+      if (active) unsubscribe = fn
+      else fn()
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [owner, onPaletteOpenRun])
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
   const pickFolder = shell ? async () => (await owner.rpc('shell.pick_folder')).path : null

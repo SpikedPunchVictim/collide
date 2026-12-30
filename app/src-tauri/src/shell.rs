@@ -84,6 +84,7 @@ use collide_host::auth;
 use collide_host::clock::{Clock, Clocks};
 use collide_host::daemon::{DaemonPaths, check_home};
 use collide_host::launch;
+use collide_host::notifications::{NotificationConfig, NotificationEventKind};
 use collide_host::owner_client::{ClientError, Incoming, OwnerClient};
 use collide_host::ui_tools::{
     AskRegistration, Completed, ENDPOINT_PATH, Handled, HttpRequest, HttpResponse, Rpc,
@@ -617,6 +618,11 @@ fn forward(notice: Notification, last_seq: &mut Option<u64>, channel: &dyn Event
 /// (`SHELL_METHODS`); a test keeps the two equal.
 pub const SET_DEFAULTS: &str = "shell.set_defaults";
 
+/// The method that updates the shell's opt-in notification preferences (ts-0415-he). The shell keeps notifications
+/// strictly off until turned on, and keeps task titles off until opted in. `app/src/owner/` has the same name
+/// (`SHELL_METHODS`); a test keeps the two equal.
+pub const SET_NOTIFICATIONS: &str = "shell.set_notifications";
+
 /// The prefix of the methods the shell answers itself. No method of the daemon starts with it.
 const SHELL_PREFIX: &str = "shell.";
 
@@ -1026,6 +1032,56 @@ pub fn save_file(saver: &mut dyn FileSaver, params: Option<Value>) -> Result<Val
     Ok(serde_json::json!({ "path": path }))
 }
 
+/// Applies notification preferences from the window to the shell's dispatcher and persistent store.
+pub trait NotificationSink: Send {
+    fn set_notifications(&mut self, config: NotificationConfig) -> Result<(), String>;
+}
+
+/// Default no-op sink used when no tray notifier is wired (tests, bridge).
+struct NoNotifications;
+
+impl NotificationSink for NoNotifications {
+    fn set_notifications(&mut self, _config: NotificationConfig) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// `shell.set_notifications`'s params. Denied unknown fields prevent unexpected keys (such as tokens or secrets).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetNotificationsParams {
+    enabled: bool,
+    os_native: bool,
+    #[serde(default)]
+    show_task_titles: bool,
+    #[serde(default)]
+    events: Vec<NotificationEventKind>,
+}
+
+/// `shell.set_notifications`: updates the shell's notification preferences. It never reaches the daemon.
+pub fn set_notifications(
+    sink: &mut dyn NotificationSink,
+    params: Option<Value>,
+) -> Result<Value, RpcError> {
+    let params: SetNotificationsParams =
+        serde_json::from_value(params.unwrap_or(Value::Null)).map_err(|error| {
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("invalid params for `{SET_NOTIFICATIONS}`: {error}"),
+            )
+        })?;
+    let config = NotificationConfig {
+        enabled: params.enabled,
+        os_native: params.os_native,
+        show_task_titles: params.show_task_titles,
+        events: params.events.into_iter().collect(),
+        webhook: None,
+    };
+    sink.set_notifications(config)
+        .map_err(|message| RpcError::new(code::INTERNAL_ERROR, message))?;
+    Ok(serde_json::json!({}))
+}
+
 /// `shell.set_defaults`'s params: the mode. A window that sends another field is refused.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1233,6 +1289,7 @@ pub struct Shell {
     opener: Box<dyn Opener>,
     picker: Box<dyn FolderPicker>,
     saver: Box<dyn FileSaver>,
+    notifications: Box<dyn NotificationSink>,
     next_id: i64,
     completed: Vec<Completed>,
     /// The HTTP clients whose `tools/call` is waiting on the window, by `requestId`.
@@ -1260,6 +1317,7 @@ impl Shell {
             opener,
             picker: Box::new(NoPicker),
             saver: Box::new(NoSaver),
+            notifications: Box::new(NoNotifications),
             next_id: 0,
             completed: Vec::new(),
             waiting: BTreeMap::new(),
@@ -1299,6 +1357,12 @@ impl Shell {
     /// none.
     pub fn with_saver(mut self, saver: Box<dyn FileSaver>) -> Self {
         self.saver = saver;
+        self
+    }
+
+    /// The shell with `sink` to receive notification preferences from `shell.set_notifications`.
+    pub fn with_notifications(mut self, sink: Box<dyn NotificationSink>) -> Self {
+        self.notifications = sink;
         self
     }
 
@@ -1430,6 +1494,12 @@ impl Shell {
                     terminals.set_defaults(params["defaults"] == Value::Bool(true));
                 }
                 return Ok(Begun::Answered(answer));
+            }
+            SET_NOTIFICATIONS => {
+                return Ok(Begun::Answered(set_notifications(
+                    self.notifications.as_mut(),
+                    params,
+                )));
             }
             other if other.starts_with(SHELL_PREFIX) => {
                 return Err(RpcError::method_not_found(other));

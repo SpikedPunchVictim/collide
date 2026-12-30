@@ -6,11 +6,15 @@ pub mod http;
 pub mod menu;
 pub mod shell;
 pub mod terminals;
+pub mod tray;
 
+use collide_core::owner::queue::{QueueItem, QueueListParams, QueueListResult};
+use collide_core::owner::run::{RunListParams, RunListResult, RunScope, RunStopParams, RunSummary};
 use collide_core::owner::{RpcError, code};
 use collide_core::ui_tools::ToolManifest;
 use collide_host::clock::SystemClocks;
 use collide_host::daemon::{DaemonPaths, ROOT_ENV};
+use collide_host::notifications::{NotificationConfig, NotificationDispatcher, OsNotifier};
 use collide_host::secret_store::{SecretStore, secret_store_for_root};
 use collide_host::ui_tools::{SecretStoreTokens, UiToolsEndpoint};
 use collide_host::wsl;
@@ -21,19 +25,26 @@ use menu::{
 };
 use serde_json::Value;
 use shell::{
-    ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, FileSaver, FolderPicker,
-    LaunchStarter, Shell, ShellHandle, SocketAskConnector, SocketLink, UsrBinOpen,
-    pump_daemon_events,
+    CONNECTION_EVENT, ChannelEvent, ChannelWindow, DaemonAccess, EventChannel, FileSaver,
+    FolderPicker, LaunchStarter, NotificationSink, Shell, ShellHandle, SocketAskConnector,
+    SocketLink, UsrBinOpen, pump_daemon_events,
 };
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItemBuilder, PredefinedMenuItem, Submenu};
-use tauri::{Emitter, Manager};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use terminals::Terminals;
+use tray::{
+    APP_QUIT_ID, OPEN_ITEM_EVENT, OPEN_WINDOW_ID, QUIT_ID, QueueNotifier, TRAY_ID, TrayAction,
+    TrayMenuModel, TraySnapshot, build_tray_menu, find_run_for_item, load_notification_config,
+    notification_config_path, open_window_hash, parse_tray_action, save_notification_config,
+    should_prevent_exit, should_use_accessory_policy,
+};
 
 pub const NAME: &str = "collide-app";
 
@@ -65,7 +76,8 @@ pub fn ui_tools_manifest() -> ToolManifest {
     manifest
 }
 
-/// The event channel of the webview.
+/// The event channel of the webview. Drops emits quietly when the window is closed so the tray keeps running
+/// without error spam.
 struct WebviewChannel(tauri::AppHandle);
 
 impl EventChannel for WebviewChannel {
@@ -74,12 +86,68 @@ impl EventChannel for WebviewChannel {
     }
 
     fn emit(&self, event: &ChannelEvent) {
+        if !self.is_open() {
+            return;
+        }
         if let Err(error) = self.0.emit_to(MAIN_WINDOW, EVENT_CHANNEL, event) {
             eprintln!(
                 "collide: could not send `{}` to the window: {error}",
                 event.method
             );
         }
+    }
+}
+
+/// Event channel wrapper that also nudges the tray refresh loop on Queue or run changes, even when the window is
+/// destroyed.
+struct TrayAwareChannel {
+    inner: Arc<dyn EventChannel>,
+    tray_tx: mpsc::SyncSender<()>,
+}
+
+impl EventChannel for TrayAwareChannel {
+    fn is_open(&self) -> bool {
+        self.inner.is_open()
+    }
+
+    fn emit(&self, event: &ChannelEvent) {
+        let should_refresh = event.method == "queue.changed"
+            || (event.method == CONNECTION_EVENT && event.params["state"] == "back")
+            || (event.method == "daemon.event"
+                && matches!(
+                    event.params["body"]["event"].as_str(),
+                    Some(
+                        "run.transition"
+                            | "phase.transition"
+                            | "permission.requested"
+                            | "permission.answered"
+                            | "ask_human.asked"
+                            | "ask_human.answered"
+                    )
+                ));
+        if should_refresh {
+            let _ = self.tray_tx.try_send(());
+        }
+        self.inner.emit(event);
+    }
+}
+
+/// Updates the shared notification dispatcher, persists preferences atomically, and triggers a tray rebuild.
+struct TrayNotificationSink {
+    dispatcher: Arc<NotificationDispatcher>,
+    config_path: PathBuf,
+    tray_tx: mpsc::SyncSender<()>,
+}
+
+impl NotificationSink for TrayNotificationSink {
+    fn set_notifications(&mut self, config: NotificationConfig) -> Result<(), String> {
+        let mut next = config;
+        // Preserve any externally configured webhook; the window cannot read or overwrite webhook secrets.
+        next.webhook = self.dispatcher.config().webhook;
+        save_notification_config(&self.config_path, &next)?;
+        self.dispatcher.update_config(next);
+        let _ = self.tray_tx.try_send(());
+        Ok(())
     }
 }
 
@@ -194,6 +262,9 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let defaults = MenuItemBuilder::with_id(START_WITH_DEFAULTS, START_WITH_DEFAULTS_LABEL)
         .accelerator(START_WITH_DEFAULTS_KEY)
         .build(app)?;
+    let quit = MenuItemBuilder::with_id(APP_QUIT_ID, "Quit Collide")
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
     let application = Submenu::with_items(
         app,
         "Collide",
@@ -206,7 +277,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &quit,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -241,6 +312,7 @@ fn build_shell(
     access: Arc<DaemonAccess>,
     picker: Box<dyn FolderPicker>,
     saver: Box<dyn FileSaver>,
+    notifications: Box<dyn NotificationSink>,
     secrets: Arc<dyn SecretStore>,
     log: Log,
 ) -> Shell {
@@ -261,6 +333,7 @@ fn build_shell(
     )
     .with_picker(picker)
     .with_saver(saver)
+    .with_notifications(notifications)
     .with_terminals(Terminals::new(
         Arc::clone(&access),
         Arc::clone(&asks_channel),
@@ -314,6 +387,250 @@ fn window_gone<R: tauri::Runtime>(from: &impl Manager<R>) {
 /// How long the event pump waits before it connects again when the stream ends.
 const EVENT_RETRY: Duration = Duration::from_secs(1);
 
+/// How often the tray refreshes its cache countdown even without daemon events.
+const TRAY_TICK: Duration = Duration::from_secs(30);
+
+/// Timeout for daemon calls made from the tray thread (refresh and stop run).
+const TRAY_CALL_WAIT: Duration = Duration::from_secs(5);
+
+/// Holds the tray icon handle and latest snapshot so menu clicks can resolve a Queue item's run id.
+struct TrayState {
+    latest: Mutex<TraySnapshot>,
+    access: Arc<DaemonAccess>,
+    refresh_tx: mpsc::SyncSender<()>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Builds a native Tauri tray menu from the pure [`TrayMenuModel`].
+fn build_tauri_tray_menu(
+    app: &tauri::AppHandle,
+    model: &TrayMenuModel,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let status = MenuItemBuilder::with_id("tray:status", &model.status_line)
+        .enabled(false)
+        .build(app)?;
+    let cache = MenuItemBuilder::with_id("tray:cache", &model.cache_line)
+        .enabled(false)
+        .build(app)?;
+    let menu = Menu::new(app)?;
+    menu.append(&status)?;
+    menu.append(&cache)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    for entry in &model.items {
+        let item = MenuItemBuilder::with_id(&entry.id, &entry.label).build(app)?;
+        menu.append(&item)?;
+    }
+    if model.hidden_items > 0 {
+        let more = MenuItemBuilder::with_id(
+            "tray:more-items",
+            format!("+ {} more in Queue", model.hidden_items),
+        )
+        .enabled(false)
+        .build(app)?;
+        menu.append(&more)?;
+    }
+    if !model.items.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    let open = MenuItemBuilder::with_id(OPEN_WINDOW_ID, "Open Collide").build(app)?;
+    menu.append(&open)?;
+    if !model.runs.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        for entry in &model.runs {
+            let item = MenuItemBuilder::with_id(&entry.id, &entry.label).build(app)?;
+            menu.append(&item)?;
+        }
+        if model.hidden_runs > 0 {
+            let more = MenuItemBuilder::with_id(
+                "tray:more-runs",
+                format!("+ {} more live runs", model.hidden_runs),
+            )
+            .enabled(false)
+            .build(app)?;
+            menu.append(&more)?;
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let quit = MenuItemBuilder::with_id(QUIT_ID, "Quit Collide").build(app)?;
+    menu.append(&quit)?;
+    Ok(menu)
+}
+
+/// Switches the macOS activation policy between Regular (Dock icon visible) and Accessory (menu bar only).
+#[cfg(target_os = "macos")]
+fn set_dock_visible(app: &tauri::AppHandle, visible: bool) {
+    let policy = if should_use_accessory_policy(visible) {
+        tauri::ActivationPolicy::Accessory
+    } else {
+        tauri::ActivationPolicy::Regular
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_visible(_app: &tauri::AppHandle, _visible: bool) {}
+
+/// Shows and focuses the main window, rebuilding its destroyed webview when needed.
+fn open_main_window(app: &tauri::AppHandle, item_id: Option<&str>, run_id: Option<&str>) {
+    set_dock_visible(app, true);
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        if item_id.is_some() || run_id.is_some() {
+            let event = ChannelEvent {
+                method: OPEN_ITEM_EVENT.to_string(),
+                params: serde_json::json!({ "item": item_id, "run": run_id }),
+            };
+            let _ = app.emit_to(MAIN_WINDOW, EVENT_CHANNEL, event);
+        }
+        return;
+    }
+    let hash = open_window_hash(item_id, run_id);
+    let url = format!("index.html{hash}");
+    let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App(url.into()))
+        .title("Collide")
+        .inner_size(1280.0, 900.0)
+        .disable_drag_drop_handler();
+    match builder.build() {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(error) => eprintln!("collide: could not open main window: {error}"),
+    }
+}
+
+/// Handles a parsed tray (or app quit) action.
+fn handle_tray_action(app: &tauri::AppHandle, action: TrayAction) {
+    match action {
+        TrayAction::Quit => app.exit(0),
+        TrayAction::OpenWindow => open_main_window(app, None, None),
+        TrayAction::OpenItem(item_id) => {
+            let run_id = app.try_state::<Arc<TrayState>>().and_then(|state| {
+                let snap = state.latest.lock().ok()?;
+                let item = snap.queue.iter().find(|i| i.id == item_id)?;
+                item.run
+                    .clone()
+                    .or_else(|| find_run_for_item(item, &snap.live_runs).map(|r| r.id.clone()))
+            });
+            open_main_window(app, Some(&item_id), run_id.as_deref());
+        }
+        TrayAction::StopRun(run_id) => {
+            let Some(state) = app.try_state::<Arc<TrayState>>() else {
+                return;
+            };
+            let access = Arc::clone(&state.access);
+            let refresh_tx = state.refresh_tx.clone();
+            let _ = thread::Builder::new()
+                .name("collide-tray-stop".into())
+                .spawn(move || {
+                    match access.connect() {
+                        Ok(mut client) => {
+                            let params = RunStopParams {
+                                run: run_id.clone(),
+                                grace_secs: None,
+                            };
+                            if let Err(error) =
+                                client.call::<_, Value>("run.stop", &params, Some(TRAY_CALL_WAIT))
+                            {
+                                eprintln!("collide: could not stop run {run_id}: {error}");
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("collide: could not connect to stop run {run_id}: {error}");
+                        }
+                    }
+                    let _ = refresh_tx.try_send(());
+                });
+        }
+    }
+}
+
+/// Queries the daemon for the current Queue items and live runs without requiring an open webview.
+fn fetch_tray_data(access: &DaemonAccess) -> Option<(Vec<QueueItem>, Vec<RunSummary>)> {
+    let mut client = access.connect().ok()?;
+    let queue_res: QueueListResult = client
+        .call(
+            "queue.list",
+            &QueueListParams {
+                board: None,
+                run: None,
+                kinds: Vec::new(),
+            },
+            Some(TRAY_CALL_WAIT),
+        )
+        .ok()?;
+    let runs_res: RunListResult = client
+        .call(
+            "run.list",
+            &RunListParams {
+                board: None,
+                scope: RunScope::Live,
+                task: None,
+                limit: None,
+                cursor: None,
+            },
+            Some(TRAY_CALL_WAIT),
+        )
+        .ok()?;
+    Some((queue_res.items, runs_res.runs))
+}
+
+/// Runs the background loop that refreshes the tray badge, countdown, menu, and opt-in notifications.
+fn run_tray_loop(
+    app: tauri::AppHandle,
+    tray: TrayIcon<tauri::Wry>,
+    tray_state: Arc<TrayState>,
+    dispatcher: Arc<NotificationDispatcher>,
+    rx: mpsc::Receiver<()>,
+) {
+    let mut notifier = QueueNotifier::new(Arc::clone(&dispatcher));
+    let mut refresh = || {
+        let Some((queue, live_runs)) = fetch_tray_data(&tray_state.access) else {
+            return;
+        };
+        let cfg = dispatcher.config();
+        let _ = notifier.on_snapshot(&queue, &live_runs, now_ms());
+        let snapshot = TraySnapshot {
+            queue,
+            live_runs,
+            show_task_titles: cfg.show_task_titles,
+        };
+        let model = build_tray_menu(&snapshot);
+        if let Ok(mut latest) = tray_state.latest.lock() {
+            *latest = snapshot;
+        }
+        let app_for_main = app.clone();
+        let tray_for_main = tray.clone();
+        let _ = app.run_on_main_thread(move || {
+            let title = if model.badge.is_empty() {
+                None
+            } else {
+                Some(model.badge.as_str())
+            };
+            let _ = tray_for_main.set_title(title);
+            let _ = tray_for_main.set_tooltip(Some(model.tooltip.as_str()));
+            match build_tauri_tray_menu(&app_for_main, &model) {
+                Ok(menu) => {
+                    let _ = tray_for_main.set_menu(Some(menu));
+                }
+                Err(error) => eprintln!("collide: could not update tray menu: {error}"),
+            }
+        });
+    };
+    refresh();
+    while let Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(TRAY_TICK) {
+        // Drain queued nudges so bursts collapse into one refresh.
+        while rx.try_recv().is_ok() {}
+        refresh();
+    }
+}
+
 /// The commands the webview may call. A dev-drive build adds the one the page answers the drive with.
 #[cfg(feature = "dev-drive")]
 fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
@@ -326,15 +643,73 @@ fn commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .menu(build_menu)
         .on_menu_event(|app, event| {
-            on_menu_event(event.id().as_ref(), &WebviewReloader(app.clone()));
+            let id = event.id().as_ref();
+            if let Some(action) = parse_tray_action(id) {
+                handle_tray_action(app, action);
+                return;
+            }
+            on_menu_event(id, &WebviewReloader(app.clone()));
         })
         .setup(|app| {
-            let channel: Arc<dyn EventChannel> = Arc::new(WebviewChannel(app.handle().clone()));
+            let webview_channel: Arc<dyn EventChannel> =
+                Arc::new(WebviewChannel(app.handle().clone()));
+            let (tray_tx, tray_rx) = mpsc::sync_channel::<()>(1);
+            let channel: Arc<dyn EventChannel> = Arc::new(TrayAwareChannel {
+                inner: webview_channel,
+                tray_tx: tray_tx.clone(),
+            });
             let (access, distro) = daemon_access()?;
+            let root = std::env::var(ROOT_ENV).ok();
+            let home = std::env::var("HOME").ok();
+            let paths = DaemonPaths::from_env(root.as_deref(), home.as_deref())?;
+            let config_dir = paths.log_file.parent().unwrap_or(&paths.store_dir);
+            let config_path = notification_config_path(config_dir);
+            let initial_config = load_notification_config(&config_path);
+            let dispatcher = Arc::new(NotificationDispatcher::new(
+                initial_config,
+                Arc::new(OsNotifier),
+                None,
+                Arc::new(|msg| eprintln!("collide: {msg}")),
+            ));
+            let tray_state = Arc::new(TrayState {
+                latest: Mutex::new(TraySnapshot::default()),
+                access: Arc::clone(&access),
+                refresh_tx: tray_tx.clone(),
+            });
+            app.manage(Arc::clone(&tray_state));
+
+            let initial_model = build_tray_menu(&TraySnapshot::default());
+            let initial_menu = build_tauri_tray_menu(app.handle(), &initial_model)?;
+            let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
+                .menu(&initial_menu)
+                .tooltip(&initial_model.tooltip)
+                .on_menu_event(|app, event| {
+                    if let Some(action) = parse_tray_action(event.id().as_ref()) {
+                        handle_tray_action(app, action);
+                    }
+                });
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let tray = tray_builder.build(app)?;
+            let tray_app = app.handle().clone();
+            let tray_loop_state = Arc::clone(&tray_state);
+            let tray_dispatcher = Arc::clone(&dispatcher);
+            thread::Builder::new()
+                .name("collide-tray".into())
+                .spawn(move || {
+                    run_tray_loop(tray_app, tray, tray_loop_state, tray_dispatcher, tray_rx);
+                })?;
+
+            let notification_sink = TrayNotificationSink {
+                dispatcher,
+                config_path,
+                tray_tx,
+            };
             let shell_access = Arc::clone(&access);
             let shell_channel = Arc::clone(&channel);
             let picker = DialogPicker {
@@ -352,6 +727,7 @@ pub fn run() {
                     shell_access,
                     Box::new(picker),
                     Box::new(saver),
+                    Box::new(notification_sink),
                     secrets,
                     stderr_log(),
                 )
@@ -384,10 +760,11 @@ pub fn run() {
                 })?;
             Ok(())
         })
-        // The page that was going to answer the endpoint's calls is gone when the window closes or reloads.
+        // Closing the window destroys the webview; hide the Dock icon on macOS while only the tray lives.
         .on_window_event(|window, event| {
             if window.label() == MAIN_WINDOW && matches!(event, tauri::WindowEvent::Destroyed) {
                 window_gone(window);
+                set_dock_visible(window.app_handle(), false);
             }
         })
         .on_page_load(|webview, payload| {
@@ -397,6 +774,21 @@ pub fn run() {
             }
         })
         .invoke_handler(commands())
-        .run(tauri::generate_context!())
-        .expect("error while running Collide");
+        .build(tauri::generate_context!())
+        .expect("error while building Collide");
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { api, code, .. } => {
+            if should_prevent_exit(code) {
+                api.prevent_exit();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } if !has_visible_windows => {
+            open_main_window(app, None, None);
+        }
+        _ => {}
+    });
 }

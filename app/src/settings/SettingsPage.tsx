@@ -18,7 +18,7 @@ import { AppearanceChoice } from './AppearanceChoice.tsx'
 import { DaemonLogTab } from './DaemonLogTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { HostsTab } from './HostsTab.tsx'
-import { NotificationsTab } from './NotificationsTab.tsx'
+import { NOTIFICATION_EVENTS, NotificationsTab, type NotificationPrefs } from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
@@ -173,7 +173,21 @@ export function SettingsPage({
               <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
             </TabsContent>
             <TabsContent value="notifications">
-              <NotificationsTab />
+              <NotificationsTab
+                onChange={(prefs: NotificationPrefs) => {
+                  const events = NOTIFICATION_EVENTS.filter((ev) => prefs.events[ev.key]).map((ev) => ev.key)
+                  void owner
+                    .rpc('shell.set_notifications', {
+                      enabled: prefs.enabled,
+                      os_native: prefs.osNative,
+                      show_task_titles: prefs.showTaskTitles,
+                      events,
+                    })
+                    .catch(() => {
+                      // Non-shell owners (browser preview, unit tests) do not expose a tray notifier.
+                    })
+                }}
+              />
             </TabsContent>
             <TabsContent value="power">
               <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>

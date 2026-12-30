@@ -46,6 +46,7 @@ export const NOTIFICATION_EVENTS: readonly {
 export interface NotificationPrefs {
   readonly enabled: boolean
   readonly osNative: boolean
+  readonly showTaskTitles: boolean
   readonly events: Readonly<Record<NotificationEventKey, boolean>>
   readonly webhookUrl: string
   readonly webhookHeader: string
@@ -55,6 +56,7 @@ export function defaultNotificationPrefs(): NotificationPrefs {
   return {
     enabled: false,
     osNative: true,
+    showTaskTitles: false,
     events: {
       needs_human_input: true,
       cache_expiring: true,
@@ -80,6 +82,7 @@ export function readNotificationPrefs(storage?: Pick<Storage, 'getItem'> | null)
     return {
       enabled: parsed.enabled === true,
       osNative: parsed.osNative !== false,
+      showTaskTitles: parsed.showTaskTitles === true,
       events: { ...base.events, ...(parsed.events ?? {}) },
       webhookUrl: typeof parsed.webhookUrl === 'string' ? parsed.webhookUrl : '',
       webhookHeader: typeof parsed.webhookHeader === 'string' ? parsed.webhookHeader : base.webhookHeader,
@@ -163,6 +166,21 @@ export function NotificationsTab({ initialPrefs, onChange }: NotificationsTabPro
             onChange={(e) => apply({ ...prefs, osNative: e.target.checked })}
           />
           <span>Native desktop notifications (OS notification center)</span>
+        </label>
+
+        <label className="flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={prefs.showTaskTitles}
+            onChange={(e) => apply({ ...prefs, showTaskTitles: e.target.checked })}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="block font-medium">Show task titles in notifications and the menu bar</span>
+            <span className="block text-xs text-muted-foreground">
+              Off by default. Task titles can come from outside authors and notifications appear on the lock screen.
+            </span>
+          </span>
         </label>
 
         <fieldset aria-label="Notification triggers" className="flex flex-col gap-2 rounded-md border p-3">

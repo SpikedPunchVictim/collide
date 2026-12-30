@@ -16,6 +16,7 @@ describe('NotificationsTab settings (optional, cross-OS)', () => {
     const defaults = defaultNotificationPrefs()
     expect(defaults.enabled).toBe(false)
     expect(defaults.osNative).toBe(true)
+    expect(defaults.showTaskTitles).toBe(false)
 
     const bag = new Map<string, string>()
     const store = {
@@ -41,6 +42,7 @@ describe('NotificationsTab settings (optional, cross-OS)', () => {
   test('renders opt-in toggle, all five event triggers, and webhook controls inside Settings', () => {
     const html = renderToString(<NotificationsTab />)
     expect(html).toContain('Enable notifications')
+    expect(html).toContain('Show task titles in notifications and the menu bar')
     expect(html).toContain('off by default')
     expect(html).toContain('Needs human input')
     expect(html).toContain('Prompt cache expiring soon')

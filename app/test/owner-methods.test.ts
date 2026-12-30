@@ -44,6 +44,7 @@ test('the shell methods are the ones the shell answers, and all of them start wi
     'shell.pick_folder': 'PICK_FOLDER',
     'shell.save_file': 'SAVE_FILE',
     'shell.set_defaults': 'SET_DEFAULTS',
+    'shell.set_notifications': 'SET_NOTIFICATIONS',
   }
   expect(Object.keys(SHELL_METHODS)).toEqual(Object.keys(constants))
   for (const [name, constant] of Object.entries(constants)) {

@@ -161,4 +161,17 @@ export const SHELL_METHODS = {
    * and the fake owner answer it too.
    */
   'shell.set_defaults': call<{ defaults: boolean }, G.AckOutput>(),
+  /**
+   * Updates the shell's opt-in notification preferences (`ts-0415-he`). Notifications start off (`enabled: false`),
+   * and task titles stay off (`show_task_titles: false`) until the person turns them on.
+   */
+  'shell.set_notifications': call<
+    {
+      enabled: boolean
+      os_native: boolean
+      show_task_titles: boolean
+      events: readonly string[]
+    },
+    G.AckOutput
+  >(),
 }

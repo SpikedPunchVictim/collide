@@ -1242,3 +1242,61 @@ fn the_disk_calls_do_not_hold_the_shells_thread() {
         assert!(matches!(begun, Begun::Pending(_)), "{method}: {begun:?}");
     }
 }
+
+// ---- shell.set_notifications (ts-0415-he) -------------------------------------------------------------------
+
+#[test]
+fn shell_set_notifications_updates_the_sink_and_does_not_forward() {
+    struct RecordingSink {
+        seen: std::sync::Arc<std::sync::Mutex<Vec<collide_host::notifications::NotificationConfig>>>,
+    }
+    impl collide_app::shell::NotificationSink for RecordingSink {
+        fn set_notifications(
+            &mut self,
+            config: collide_host::notifications::NotificationConfig,
+        ) -> Result<(), String> {
+            self.seen.lock().unwrap().push(config);
+            Ok(())
+        }
+    }
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (shell_base, link, _) = shell();
+    let mut shell = shell_base.with_notifications(Box::new(RecordingSink {
+        seen: std::sync::Arc::clone(&seen),
+    }));
+    assert_eq!(
+        shell.rpc(
+            "shell.set_notifications",
+            Some(json!({
+                "enabled": true,
+                "os_native": true,
+                "events": ["needs_human_input", "ready_to_review"]
+            }))
+        ),
+        Ok(json!({}))
+    );
+    let recorded = seen.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].enabled);
+    assert!(recorded[0].os_native);
+    assert!(!recorded[0].show_task_titles, "task titles stay off unless opted in");
+    assert_eq!(recorded[0].events.len(), 2);
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
+
+#[test]
+fn shell_set_notifications_refuses_unknown_or_invalid_params() {
+    let (mut shell, link, _) = shell();
+    for params in [
+        None,
+        Some(json!({})),
+        Some(json!({ "enabled": true, "os_native": true, "token": "secret" })),
+        Some(json!({ "enabled": "yes", "os_native": true })),
+        Some(json!({ "enabled": true, "os_native": true, "webhook": { "url": "https://x.test" } })),
+    ] {
+        let error = failure(shell.rpc("shell.set_notifications", params.clone()));
+        assert_eq!(error.code, code::INVALID_PARAMS, "{params:?}");
+    }
+    assert!(link.calls().is_empty(), "{:?}", link.calls());
+}
