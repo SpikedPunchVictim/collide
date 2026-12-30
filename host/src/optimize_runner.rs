@@ -228,7 +228,7 @@ fn row_matches(row: &ToolCallRow, step: &str, tool_filter: Option<&str>) -> bool
     if name == step {
         return true;
     }
-    if step.starts_with("Bash · ") {
+    if step == "Bash" || step.starts_with("Bash · ") {
         return false;
     }
     if let Some(tool) = tool_filter {

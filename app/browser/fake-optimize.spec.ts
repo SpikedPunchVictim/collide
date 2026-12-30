@@ -170,3 +170,23 @@ test('Optimize handles run.optimize_done arriving before run.optimize resolves',
   await expect(dialog.getByText('claude was not found on PATH')).toBeVisible()
   await expect(dialog.getByText(/Researching/)).toHaveCount(0)
 })
+
+test('Optimize cancels a pending run.optimize when closed while starting', async ({ openFake }) => {
+  const page = await openFake('run-calls')
+  await showOverview(page)
+
+  const dialog = await openOptimize(page)
+  await page.evaluate(() => window.collideFake.hold('run.optimize'))
+  await dialog.getByRole('button', { name: 'Start research' }).click()
+  await expect(dialog.getByText(/Researching/)).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize').length)).toBe(1)
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await page.evaluate(() => window.collideFake.callsTo('run.optimize_cancel'))).toEqual([])
+
+  await page.evaluate(() => window.collideFake.release('run.optimize'))
+  await expect
+    .poll(() => page.evaluate(() => window.collideFake.callsTo('run.optimize_cancel')))
+    .toEqual([{ optimize_id: 'opt-1' }])
+})

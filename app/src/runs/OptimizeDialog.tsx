@@ -40,9 +40,20 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   phaseRef.current = state
   // Buffer outcomes that arrive while run.optimize is still awaiting its RPC response.
   const earlyOutcomes = useRef<Map<string, OptimizeOutcome>>(new Map())
+  const mountedRef = useRef(true)
+  const activeRequestRef = useRef(0)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      activeRequestRef.current += 1
+    }
+  }, [])
 
   useEffect(() => {
     // Always reset the two lift checkboxes when opened for a new step/run.
+    activeRequestRef.current += 1
     earlyOutcomes.current.clear()
     const next = initialOptimizePhase()
     phaseRef.current = next
@@ -81,6 +92,7 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   const start = async () => {
     if (state.kind !== 'form') return
     const form = state.form
+    const requestId = ++activeRequestRef.current
     earlyOutcomes.current.clear()
     const starting: OptimizePhase = { kind: 'starting', form }
     phaseRef.current = starting
@@ -96,6 +108,10 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
         no_time_limit: form.noTimeLimit,
         web_search: form.webSearch,
       })
+      if (!mountedRef.current || activeRequestRef.current !== requestId) {
+        void owner.rpc('run.optimize_cancel', { optimize_id: started.optimize_id }).catch(() => {})
+        return
+      }
       const buffered = earlyOutcomes.current.get(started.optimize_id)
       earlyOutcomes.current.delete(started.optimize_id)
       const next: OptimizePhase =
@@ -103,6 +119,9 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
       phaseRef.current = next
       setState(next)
     } catch (failure) {
+      if (!mountedRef.current || activeRequestRef.current !== requestId) {
+        return
+      }
       earlyOutcomes.current.clear()
       const next: OptimizePhase = { kind: 'form', form, error: toOwnerError(failure).message }
       phaseRef.current = next
@@ -111,11 +130,19 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   }
 
   const cancel = async () => {
-    if (state.kind !== 'running') {
+    const current = phaseRef.current
+    if (current.kind === 'starting') {
+      activeRequestRef.current += 1
+      earlyOutcomes.current.clear()
       onClose()
       return
     }
-    const id = state.started.optimize_id
+    if (current.kind !== 'running') {
+      onClose()
+      return
+    }
+    const id = current.started.optimize_id
+    activeRequestRef.current += 1
     try {
       await owner.rpc('run.optimize_cancel', { optimize_id: id })
     } catch {
@@ -125,6 +152,7 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
   }
 
   const reopen = () => {
+    activeRequestRef.current += 1
     earlyOutcomes.current.clear()
     const next: OptimizePhase = { kind: 'form', form: initialOptimizeForm(), error: null }
     phaseRef.current = next
@@ -240,7 +268,7 @@ export function OptimizeDialog({ owner, board, run, phase, row, onClose }: Optim
         <CardFooter className="justify-end gap-2 border-t">
           {state.kind === 'form' || state.kind === 'starting' ? (
             <>
-              <Button variant="outline" onClick={onClose}>
+              <Button variant="outline" onClick={() => void cancel()}>
                 Cancel
               </Button>
               <Button disabled={state.kind === 'starting'} onClick={() => void start()}>

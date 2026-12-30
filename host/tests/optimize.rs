@@ -377,3 +377,37 @@ fn build_step_facts_keeps_specific_bash_row_isolated_from_other_bash_rows() {
     assert!(prompt.contains("- cargo test"), "missing cargo command: {prompt}");
     assert!(!prompt.contains("pnpm"), "pnpm row leaked into cargo prompt: {prompt}");
 }
+
+#[test]
+fn build_step_facts_keeps_uncommanded_bash_row_isolated_from_named_bash_rows() {
+    let calls = vec![
+        ToolCallRow {
+            phase: "implement".into(),
+            call_id: "c1".into(),
+            tool: Some("Bash".into()),
+            command: None,
+            started_ms: 1000,
+            ended_ms: Some(5_000),
+            failed: false,
+            refused: false,
+        },
+        ToolCallRow {
+            phase: "implement".into(),
+            call_id: "c2".into(),
+            tool: Some("Bash".into()),
+            command: Some("cargo test".into()),
+            started_ms: 6_000,
+            ended_ms: Some(16_000),
+            failed: true,
+            refused: false,
+        },
+    ];
+    let (facts, prompt) =
+        build_step_facts("r-1", Some("implement"), "Bash", Some("Bash"), &calls, &[]);
+    assert!(
+        facts.contains("1 call in r-1's phase implement, 4.0 s in all (28% of tool time), slowest 4.0 s, 0 errors."),
+        "unexpected facts: {facts}"
+    );
+    assert!(!prompt.contains("cargo"), "named Bash row leaked into uncommanded Bash prompt: {prompt}");
+    assert!(!facts.contains("cargo"), "named Bash row leaked into uncommanded Bash facts: {facts}");
+}
