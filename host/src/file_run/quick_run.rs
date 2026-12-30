@@ -45,7 +45,8 @@ use collide_core::board::BoardProfiles;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::engine::{
     check_start_refusals, check_task_accepts, eval_workflow_when, lifecycle_when_vars, lookup_role,
-    matching_point_bindings, resolve_start, root_start_warning, workflow_task_ref,
+    matching_before_status_bindings, matching_point_bindings, op_target_status, resolve_start,
+    root_start_warning, workflow_task_ref,
 };
 use collide_core::item::Category;
 use collide_core::owner::{
@@ -579,11 +580,15 @@ impl FileRuns {
         }
 
         let mut tasks = Vec::with_capacity(params.tasks.len());
+        let mut task_schemas = Vec::new();
         for key in &params.tasks {
             match self.task_now(&params.board, key) {
                 Ok(task) => {
                     let source = scratch::split_id(key).0.unwrap_or(scratch::SOURCE);
                     let declared = self.declared_of(&params.board, key).ok();
+                    if let Some(declared) = declared.as_ref() {
+                        task_schemas.push((task.kind.clone(), declared.clone()));
+                    }
                     let mut reasons = Vec::new();
                     if let Some(existing) = self.live_run_for(&params.board, key) {
                         reasons.push(format!("{key} already has a live run ({existing})"));
@@ -681,6 +686,7 @@ impl FileRuns {
                 &packs_map,
                 resolved_profile.as_ref(),
                 &implementations,
+                &task_schemas,
             );
         let mut dev_packs = profile_ctx.dev_packs.clone();
         for pinned in &extra_packs {
@@ -733,6 +739,7 @@ impl FileRuns {
 
     /// Collects flagged user hooks per runnable Claude phase, the redirected model endpoint host (if any),
     /// whether any runnable phase uses `claude`, and the pack names referenced by the workflow.
+    #[allow(clippy::too_many_arguments)]
     fn preview_hooks_and_endpoint(
         &self,
         workflow: &Workflow,
@@ -741,6 +748,7 @@ impl FileRuns {
         packs: &BTreeMap<String, PackManifest>,
         resolved_profile: Option<&ResolvedProfile>,
         implementations: &BTreeMap<String, String>,
+        task_schemas: &[(Option<String>, InitializeResult)],
     ) -> (Vec<PreviewHook>, Option<String>, bool, BTreeSet<String>) {
         let profile = resolved_profile.map(|p| &p.profile);
         let default_pack = workflow_pack.unwrap_or("collide");
@@ -760,6 +768,30 @@ impl FileRuns {
         for spec in implementations.values() {
             if let Some((pack, _)) = spec.split_once('/') {
                 used_packs.insert(pack.to_string());
+            }
+        }
+        for op in workflow.on_start.iter().chain(&workflow.on_end) {
+            let mut categories = Vec::new();
+            for (kind, declared) in task_schemas {
+                if let Some(target) = op_target_status(op, kind.as_deref(), declared)
+                    && !categories.contains(&target.category)
+                {
+                    categories.push(target.category);
+                }
+            }
+            if task_schemas.is_empty()
+                && let Some(category) = op
+                    .args
+                    .get("category")
+                    .and_then(|val| Category::deserialize(val).ok())
+            {
+                categories.push(category);
+            }
+            for category in categories {
+                for (pack_name, _, _, _) in matching_before_status_bindings(&enabled_packs, category)
+                {
+                    used_packs.insert(pack_name.to_string());
+                }
             }
         }
         let mut loaded_user_config: Option<

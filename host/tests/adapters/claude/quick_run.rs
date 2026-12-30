@@ -3798,3 +3798,142 @@ fn run_preview_flags_dev_pack_for_gates_and_phase_bindings() {
     let off_gate: RunPreviewResult = call(&mut fx, "run.preview", &off_gate_params);
     assert!(!off_gate.badges.contains(&PreviewBadge::DevPack));
 }
+
+#[test]
+fn run_preview_flags_dev_pack_for_task_before_status_bindings() {
+    use collide_core::owner::PreviewBadge;
+
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+    let config_dir = fx.root.path().join("home/.config/collide");
+    let user_profiles = config_dir.join("profiles");
+    let board_config_dir = config_dir.join(format!("boards/{board}"));
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::create_dir_all(&board_config_dir).unwrap();
+    let trust =
+        collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+
+    let write_dev_pack = |name: &str, match_line: &str| {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("check.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\nprintf '{\"status\":\"ok\"}' > \"$COLLIDE_RESULT\"\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        crate::common::make_executable(&script).unwrap();
+        fs::write(
+            dir.join("pack.yaml"),
+            format!(
+                "apiVersion: collide/v0\n\
+                 name: {name}\n\
+                 version: 1.0.0\n\
+                 bindings:\n\
+                 \x20 - point: task.before_status\n\
+                 {match_line}\
+                 \x20   script: check.sh\n"
+            ),
+        )
+        .unwrap();
+        trust.trust_dev(&dir, &[]).unwrap();
+        dir
+    };
+
+    let dev_active = write_dev_pack("devactive", "    match: [active]\n");
+    let dev_review = write_dev_pack("devreview", "    match: [review]\n");
+    let dev_any = write_dev_pack("devany", "");
+    let dev_done = write_dev_pack("devdone", "    match: [done]\n");
+
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!(
+            "packs:\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n\
+             \x20 - source: dev:{}\n",
+            dev_active.display(),
+            dev_review.display(),
+            dev_any.display(),
+            dev_done.display(),
+        ),
+    )
+    .unwrap();
+
+    // Baseline: non-dev workflow with no enabled dev pack has no DevPack badge.
+    let baseline: RunPreviewResult =
+        call(&mut fx, "run.preview", &start_params(&board, &[&key], None));
+    assert!(!baseline.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack matching only a non-targeted category (`done`) does not trigger DevPack.
+    fs::write(
+        user_profiles.join("with-done.yaml"),
+        "packs: { on: [devdone] }\n",
+    )
+    .unwrap();
+    let mut done_params = start_params(&board, &[&key], Some("collide/review"));
+    done_params.profile = Some("with-done".into());
+    let done: RunPreviewResult = call(&mut fx, "run.preview", &done_params);
+    assert!(!done.badges.contains(&PreviewBadge::DevPack));
+
+    // Matching `active` triggers DevPack on `collide/quick` (`on_start`).
+    fs::write(
+        user_profiles.join("with-active.yaml"),
+        "packs: { on: [devactive] }\n",
+    )
+    .unwrap();
+    let mut active_params = start_params(&board, &[&key], None);
+    active_params.profile = Some("with-active".into());
+    let active: RunPreviewResult = call(&mut fx, "run.preview", &active_params);
+    assert!(active.badges.contains(&PreviewBadge::DevPack));
+
+    // Matching `review` triggers DevPack on `collide/review` even though `on_end` is gated by `when: 'outcome == "closed"'`.
+    fs::write(
+        user_profiles.join("with-review.yaml"),
+        "packs: { on: [devreview] }\n",
+    )
+    .unwrap();
+    let mut review_params = start_params(&board, &[&key], Some("collide/review"));
+    review_params.profile = Some("with-review".into());
+    let review: RunPreviewResult = call(&mut fx, "run.preview", &review_params);
+    assert!(review.badges.contains(&PreviewBadge::DevPack));
+
+    // Fallback with no previewed task (no task schema) still parses `op.args.category`.
+    let mut no_task_params = start_params(&board, &[], Some("collide/review"));
+    no_task_params.profile = Some("with-review".into());
+    let no_task: RunPreviewResult = call(&mut fx, "run.preview", &no_task_params);
+    assert!(no_task.badges.contains(&PreviewBadge::DevPack));
+
+    // An unfiltered `task.before_status` binding triggers DevPack on `collide/quick`.
+    fs::write(
+        user_profiles.join("with-any.yaml"),
+        "packs: { on: [devany] }\n",
+    )
+    .unwrap();
+    let mut any_params = start_params(&board, &[&key], None);
+    any_params.profile = Some("with-any".into());
+    let any: RunPreviewResult = call(&mut fx, "run.preview", &any_params);
+    assert!(any.badges.contains(&PreviewBadge::DevPack));
+
+    // A dev pack switched off by the resolved profile does not trigger DevPack.
+    fs::write(board_config_dir.join("packs.yaml"), "on: [devreview]\n").unwrap();
+    trust_the_line(&mut fx, &board);
+    let linked: RunPreviewResult = call(
+        &mut fx,
+        "run.preview",
+        &start_params(&board, &[&key], Some("collide/review")),
+    );
+    assert!(linked.badges.contains(&PreviewBadge::DevPack));
+
+    fs::write(
+        user_profiles.join("off-review.yaml"),
+        "packs: { off: [devreview] }\n",
+    )
+    .unwrap();
+    let mut off_params = start_params(&board, &[&key], Some("collide/review"));
+    off_params.profile = Some("off-review".into());
+    let off: RunPreviewResult = call(&mut fx, "run.preview", &off_params);
+    assert!(!off.badges.contains(&PreviewBadge::DevPack));
+}
