@@ -1,7 +1,7 @@
 ---
 id: ts-0376-wj
 kind: task
-status: ready
+status: active
 title: "Resolve a run's profile"
 owners: []
 links:
