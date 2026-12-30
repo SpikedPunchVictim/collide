@@ -6,9 +6,9 @@
 use crate::adapter::{
     AgentAdapter, ConfigPath, ConfigRoot, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities,
 };
-use crate::agent::ModelRef;
+use crate::agent::{AgentEvent, ModelRef, ToolKind};
 use crate::change::{Actor, ActorKind, Change, FieldDiff, ItemState, Via};
-use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
+use crate::domain::{ArmRef, AskHumanCause, CachedTask, PhaseRun, Run, RunTask, TrustLevel};
 use crate::events::{Event, EventBody, StepKind};
 use crate::hook::{
     HOOK_PROTOCOL, HookInput, HookKind, HookState, HookStatus, HookTask,
@@ -16,7 +16,7 @@ use crate::hook::{
 use crate::item::{Category, OpDecl, StatusDecl};
 use crate::non_empty::NonEmpty;
 use crate::owner::{AnswerKind, QueueItem, QueueKind};
-use crate::pack::{Binding, HookEntry, PackManifest, ProtectedPaths, Role};
+use crate::pack::{Binding, HookEntry, PackManifest, ProtectedPaths, Role, StartAt};
 use crate::points::Point;
 use crate::ports::{HookRequest, HookRunError, HookRunner, ProviderError, TaskProvider};
 use crate::provider::{
@@ -108,6 +108,29 @@ pub struct RunRequest {
     pub profile: Option<String>,
     /// Starts the run at a named phase and round, in an existing workspace (0.7, Adopting).
     pub adoption: Option<Adoption>,
+    /// Experiment arm this run belongs to, if any (0.14). `start: root` is refused for an experiment arm.
+    pub experiment: Option<ArmRef>,
+    /// Per-board `start` override from settings, if any (0.4; revision 22). Checked against the same refusals.
+    pub start_override: Option<StartAt>,
+}
+
+/// Where an agent phase starts, as resolved for the run preview (0.4; revision 22).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseStart {
+    pub phase: String,
+    pub start: StartAt,
+    /// Warning when the phase starts at the person's checkout (the line root).
+    pub warning: Option<String>,
+}
+
+/// A flag raised when a root-started agent issues a file-edit tool call targeting a path at the line root
+/// outside its worktrees (0.4; revision 22).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootEditFlag {
+    pub tool_call_id: String,
+    pub tool: Option<String>,
+    pub path: String,
+    pub message: String,
 }
 
 /// What the run preview shows before anything starts (0.4, 0.11): the implementations a run will use and the model
@@ -117,6 +140,10 @@ pub struct RunPreview {
     pub implementations: ResolvedImplementations,
     /// Role name (`pack/role`) to the model it runs on.
     pub models: BTreeMap<String, ModelRef>,
+    /// Where each agent phase starts, in declaration order (0.4; revision 22).
+    pub starts: Vec<PhaseStart>,
+    /// Preview warnings (e.g. starting at the person's checkout).
+    pub warnings: Vec<String>,
 }
 
 /// A phase that has ended, as the engine is told. `token` is the decision script's answer, when the phase has a
@@ -634,9 +661,11 @@ impl Engine<'_> {
             }
         }
 
-        // Check roles, adapters, capabilities, and collect model refs.
+        // Check roles, adapters, capabilities, start locations, and collect model refs.
         let mut models = BTreeMap::new();
-        for (_phase_name, phase) in workflow.phases.iter() {
+        let mut starts = Vec::new();
+        let mut warnings = Vec::new();
+        for (phase_name, phase) in workflow.phases.iter() {
             let Phase::Agent(agent_phase) = phase else {
                 continue;
             };
@@ -656,6 +685,31 @@ impl Engine<'_> {
                 }
                 continue;
             };
+            let effective_start = resolve_start(workflow, role, request.start_override.as_ref());
+            let start_refusals = check_start_refusals(
+                phase_name,
+                &qualified_role,
+                role,
+                &effective_start,
+                request.start_override.is_some(),
+                agent_phase.sandbox.is_some(),
+                request.experiment.is_some(),
+                &request.tasks,
+            );
+            let start_refused = !start_refusals.is_empty();
+            for message in start_refusals {
+                errors.push(EngineError::Refused { message });
+            }
+            let warning = (!start_refused && effective_start == StartAt::Root)
+                .then(|| root_start_warning(phase_name, workflow));
+            if let Some(w) = &warning {
+                warnings.push(w.clone());
+            }
+            starts.push(PhaseStart {
+                phase: phase_name.to_string(),
+                start: effective_start,
+                warning,
+            });
             let Some(adapter) = self.adapters.get(&role.agent) else {
                 errors.push(EngineError::Refused {
                     message: format!(
@@ -699,6 +753,8 @@ impl Engine<'_> {
         Ok(RunPreview {
             implementations: implementations.expect("present when no errors"),
             models,
+            starts,
+            warnings,
         })
     }
 
@@ -1344,11 +1400,11 @@ fn build_run(request: &RunRequest, preview: &RunPreview, phase: &str, round: u32
         state: RunState::Running {},
         fingerprint: BTreeMap::new(),
         annotations: Vec::new(),
-        experiment: None,
+        experiment: request.experiment.clone(),
     }
 }
 
-fn lookup_role<'a>(
+pub fn lookup_role<'a>(
     role_name: &str,
     workflow_pack: Option<&str>,
     packs: &'a BTreeMap<String, PackManifest>,
@@ -1998,4 +2054,216 @@ pub fn observe_landing(
         unknown_merges,
         queue_items,
     }
+}
+
+/// Resolves the effective start location for an agent role (0.4; revision 22):
+/// per-board override wins over `role.start`, which wins over the workflow default
+/// (`root` when `agentWorktrees: true`, otherwise `workspace`).
+pub fn resolve_start(
+    workflow: &Workflow,
+    role: &Role,
+    board_override: Option<&StartAt>,
+) -> StartAt {
+    if let Some(override_start) = board_override {
+        return override_start.clone();
+    }
+    if let Some(role_start) = &role.start {
+        return role_start.clone();
+    }
+    if workflow.agent_worktrees {
+        StartAt::Root
+    } else {
+        StartAt::Workspace
+    }
+}
+
+/// Resolves a [`StartAt`] to the working directory path on disk.
+pub fn resolve_start_dir(start: &StartAt, line_root: &str, workspace_dir: &str) -> String {
+    match start {
+        StartAt::Root => line_root.to_string(),
+        StartAt::Workspace => workspace_dir.to_string(),
+        StartAt::Folder(folder) => {
+            let trimmed_root = line_root.trim_end_matches('/');
+            format!("{trimmed_root}/{folder}")
+        }
+    }
+}
+
+/// Preview warning emitted when a phase starts at the line root (the person's checkout).
+pub fn root_start_warning(phase_name: &str, workflow: &Workflow) -> String {
+    if workflow.integrate.is_some() || workflow.agent_worktrees {
+        format!(
+            "phase `{phase_name}` starts at the line root (the person's checkout) and may merge into its branch there"
+        )
+    } else {
+        format!("phase `{phase_name}` starts at the line root (the person's checkout)")
+    }
+}
+
+/// Checks every refusal for `start: root` (0.4; revision 22): refused for a `readOnly` role,
+/// a sandbox phase, an experiment arm, and an untrusted author's task — including when `root`
+/// comes from a per-board override.
+#[allow(clippy::too_many_arguments)]
+pub fn check_start_refusals(
+    phase_name: &str,
+    role_name: &str,
+    role: &Role,
+    effective: &StartAt,
+    from_board_override: bool,
+    is_sandbox: bool,
+    is_experiment: bool,
+    tasks: &[CachedTask],
+) -> Vec<String> {
+    if *effective != StartAt::Root {
+        return Vec::new();
+    }
+    let source = if from_board_override {
+        " (from per-board override)"
+    } else {
+        ""
+    };
+    let mut refusals = Vec::new();
+    if role.read_only {
+        refusals.push(format!(
+            "phase `{phase_name}`: `start: root`{source} is refused for `readOnly` role `{role_name}`"
+        ));
+    }
+    if is_sandbox {
+        refusals.push(format!(
+            "phase `{phase_name}`: `start: root`{source} is refused for a sandbox phase"
+        ));
+    }
+    if is_experiment {
+        refusals.push(format!(
+            "phase `{phase_name}`: `start: root`{source} is refused for an experiment arm"
+        ));
+    }
+    for cached in tasks {
+        if cached.provenance.trust == TrustLevel::Untrusted {
+            refusals.push(format!(
+                "phase `{phase_name}`: `start: root`{source} is refused for task `{}` from an untrusted author",
+                cached.task.key
+            ));
+        }
+    }
+    refusals
+}
+
+fn normalize_lexical_path(path: &str) -> String {
+    let is_abs = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if let Some(last) = parts.last() {
+                    if *last != ".." {
+                        parts.pop();
+                    } else if !is_abs {
+                        parts.push("..");
+                    }
+                } else if !is_abs {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    if is_abs {
+        if parts.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/{}", parts.join("/"))
+        }
+    } else {
+        parts.join("/")
+    }
+}
+
+fn resolve_against_root(raw: &str, norm_root: &str) -> String {
+    if raw.starts_with('/') {
+        normalize_lexical_path(raw)
+    } else {
+        let trimmed = norm_root.trim_end_matches('/');
+        normalize_lexical_path(&format!("{trimmed}/{raw}"))
+    }
+}
+
+fn is_path_under(path: &str, dir: &str) -> bool {
+    if dir == "/" {
+        return path.starts_with('/');
+    }
+    path == dir
+        || path
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn edit_paths_from_input(input: &Value) -> Vec<String> {
+    let Some(obj) = input.as_object() else {
+        return Vec::new();
+    };
+    const KEYS: [&str; 9] = [
+        "file_path",
+        "path",
+        "notebook_path",
+        "source",
+        "destination",
+        "old_path",
+        "new_path",
+        "from",
+        "to",
+    ];
+    let mut paths = Vec::new();
+    for key in KEYS {
+        if let Some(val) = obj.get(key).and_then(Value::as_str)
+            && !val.trim().is_empty()
+            && !paths.iter().any(|existing| existing == val)
+        {
+            paths.push(val.to_string());
+        }
+    }
+    paths
+}
+
+/// Checks whether an agent event is a file-edit tool call (`edit`, `delete`, or `move`) targeting
+/// a path inside `root_dir` outside every directory in `worktrees` (0.4; revision 22).
+/// Relative paths are resolved against `root_dir`. Writes made through shell commands escape this flag.
+pub fn flag_root_file_edit(
+    event: &AgentEvent,
+    root_dir: &str,
+    worktrees: &[String],
+) -> Vec<RootEditFlag> {
+    let AgentEvent::ToolCall {
+        id,
+        tool,
+        kind,
+        input: Some(input),
+    } = event
+    else {
+        return Vec::new();
+    };
+    if !matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) {
+        return Vec::new();
+    }
+    let norm_root = normalize_lexical_path(root_dir);
+    let norm_worktrees: Vec<String> = worktrees
+        .iter()
+        .map(|wt| normalize_lexical_path(wt))
+        .collect();
+    let mut flags = Vec::new();
+    for raw_path in edit_paths_from_input(input) {
+        let resolved = resolve_against_root(&raw_path, &norm_root);
+        if is_path_under(&resolved, &norm_root)
+            && !norm_worktrees.iter().any(|wt| is_path_under(&resolved, wt))
+        {
+            flags.push(RootEditFlag {
+                tool_call_id: id.clone(),
+                tool: tool.clone(),
+                path: resolved.clone(),
+                message: format!("phase at root edited `{resolved}` outside its worktrees"),
+            });
+        }
+    }
+    flags
 }

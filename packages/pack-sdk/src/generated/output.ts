@@ -903,6 +903,10 @@ export type ProtectedPaths = string[] | ProtectedPathsAt
  */
 export type ProtectedAt = 'phase-end'
 /**
+ * Where a role's agent starts: `root`, `workspace`, or a relative folder under the line root.
+ */
+export type StartAt = string
+/**
  * `closure:` follows one kind of edge, from a goal task: the prototype board's run order.
  */
 export type Follow = 'depends_on'
@@ -4725,6 +4729,10 @@ export interface Role {
    * sub-flag (`permission_host.deny_message`). A tool that lacks one is refused at launch.
    */
   require?: string[]
+  /**
+   * Where the role's agent starts (0.4; revision 22): `root`, `workspace`, or a relative folder under the line root.
+   */
+  start?: StartAt | null
 }
 /**
  * A budget in US dollars: a run's total (at the total, the run goes to `ask_human` with cause budget), or one
@@ -4803,6 +4811,11 @@ export interface Sort {
 export interface Workflow {
   accepts?: Accepts | null
   /**
+   * Whether this workflow's agents make their own worktrees (0.4; revision 22).
+   * When true, roles start at the line root by default and Collide provisions nothing.
+   */
+  agentWorktrees?: boolean
+  /**
    * What a run of this workflow may do outside the machine (ts-0504-sg). The person approves the list with Start.
    */
   external?: ExternalGrantWire[]
@@ -4821,6 +4834,11 @@ export interface Workflow {
    */
   params?: string[]
   phases: PhaseTable
+  /**
+   * Maximum number of root-started phases that may run concurrently on one line (0.4; revision 22).
+   * Defaults to 1 when omitted.
+   */
+  rootPhases?: number | null
   /**
    * The first phase. The first one declared when this is missing.
    */
@@ -5532,6 +5550,10 @@ export interface RunPreviewResult {
   settings: PreviewSetting[]
   tasks: PreviewTask[]
   user_hooks: PreviewHook[]
+  /**
+   * Warnings about the launch (e.g. a phase starting at the person's checkout; 0.4, revision 22).
+   */
+  warnings?: string[]
   workflow: string
 }
 /**
@@ -5540,6 +5562,10 @@ export interface RunPreviewResult {
 export interface PreviewPhase {
   kind: PhaseKindWire
   name: string
+  /**
+   * Where the phase starts: `root`, `workspace`, or a folder under the line root (0.4; revision 22).
+   */
+  start?: string | null
 }
 export interface PreviewProfile {
   name: string

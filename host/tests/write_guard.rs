@@ -1092,6 +1092,7 @@ fn a_queued_write_whose_version_is_old_becomes_a_conflict_item_and_overwrites_no
 #[test]
 fn a_phase_that_started_at_the_root_does_not_queue_a_write_there() {
     let rig = Rig::new();
+    let head_before = rig.repo.git(&["rev-parse", "HEAD"]);
     rig.daemon().live_phases().started("R-8", &rig.work(), true);
 
     let answer = rig.set_status(SECOND, "active", None);
@@ -1102,6 +1103,22 @@ fn a_phase_that_started_at_the_root_does_not_queue_a_write_there() {
     );
     assert_eq!(rig.status_on_disk(SECOND), "active");
     assert!(rig.queue().is_empty());
+    // At a root with a live phase, the write is committed by `record` in the same step.
+    let head_after = rig.repo.git(&["rev-parse", "HEAD"]);
+    assert_ne!(head_before, head_after, "expected a commit for the root write");
+    let status = rig.repo.git(&["status", "--porcelain"]);
+    assert!(
+        status.trim().is_empty(),
+        "expected clean checkout after root write commit, got: {status}"
+    );
+    let touched = rig
+        .repo
+        .git(&["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]);
+    assert!(
+        touched.lines().any(|line| line == task_file(SECOND)),
+        "expected commit to touch {}, got: {touched}",
+        task_file(SECOND)
+    );
 }
 
 #[test]
@@ -1269,4 +1286,62 @@ fn record_commits_a_persons_write_and_waits_for_a_busy_root() {
         },
     );
     assert!(waiting().files.is_empty());
+}
+
+#[test]
+fn a_second_root_started_phase_waits_until_the_first_ends_or_root_phases_allows_it() {
+    let root = TempRoot::new();
+    let live = LivePhases::new();
+
+    // Default rootPhases = 1: first enters, second waits on the first.
+    assert_eq!(live.try_start_at_root("R-1", root.path(), 1), Ok(()));
+    assert_eq!(
+        live.try_start_at_root("R-2", root.path(), 1),
+        Err(vec!["R-1".to_string()])
+    );
+    assert!(live.has_at_root(root.path()));
+    assert_eq!(live.root_started(root.path()), vec!["R-1".to_string()]);
+
+    // Re-entering for the same run does not block itself.
+    assert_eq!(live.try_start_at_root("R-1", root.path(), 1), Ok(()));
+
+    // Raising rootPhases to 2 lets the second run alongside the first, and blocks a third.
+    assert_eq!(live.try_start_at_root("R-2", root.path(), 2), Ok(()));
+    assert_eq!(
+        live.try_start_at_root("R-3", root.path(), 2),
+        Err(vec!["R-1".to_string(), "R-2".to_string()])
+    );
+
+    // Once R-1 ends, a default rootPhases = 1 slot opens for R-3 (after R-2 ends too).
+    live.ended("R-1");
+    assert_eq!(
+        live.try_start_at_root("R-3", root.path(), 1),
+        Err(vec!["R-2".to_string()])
+    );
+    live.ended("R-2");
+    assert_eq!(live.try_start_at_root("R-3", root.path(), 1), Ok(()));
+}
+
+#[test]
+fn record_touched_retries_while_index_lock_is_held() {
+    let repo = committed_repo();
+    repo.write("note.txt", b"updated\n");
+    let lock_path = repo.work().join(".git/index.lock");
+    fs::write(&lock_path, b"held").unwrap();
+
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(80));
+        let _ = fs::remove_file(&lock_path);
+    });
+
+    let hash = collide_host::record::record_touched(
+        repo.work(),
+        None,
+        &["note.txt".to_string()],
+        "Record during brief index lock",
+    )
+    .expect("record_touched should retry past a brief index.lock");
+    releaser.join().unwrap();
+    assert!(!hash.is_empty());
+    assert!(repo.git(&["status", "--porcelain"]).trim().is_empty());
 }

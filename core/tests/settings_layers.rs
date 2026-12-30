@@ -940,6 +940,7 @@ fn profile_helpers_apply_role_options_packs_and_models() {
         allow_tools: Vec::new(),
         allow_user_skills: Vec::new(),
         allow_user_mcp: Vec::new(),
+        start: None,
     };
     let opts = RoleOptions {
         compact_at: Some(120_000),

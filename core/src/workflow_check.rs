@@ -68,6 +68,8 @@ pub enum WorkflowError {
         key: &'static str,
         name: String,
     },
+    /// `rootPhases:` set to 0.
+    ZeroRootPhases,
 }
 
 impl fmt::Display for WorkflowError {
@@ -133,6 +135,9 @@ impl fmt::Display for WorkflowError {
                     f,
                     "`{key}:` is `{name}`; an implementation is named `pack/name`"
                 )
+            }
+            WorkflowError::ZeroRootPhases => {
+                write!(f, "`rootPhases:` must be at least 1")
             }
         }
     }
@@ -286,6 +291,9 @@ pub fn validate(workflow: &Workflow) -> Result<(), Vec<WorkflowError>> {
                 name: name.clone(),
             });
         }
+    }
+    if workflow.root_phases == Some(0) {
+        errors.push(WorkflowError::ZeroRootPhases);
     }
     for (name, phase) in workflow.phases.iter() {
         check_phase(workflow, name, phase, &mut errors);
@@ -472,6 +480,8 @@ pub fn check_request(
         (workflow.workspace.is_some(), "workspace"),
         (workflow.integrate.is_some(), "integrate"),
         (workflow.landing.is_some(), "landing"),
+        (workflow.agent_worktrees, "agentWorktrees"),
+        (workflow.root_phases.is_some(), "rootPhases"),
         (!workflow.on_start.is_empty(), "on_start"),
         (!workflow.on_end.is_empty(), "on_end"),
     ] {

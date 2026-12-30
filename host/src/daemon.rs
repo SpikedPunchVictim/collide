@@ -1788,6 +1788,8 @@ fn apply_queued(shared: &Shared, write: QueuedWrite) -> Applied {
         Ok(result) => {
             if let Some(commit) = &write.commit {
                 commit_write(shared, &write.checkout, &result, commit);
+            } else if shared.guard.live().has_at_root(&write.checkout) {
+                commit_root_write(shared, &write.checkout, &result, &write.apply.op);
             }
             settled(&result)
         }
@@ -1870,6 +1872,21 @@ fn task_record(
     let commit = record_touched(&root, None, &files, &message)
         .map_err(|error| RpcError::new(code::INTERNAL_ERROR, error.to_string()))?;
     Ok(serde_json::to_value(TaskRecordResult { commit }).expect("a result is JSON"))
+}
+
+/// Commits the files of a task write made at a root with a live root-started phase (0.4; revision 22),
+/// so no uncommitted Collide edit is left for the agent's `git add` or merge to sweep up.
+fn commit_root_write(shared: &Shared, checkout: &Path, result: &ApplyResult, op: &str) {
+    if let ApplyResult::Ok { files, .. } = result
+        && !files.is_empty()
+    {
+        let message = format!("Apply `{op}`");
+        if let Err(error) = record_touched(checkout, None, files, &message) {
+            shared
+                .log
+                .line(&format!("`{message}` was not committed: {error}"));
+        }
+    }
 }
 
 /// Commits exactly the files an `ok` write reported. A failure is logged and the files are left written: the write
@@ -9090,9 +9107,14 @@ fn write(
                     .map(Written::Queued)
                     .map_err(|message| RpcError::new(code::INTERNAL_ERROR, message))
             }
-            Ok(None) => apply_and_record(shared, board, actor, source, apply)
-                .map(|result| Written::Applied(Box::new(result)))
-                .map_err(source_failed),
+            Ok(None) => {
+                let result = apply_and_record(shared, board, actor, source, apply)
+                    .map_err(source_failed)?;
+                if shared.guard.live().has_at_root(&checkout) {
+                    commit_root_write(shared, &checkout, &result, &apply.op);
+                }
+                Ok(Written::Applied(Box::new(result)))
+            }
         }
     })
 }

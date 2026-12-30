@@ -9714,6 +9714,13 @@
         },
         "name": {
           "type": "string"
+        },
+        "start": {
+          "description": "Where the phase starts: `root`, `workspace`, or a folder under the line root (0.4; revision 22).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -11595,6 +11602,17 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StartAt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the role's agent starts (0.4; revision 22): `root`, `workspace`, or a relative folder under the line root."
         }
       },
       "required": [
@@ -12538,6 +12556,13 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/PreviewHook"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Warnings about the launch (e.g. a phase starting at the person's checkout; 0.4, revision 22).",
+          "items": {
+            "type": "string"
           },
           "type": "array"
         },
@@ -14752,6 +14777,11 @@
         "reason"
       ],
       "type": "object"
+    },
+    "StartAt": {
+      "description": "Where a role's agent starts: `root`, `workspace`, or a relative folder under the line root.",
+      "minLength": 1,
+      "type": "string"
     },
     "StatusDecl": {
       "additionalProperties": false,
@@ -18003,6 +18033,10 @@
             }
           ]
         },
+        "agentWorktrees": {
+          "description": "Whether this workflow's agents make their own worktrees (0.4; revision 22).\nWhen true, roles start at the line root by default and Collide provisions nothing.",
+          "type": "boolean"
+        },
         "external": {
           "description": "What a run of this workflow may do outside the machine (ts-0504-sg). The person approves the list with Start.",
           "items": {
@@ -18049,6 +18083,15 @@
         },
         "phases": {
           "$ref": "#/$defs/PhaseTable"
+        },
+        "rootPhases": {
+          "description": "Maximum number of root-started phases that may run concurrently on one line (0.4; revision 22).\nDefaults to 1 when omitted.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "start": {
           "description": "The first phase. The first one declared when this is missing.",

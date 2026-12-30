@@ -42,7 +42,8 @@ use crate::workspace::{BuiltinWorkspace, Git};
 use collide_core::board::BoardProfiles;
 use collide_core::change::{Actor, ActorKind};
 use collide_core::engine::{
-    check_task_accepts, eval_workflow_when, lifecycle_when_vars, workflow_task_ref,
+    check_start_refusals, check_task_accepts, eval_workflow_when, lifecycle_when_vars, lookup_role,
+    resolve_start, root_start_warning, workflow_task_ref,
 };
 use collide_core::item::Category;
 use collide_core::owner::{
@@ -50,7 +51,7 @@ use collide_core::owner::{
     ProfileReason, QueueItem, QueueKind, RunDiffResult, RunPreviewParams, RunPreviewResult,
     RunStartParams, RunTaskRef, SettingLayer, ViewSource,
 };
-use collide_core::pack::SchemaObject;
+use collide_core::pack::{PackManifest, SchemaObject, StartAt};
 use collide_core::ports::TaskProvider;
 use collide_core::profile::{
     Profile, ProfileSource, check_profile, find_profile, pick_profile, user_profile_refusals,
@@ -536,7 +537,8 @@ impl FileRuns {
                 params.tasks.len()
             ));
         }
-        let phases = preview_phases(&table);
+        let (phases, warnings, phase_starts) =
+            preview_phases_with_starts(&table, workflow_pack, &packs_map);
         let mut launch_given = resolved_profile
             .as_ref()
             .map(|p| p.profile.launch.clone())
@@ -578,6 +580,7 @@ impl FileRuns {
                     if let Some(existing) = self.live_run_for(&params.board, key) {
                         reasons.push(format!("{key} already has a live run ({existing})"));
                     }
+                    reasons.extend(start_refusals_for_task(&phase_starts, source, &task));
                     reasons.extend(check_task_accepts(
                         workflow,
                         &table,
@@ -677,6 +680,7 @@ impl FileRuns {
             badges: Vec::new(),
             expected_duration_secs: None,
             external: table.external,
+            warnings,
         })
     }
 
@@ -937,19 +941,25 @@ impl FileRuns {
                 None
             }
         };
+        let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
+        let packs_map = table
+            .as_ref()
+            .map(|_| self.loaded_packs_map(&params.board, board_root, &extra_packs));
+        let phase_starts = match (table.as_ref(), packs_map.as_ref()) {
+            (Some(t), Some(packs)) => preview_phases_with_starts(t, workflow_pack, packs).2,
+            _ => Vec::new(),
+        };
         let single_key = match params.tasks.as_slice() {
             [key] => Some(key.clone()),
             [] => None,
             many => {
-                if let Some(t) = &table {
-                    let workflow_pack = workflow.split_once('/').map(|(p, _)| p);
-                    let packs_map = self.loaded_packs_map(&params.board, board_root, &extra_packs);
-                    if let Some(tag) = workflow_task_ref(t, workflow_pack, &packs_map) {
-                        problems.push(problem(format!(
-                            "workflow `{workflow}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
-                            many.len()
-                        )));
-                    }
+                if let (Some(t), Some(packs)) = (&table, &packs_map)
+                    && let Some(tag) = workflow_task_ref(t, workflow_pack, packs)
+                {
+                    problems.push(problem(format!(
+                        "workflow `{workflow}` uses `{tag}`, which is only defined for a single task (got {} tasks)",
+                        many.len()
+                    )));
                 }
                 problems.push(problem(format!(
                     "{workflow} runs one task at a time; name one task"
@@ -971,6 +981,9 @@ impl FileRuns {
             let found = found?;
             if let Some(t) = &table {
                 let source = scratch::split_id(key).0.unwrap_or(scratch::SOURCE);
+                for msg in start_refusals_for_task(&phase_starts, source, &found) {
+                    problems.push(task_problem(key, msg));
+                }
                 let declared = self.declared_of(&params.board, key).ok();
                 for msg in check_task_accepts(workflow, t, source, &found, declared.as_ref()) {
                     problems.push(task_problem(key, msg));
@@ -1726,16 +1739,100 @@ fn append_layer_settings(
     }
 }
 
-/// The phases of `workflow`, as the preview lists them.
-fn preview_phases(workflow: &Workflow) -> Vec<PreviewPhase> {
-    workflow
-        .phases
-        .iter()
-        .map(|(name, phase)| PreviewPhase {
+type PhaseStartInfo<'a> = (String, String, &'a collide_core::pack::Role, StartAt, bool);
+
+/// The phases of `workflow`, as the preview lists them, along with any root-start warnings and
+/// resolved start info for checking per-task refusals (0.4; revision 22).
+fn preview_phases_with_starts<'a>(
+    workflow: &Workflow,
+    workflow_pack: Option<&str>,
+    packs: &'a BTreeMap<String, PackManifest>,
+) -> (Vec<PreviewPhase>, Vec<String>, Vec<PhaseStartInfo<'a>>) {
+    let mut phases = Vec::new();
+    let mut warnings = Vec::new();
+    let mut starts = Vec::new();
+    for (name, phase) in workflow.phases.iter() {
+        let mut start_label = None;
+        if let collide_core::workflow::Phase::Agent(agent_phase) = phase {
+            if let Some((qualified_role, role)) =
+                lookup_role(&agent_phase.role, workflow_pack, packs)
+            {
+                let effective = resolve_start(workflow, role, None);
+                if effective == StartAt::Root {
+                    warnings.push(root_start_warning(name, workflow));
+                }
+                start_label = Some(effective.as_str().to_string());
+                starts.push((
+                    name.to_string(),
+                    qualified_role,
+                    role,
+                    effective,
+                    agent_phase.sandbox.is_some(),
+                ));
+            } else {
+                let default_start = if workflow.agent_worktrees {
+                    StartAt::Root
+                } else {
+                    StartAt::Workspace
+                };
+                if default_start == StartAt::Root {
+                    warnings.push(root_start_warning(name, workflow));
+                }
+                start_label = Some(default_start.as_str().to_string());
+            }
+        }
+        phases.push(PreviewPhase {
             name: name.to_string(),
             kind: phase.kind().into(),
-        })
-        .collect()
+            start: start_label,
+        });
+    }
+    (phases, warnings, starts)
+}
+
+/// Checks every `start: root` refusal for `task` across `phase_starts`, sharing the same provenance rule
+/// between `run.preview` and `run.start` (`check_quick`).
+///
+/// Missing provenance is aligned with `app/src/tasks/trust.ts` (`untrustWhy`):
+/// - A non-draft task with `provenance: None` (such as `plan:` or `scratch:`) is not refused as untrusted.
+/// - A draft task (`kind == "draft"`) with `provenance: None` is refused as untrusted.
+/// - Any task with explicit `provenance` whose association is not `OWNER`, `MEMBER`, or `COLLABORATOR` is refused.
+fn start_refusals_for_task(
+    phase_starts: &[PhaseStartInfo<'_>],
+    source: &str,
+    task: &Task,
+) -> Vec<String> {
+    let provenance = match task.provenance.as_ref() {
+        Some(reported) => collide_core::domain::Provenance::from(reported),
+        None if task.kind.as_deref() == Some("draft") => collide_core::domain::Provenance {
+            author: None,
+            trust: collide_core::domain::TrustLevel::Untrusted,
+        },
+        None => collide_core::domain::Provenance {
+            author: None,
+            trust: collide_core::domain::TrustLevel::Trusted,
+        },
+    };
+    let cached = collide_core::domain::CachedTask {
+        source: source.to_string(),
+        task: task.clone(),
+        category: task.state.category,
+        provenance,
+    };
+    let mut refusals = Vec::new();
+    for (phase_name, role_name, role, effective_start, is_sandbox) in phase_starts {
+        refusals.extend(check_start_refusals(
+            phase_name,
+            role_name,
+            role,
+            effective_start,
+            false,
+            *is_sandbox,
+            false,
+            std::slice::from_ref(&cached),
+        ));
+    }
+    refusals
 }
 
 /// Why the daemon cannot start `workflow` yet, or `None` when it can: it runs one agent, as the built-in builder.
@@ -1935,5 +2032,134 @@ mod tests {
         assert!(quick_pack.disabled_packs().is_empty());
         assert!(quick_pack.pack_enabled("usergate"));
         assert!(quick_pack.pack_enabled("collide"));
+    }
+
+    fn test_task(
+        key: &str,
+        kind: Option<&str>,
+        provenance: Option<collide_core::provider::TaskProvenance>,
+    ) -> Task {
+        let mut task = collide_core::testing::fake_task(key, "Test task", "ready", Category::Ready);
+        task.key = key.to_string();
+        task.kind = kind.map(str::to_string);
+        task.provenance = provenance;
+        task
+    }
+
+    fn pack_with_roles_and_workflows(yaml: &str) -> PackManifest {
+        collide_core::yaml::load_yaml(yaml.as_bytes(), "test-pack").unwrap()
+    }
+
+    #[test]
+    fn start_refusals_align_missing_provenance_with_trust_rule() {
+        let pack = pack_with_roles_and_workflows(
+            r#"
+apiVersion: collide/v0
+name: demo
+requires: { agents: [claude] }
+roles:
+  writer: { agent: claude, start: root }
+  reader: { agent: claude, readOnly: true, start: root }
+  wt_writer: { agent: claude }
+prompts:
+  build: briefs/build.md.j2
+workflows:
+  root_wf:
+    phases:
+      build: { role: writer, prompt: build }
+  worktree_wf:
+    agentWorktrees: true
+    phases:
+      build: { role: wt_writer, prompt: build }
+  readonly_wf:
+    phases:
+      review: { role: reader, prompt: build }
+  sandbox_wf:
+    phases:
+      build:
+        role: writer
+        prompt: build
+        sandbox: { models: [strong] }
+"#,
+        );
+        let mut packs = BTreeMap::new();
+        packs.insert("demo".to_string(), pack.clone());
+
+        let plan_task = test_task("plan:ts-0001-aa", Some("task"), None);
+        let scratch_task = test_task("scratch:1", None, None);
+        let draft_task = test_task("github:acme/shop#1", Some("draft"), None);
+        let untrusted_task = test_task(
+            "github:acme/shop#2",
+            Some("issue"),
+            Some(collide_core::provider::TaskProvenance {
+                author: Some("stranger".into()),
+                association: Some("CONTRIBUTOR".into()),
+            }),
+        );
+        let no_assoc_task = test_task(
+            "github:acme/shop#3",
+            Some("issue"),
+            Some(collide_core::provider::TaskProvenance {
+                author: Some("stranger".into()),
+                association: None,
+            }),
+        );
+        let trusted_task = test_task(
+            "github:acme/shop#4",
+            Some("issue"),
+            Some(collide_core::provider::TaskProvenance {
+                author: Some("owner".into()),
+                association: Some("OWNER".into()),
+            }),
+        );
+
+        for wf_name in ["root_wf", "worktree_wf"] {
+            let wf = &pack.workflows[wf_name];
+            let (_, warnings, starts) = preview_phases_with_starts(wf, Some("demo"), &packs);
+            assert!(
+                !warnings.is_empty(),
+                "{wf_name} should warn about root start"
+            );
+            assert!(
+                start_refusals_for_task(&starts, "plan", &plan_task).is_empty(),
+                "{wf_name} must accept non-draft plan task with no provenance"
+            );
+            assert!(
+                start_refusals_for_task(&starts, "scratch", &scratch_task).is_empty(),
+                "{wf_name} must accept non-draft scratch task with no provenance"
+            );
+            assert!(
+                start_refusals_for_task(&starts, "github", &trusted_task).is_empty(),
+                "{wf_name} must accept OWNER task"
+            );
+            for (source, bad) in [
+                ("github", &draft_task),
+                ("github", &untrusted_task),
+                ("github", &no_assoc_task),
+            ] {
+                let refusals = start_refusals_for_task(&starts, source, bad);
+                assert!(
+                    refusals.iter().any(|r| r.contains("untrusted author")),
+                    "{wf_name} must refuse {}: {refusals:?}",
+                    bad.key
+                );
+            }
+        }
+
+        let readonly_starts =
+            preview_phases_with_starts(&pack.workflows["readonly_wf"], Some("demo"), &packs).2;
+        let ro_refusals = start_refusals_for_task(&readonly_starts, "scratch", &scratch_task);
+        assert!(
+            ro_refusals.iter().any(|r| r.contains("readOnly")),
+            "expected readOnly refusal: {ro_refusals:?}"
+        );
+
+        let sandbox_starts =
+            preview_phases_with_starts(&pack.workflows["sandbox_wf"], Some("demo"), &packs).2;
+        let sb_refusals = start_refusals_for_task(&sandbox_starts, "scratch", &scratch_task);
+        assert!(
+            sb_refusals.iter().any(|r| r.contains("sandbox")),
+            "expected sandbox refusal: {sb_refusals:?}"
+        );
     }
 }
