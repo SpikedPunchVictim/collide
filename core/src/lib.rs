@@ -23,6 +23,7 @@ pub mod lock;
 pub mod never_list;
 pub mod non_empty;
 pub mod observer;
+pub mod optimize;
 pub mod owner;
 pub mod pack;
 pub mod pack_check;

@@ -347,6 +347,10 @@ pub fn registry() -> Registry {
     registry.add::<owner::RunRewindResult>();
     registry.add::<owner::RunCallsParams>();
     registry.add::<owner::RunCallsResult>();
+    registry.add::<owner::RunOptimizeParams>();
+    registry.add::<owner::RunOptimizeResult>();
+    registry.add::<owner::RunOptimizeCancelParams>();
+    registry.add::<owner::OptimizeOutcome>();
     registry.add::<owner::RunDiffParams>();
     registry.add::<owner::RunDiffResult>();
     registry.add::<owner::RunEndTakeOverParams>();

@@ -24,6 +24,7 @@ const TerminalPane = lazy(() => import('./TerminalPane.tsx'))
 
 export interface RunDetailProps {
   readonly owner?: OwnerClient
+  readonly board?: string | null
   readonly state: LoopState
   readonly run: RunSummary
   readonly followed: Followed
@@ -43,7 +44,7 @@ const VIEWS = [
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
-export function RunDetail({ owner, state, run, followed, step, onStep = () => {}, part, nowMs = Date.now(), actions }: RunDetailProps) {
+export function RunDetail({ owner, board, state, run, followed, step, onStep = () => {}, part, nowMs = Date.now(), actions }: RunDetailProps) {
   const [transcript, setTranscript] = useState(false)
   const [focus, setFocus] = useState<CallRef | null>(null)
   const [view, setView] = useState<View>('phases')
@@ -101,6 +102,7 @@ export function RunDetail({ owner, state, run, followed, step, onStep = () => {}
             <Breakdown
               key={`${run.id}/${phase ?? ''}`}
               owner={owner}
+              board={board}
               run={run.id}
               phase={phase}
               part={all || view === 'phases' ? undefined : view}

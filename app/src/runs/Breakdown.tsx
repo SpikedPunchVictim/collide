@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { fieldTime, secondWords } from '../lib/format.ts'
 import { CONNECTION_EVENT, type OwnerClient, toOwnerError } from '../owner/index.ts'
 import {
+  type BreakdownRow,
   type CallFilters,
   type Calls,
   NO_FILTERS,
@@ -21,6 +22,7 @@ import {
   timeline,
   toolName,
 } from './breakdown.ts'
+import { OptimizeDialog } from './OptimizeDialog.tsx'
 import { shownText } from './output.ts'
 
 export type BreakdownPart = 'timeline' | 'calls'
@@ -40,12 +42,15 @@ interface Read {
 
 export function Breakdown({
   owner,
+  board,
   run,
   phase,
   part,
   onOpenCall,
 }: {
   readonly owner: OwnerClient
+  /** The board this run belongs to, used to launch Optimize… against the board's Claude entry. */
+  readonly board?: string | null | undefined
   readonly run: string
   /** The one phase shown, or null for the whole run. */
   readonly phase: string | null
@@ -57,6 +62,7 @@ export function Breakdown({
   const [read, setRead] = useState<Read | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [changes, setChanges] = useState(0)
+  const [optimizeRow, setOptimizeRow] = useState<BreakdownRow | null>(null)
   const reread = useCallback(() => setChanges((count) => count + 1), [])
 
   useEffect(() => {
@@ -130,9 +136,21 @@ export function Breakdown({
             filters={filters}
             onFilters={setFilters}
             onOpenCall={onOpenCall}
+            onOptimize={board ? (row) => setOptimizeRow(row) : undefined}
           />
         )}
       </CardContent>
+      {optimizeRow !== null && board ? (
+        <OptimizeDialog
+          key={`${run}/${phase ?? ''}/${optimizeRow.name}`}
+          owner={owner}
+          board={board}
+          run={run}
+          phase={phase}
+          row={optimizeRow}
+          onClose={() => setOptimizeRow(null)}
+        />
+      ) : null}
     </Card>
   )
 }
@@ -145,6 +163,7 @@ export function BreakdownView({
   filters,
   onFilters,
   onOpenCall,
+  onOptimize,
 }: {
   readonly all: Calls
   readonly shown: Calls
@@ -153,6 +172,7 @@ export function BreakdownView({
   readonly filters: CallFilters
   readonly onFilters: (filters: CallFilters) => void
   readonly onOpenCall: (call: CallRef) => void
+  readonly onOptimize?: ((row: BreakdownRow) => void) | undefined
 }) {
   const rows = breakdownRows(shown.calls)
   const lines = timeline(all, shown.calls)
@@ -236,13 +256,21 @@ export function BreakdownView({
               <table aria-label="Time by tool" className="w-full text-left text-xs tabular-nums">
                 <thead className="text-muted-foreground">
                   <tr>
-                    {['Tool', ...(phase === null ? ['Phases'] : []), 'Calls', 'Total', 'Share', 'Median', 'Max', 'Errors'].map(
-                      (heading) => (
-                        <th key={heading} scope="col" className="py-1 pr-3 font-medium">
-                          {heading}
-                        </th>
-                      ),
-                    )}
+                    {[
+                      'Tool',
+                      ...(phase === null ? ['Phases'] : []),
+                      'Calls',
+                      'Total',
+                      'Share',
+                      'Median',
+                      'Max',
+                      'Errors',
+                      ...(onOptimize === undefined ? [] : ['']),
+                    ].map((heading, idx) => (
+                      <th key={`${heading}-${idx}`} scope="col" className="py-1 pr-3 font-medium">
+                        {heading}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -269,6 +297,18 @@ export function BreakdownView({
                       <td className="pr-3">{durationWords(row.medianMs)}</td>
                       <td className="pr-3">{durationWords(row.maxMs)}</td>
                       <td className={cn('pr-3', row.errors > 0 && 'text-destructive')}>{row.errors}</td>
+                      {onOptimize === undefined ? null : (
+                        <td className="py-1 text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Optimize ${row.name}`}
+                            onClick={() => onOptimize(row)}
+                          >
+                            Optimize…
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

@@ -8469,6 +8469,290 @@
       ],
       "type": "object"
     },
+    "OptimizeAnswer": {
+      "additionalProperties": false,
+      "description": "The checked shape of the Optimize agent's answer.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/OptimizeOption"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "type": "object"
+    },
+    "OptimizeCost": {
+      "description": "What an Optimize run cost. Unreported cost is never coerced to zero.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cost": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": {
+              "const": "reported",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cost"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "not_reported",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OptimizeEnd": {
+      "description": "How an Optimize run ended.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/OptimizeAnswer"
+            },
+            "type": {
+              "const": "finished",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The agent finished, but its reply did not fit [`OptimizeAnswer`].",
+          "properties": {
+            "problem": {
+              "type": "string"
+            },
+            "raw_text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "invalid_answer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "problem",
+            "raw_text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after_s": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "timed_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "after_s"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "budget": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": {
+              "const": "stopped_at_budget",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "budget"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OptimizeOption": {
+      "additionalProperties": false,
+      "description": "One proposed way to speed up a step, in the checked shape Optimize requires.",
+      "properties": {
+        "effort": {
+          "type": "string"
+        },
+        "how": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "risk": {
+          "type": "string"
+        },
+        "saving": {
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "how",
+        "effort",
+        "saving",
+        "risk",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "OptimizeOutcome": {
+      "additionalProperties": false,
+      "description": "Payload of the `run.optimize_done` notification.",
+      "properties": {
+        "budget_from_repo": {
+          "default": false,
+          "type": "boolean"
+        },
+        "budget_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost": {
+          "$ref": "#/$defs/OptimizeCost"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end": {
+          "$ref": "#/$defs/OptimizeEnd"
+        },
+        "files_read": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "optimize_id": {
+          "type": "string"
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quality": {
+          "$ref": "#/$defs/UsageQuality"
+        },
+        "run": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "web_searches": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "optimize_id",
+        "run",
+        "step",
+        "end",
+        "cost",
+        "quality",
+        "duration_ms",
+        "files_read",
+        "web_searches",
+        "budget_from_repo"
+      ],
+      "type": "object"
+    },
     "OutputEntry": {
       "additionalProperties": false,
       "description": "One normalized event of an agent's stream, with its place in the phase's log and the time the shim saw it (from\nthe journal's `wall_ns`, so a replayed log gives the same time). `index` counts from 0 in the phase instance's log.",
@@ -8693,6 +8977,24 @@
             },
             "params": {
               "$ref": "#/$defs/BoardEventWire"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An Optimize… research run finished (ts-0448-az).",
+          "properties": {
+            "method": {
+              "const": "run.optimize_done",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/OptimizeOutcome"
             }
           },
           "required": [
@@ -12627,6 +12929,118 @@
           "type": "string"
         }
       ]
+    },
+    "RunOptimizeCancelParams": {
+      "additionalProperties": false,
+      "description": "`run.optimize_cancel` params. Cancelling an id that already ended is ignored and returns `Ack`.",
+      "properties": {
+        "optimize_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "optimize_id"
+      ],
+      "type": "object"
+    },
+    "RunOptimizeParams": {
+      "additionalProperties": false,
+      "description": "`run.optimize` params: ask the board's Claude agent how to save time on one row of a run's breakdown.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "no_spend_cap": {
+          "default": false,
+          "description": "Lifts the default/user spend cap. A repo's `ask.budget_usd` still applies (0.7).",
+          "type": "boolean"
+        },
+        "no_time_limit": {
+          "default": false,
+          "description": "Lifts the time limit so the research runs until done, stopped, or stopped by a budget.",
+          "type": "boolean"
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "tool": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "web_search": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "board",
+        "run",
+        "step",
+        "no_spend_cap",
+        "no_time_limit",
+        "web_search"
+      ],
+      "type": "object"
+    },
+    "RunOptimizeResult": {
+      "additionalProperties": false,
+      "description": "`run.optimize` result, returned once the background research has started.",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "budget_from_repo": {
+          "default": false,
+          "type": "boolean"
+        },
+        "budget_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "facts": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "optimize_id": {
+          "type": "string"
+        },
+        "timeout_s": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "web_search": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "optimize_id",
+        "agent",
+        "model",
+        "budget_from_repo",
+        "web_search",
+        "facts"
+      ],
+      "type": "object"
     },
     "RunOutputNotice": {
       "additionalProperties": false,
@@ -19382,6 +19796,9 @@
     "ObserverEvent": {
       "$ref": "#/$defs/ObserverEvent"
     },
+    "OptimizeOutcome": {
+      "$ref": "#/$defs/OptimizeOutcome"
+    },
     "OwnerInitializeParams": {
       "$ref": "#/$defs/OwnerInitializeParams"
     },
@@ -19537,6 +19954,15 @@
     },
     "RunListResult": {
       "$ref": "#/$defs/RunListResult"
+    },
+    "RunOptimizeCancelParams": {
+      "$ref": "#/$defs/RunOptimizeCancelParams"
+    },
+    "RunOptimizeParams": {
+      "$ref": "#/$defs/RunOptimizeParams"
+    },
+    "RunOptimizeResult": {
+      "$ref": "#/$defs/RunOptimizeResult"
     },
     "RunOutputParams": {
       "$ref": "#/$defs/RunOutputParams"

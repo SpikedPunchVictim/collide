@@ -14,6 +14,7 @@
 //!   at once and sends nothing more.
 
 use collide_core::events::Event;
+use collide_core::optimize::OptimizeOutcome;
 use collide_core::owner::{
     BoardChanged, BoardEventWire, Notice, QueueChanged, RunOutputNotice, RunSeenChanged,
 };
@@ -116,6 +117,11 @@ impl Hub {
     /// Sends one new entry of a phase's output to every subscriber, as a `run.output` notice.
     pub fn publish_output(&self, notice: RunOutputNotice) {
         self.publish(&Notice::RunOutput(Box::new(notice)));
+    }
+
+    /// Sends the final outcome of an Optimize… research run to every subscriber (`run.optimize_done`).
+    pub fn publish_optimize(&self, outcome: OptimizeOutcome) {
+        self.publish(&Notice::RunOptimizeDone(Box::new(outcome)));
     }
 
     /// How many connections have a subscription that is still being sent to.

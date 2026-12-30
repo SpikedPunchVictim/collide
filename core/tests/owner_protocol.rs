@@ -567,6 +567,34 @@ fn samples() -> Vec<(Method, Value, Value)> {
             }),
         ),
         (
+            Method::RunOptimize,
+            json!({
+                "board": "board-1",
+                "run": "R-118",
+                "phase": "build",
+                "step": "Bash · cargo test",
+                "tool": "Bash",
+                "no_spend_cap": false,
+                "no_time_limit": false,
+                "web_search": true
+            }),
+            json!({
+                "optimize_id": "opt-1",
+                "agent": "claude",
+                "model": "sonnet",
+                "budget_usd": 0.5,
+                "budget_from_repo": true,
+                "timeout_s": 120,
+                "web_search": true,
+                "facts": "step: Bash · cargo test (2000ms)"
+            }),
+        ),
+        (
+            Method::RunOptimizeCancel,
+            json!({ "optimize_id": "opt-1" }),
+            json!({}),
+        ),
+        (
             Method::RunIntervene,
             json!({ "run": "R-118", "phase": "build", "note": "check the cache" }),
             json!({}),

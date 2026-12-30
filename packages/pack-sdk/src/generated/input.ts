@@ -841,6 +841,45 @@ export type LinkTarget = 'item' | 'feature'
  */
 export type Scope = 'global' | 'ref'
 /**
+ * What an Optimize run cost. Unreported cost is never coerced to zero.
+ */
+export type OptimizeCost =
+  | {
+      cost: Money
+      type: 'reported'
+    }
+  | {
+      type: 'not_reported'
+    }
+/**
+ * How an Optimize run ended.
+ */
+export type OptimizeEnd =
+  | {
+      answer: OptimizeAnswer
+      type: 'finished'
+    }
+  | {
+      problem: string
+      raw_text: string
+      type: 'invalid_answer'
+    }
+  | {
+      type: 'cancelled'
+    }
+  | {
+      after_s: number
+      type: 'timed_out'
+    }
+  | {
+      budget: Money
+      type: 'stopped_at_budget'
+    }
+  | {
+      text: string
+      type: 'failed'
+    }
+/**
  * What the daemon sends without being asked, after `daemon.subscribe`. On the wire a notice is a [`Notification`]
  * whose `method` is the name below and whose `params` is the payload.
  */
@@ -872,6 +911,10 @@ export type OwnerNotice =
   | {
       method: 'event.posted'
       params: BoardEventWire
+    }
+  | {
+      method: 'run.optimize_done'
+      params: OptimizeOutcome
     }
 export type JsonRpc2 = '2.0'
 /**
@@ -1598,6 +1641,7 @@ export interface Schemas {
   NearDuplicateGroup?: NearDuplicateGroup
   ObserverAck?: ObserverAck
   ObserverEvent?: ObserverEvent
+  OptimizeOutcome?: OptimizeOutcome
   OwnerInitializeParams?: OwnerInitializeParams
   OwnerInitializeResult?: OwnerInitializeResult
   OwnerNotice?: OwnerNotice
@@ -1650,6 +1694,9 @@ export interface Schemas {
   RunIntervenParams?: RunIntervenParams
   RunListParams?: RunListParams
   RunListResult?: RunListResult
+  RunOptimizeCancelParams?: RunOptimizeCancelParams
+  RunOptimizeParams?: RunOptimizeParams
+  RunOptimizeResult?: RunOptimizeResult
   RunOutputParams?: RunOutputParams
   RunOutputResult?: RunOutputResult
   RunPauseParams?: RunPauseParams
@@ -4392,6 +4439,43 @@ export interface ObserverEvent {
   wall_ms: number
 }
 /**
+ * Payload of the `run.optimize_done` notification.
+ */
+export interface OptimizeOutcome {
+  budget_from_repo?: boolean
+  budget_usd?: number | null
+  cost: OptimizeCost
+  duration_ms: number
+  end: OptimizeEnd
+  files_read: number
+  optimize_id: string
+  phase?: string | null
+  quality: UsageQuality
+  run: string
+  step: string
+  web_searches: number
+}
+/**
+ * The checked shape of the Optimize agent's answer.
+ */
+export interface OptimizeAnswer {
+  options: OptimizeOption[]
+  sources?: string[]
+  summary?: string | null
+}
+/**
+ * One proposed way to speed up a step, in the checked shape Optimize requires.
+ */
+export interface OptimizeOption {
+  effort: string
+  how: string
+  id?: string | null
+  risk: string
+  saving: string
+  sources: string[]
+  title: string
+}
+/**
  * `initialize` params. `token` is the per-client token (0.2) and is optional on the wire only so that a missing one
  * gets [`code::TOKEN_REFUSED`] and not a params error. `client` names the program, for the daemon's log.
  */
@@ -5638,6 +5722,44 @@ export interface RunListParams {
 export interface RunListResult {
   next_cursor?: string | null
   runs: RunSummary[]
+}
+/**
+ * `run.optimize_cancel` params. Cancelling an id that already ended is ignored and returns `Ack`.
+ */
+export interface RunOptimizeCancelParams {
+  optimize_id: string
+}
+/**
+ * `run.optimize` params: ask the board's Claude agent how to save time on one row of a run's breakdown.
+ */
+export interface RunOptimizeParams {
+  board: string
+  /**
+   * Lifts the default/user spend cap. A repo's `ask.budget_usd` still applies (0.7).
+   */
+  no_spend_cap?: boolean
+  /**
+   * Lifts the time limit so the research runs until done, stopped, or stopped by a budget.
+   */
+  no_time_limit?: boolean
+  phase?: string | null
+  run: string
+  step: string
+  tool?: string | null
+  web_search?: boolean
+}
+/**
+ * `run.optimize` result, returned once the background research has started.
+ */
+export interface RunOptimizeResult {
+  agent: string
+  budget_from_repo?: boolean
+  budget_usd?: number | null
+  facts: string
+  model: string
+  optimize_id: string
+  timeout_s?: number | null
+  web_search: boolean
 }
 /**
  * `run.output` params: one page of a phase's normalized stream, for the Output pane (0.11, Agent output). `from` is

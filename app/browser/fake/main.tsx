@@ -53,6 +53,10 @@ declare global {
       hostAsk(run: string, host: string): void
       /** Makes every call to `method` fail with these words, or answer again with null (ts-0311-nv). */
       fail(method: string, words: string | null): void
+      /** Delays calls to `method` until `release(method)` is called. */
+      hold(method: string): void
+      /** Releases calls to `method` held by `hold(method)`. */
+      release(method: string): void
       /** Appends a line to the fake daemon log (ts-0431-nc). */
       appendLog(line: string, opts?: { redacted?: number; omittedLines?: number; omittedBytes?: number; cutLines?: number; partialBytes?: number }): void
     }
@@ -142,12 +146,19 @@ world.owner.handle('daemon.log', (params) => {
 })
 // The methods that fail, each with its words. `fail=<method>` on the fragment fails it from the page's first read.
 const failing = new Map<string, string>()
+const held = new Map<string, { promise: Promise<void>; release: () => void }>()
 const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
 if (failsFirst !== null) failing.set(failsFirst, 'the daemon said no')
 const answer = world.owner.rpc.bind(world.owner)
 world.owner.rpc = async (method, ...args) => {
   const words = failing.get(method)
   if (words !== undefined) throw new OwnerError(-32000, words)
+  const gate = held.get(method)
+  if (gate !== undefined) {
+    const result = await answer(method, ...args)
+    await gate.promise
+    return result
+  }
   return answer(method, ...args)
 }
 // `hold-boards` on the fragment keeps the first read of the boards waiting, so a test sees the window first.
@@ -161,6 +172,19 @@ window.collideFake = {
   fail: (method, words) => {
     if (words === null) failing.delete(method)
     else failing.set(method, words)
+  },
+  hold: (method) => {
+    let release = () => {}
+    const promise = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    held.set(method, { promise, release })
+  },
+  release: (method) => {
+    const gate = held.get(method)
+    if (gate === undefined) return
+    held.delete(method)
+    gate.release()
   },
   calls: () => world.owner.calls.map((call) => call.method),
   views: () =>
