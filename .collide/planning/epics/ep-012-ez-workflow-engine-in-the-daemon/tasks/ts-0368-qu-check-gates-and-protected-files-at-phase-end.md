@@ -1,7 +1,7 @@
 ---
 id: ts-0368-qu
 kind: task
-status: ready
+status: done
 title: "Run gates, and check read-only and protected files at a phase's end"
 owners: []
 links:
@@ -28,3 +28,4 @@ Enforce what a phase may change, and run its gates (0.5, 0.9).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 8: Workflow engine (driven by fakes).
+- Dogfooded via `collide/review-agy` (`run-1798589556573-912`, `a7946ca4`); c1–c4 all met. Verified: `workflow_engine` 21/21, `phase_checks` 14/14 (`--test-threads=1`), `names: ok`. Carry (`r2-H-2`, non-blocking): fallback `check_read_only_unchanged` path uses `Git::text` which trims leading whitespace on porcelain status line 1.
