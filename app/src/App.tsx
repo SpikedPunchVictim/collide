@@ -302,6 +302,7 @@ function Window({
     setSettingsRequest((now) => ({ tab: 'log', n: (now?.n ?? 0) + 1 }))
     setSettingsOpen(true)
   }
+  const [first, setFirst] = useState<FirstRun | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteLastFocus, setPaletteLastFocus] = useState<HTMLElement | null>(null)
   const [paletteCtx, setPaletteCtx] = useState<PaletteActionContext>({
@@ -309,6 +310,7 @@ function Window({
     settingsOpen: false,
     hasBoard: false,
     boardMissing: false,
+    firstRunOpen: false,
     drawerOpen: false,
     drawerCanBack: false,
     drawerHasEdge: false,
@@ -341,6 +343,7 @@ function Window({
       settingsOpen,
       hasBoard: board !== undefined,
       boardMissing: missing,
+      firstRunOpen: first !== null,
       drawerOpen: isUsableButton(closeBtn) || drawerHeading !== null,
       drawerCanBack: isUsableButton(backBtn),
       drawerHasEdge: edge !== null && edge.getAttribute('aria-disabled') !== 'true',
@@ -348,7 +351,7 @@ function Window({
       boardLayout,
     })
     setPaletteOpen(true)
-  }, [paletteOpen, tab, settingsOpen, board, missing])
+  }, [paletteOpen, tab, settingsOpen, board, missing, first])
   const paletteTasks = useMemo<readonly PaletteTask[]>(() => {
     const data = tasksPage.data
     if (data === null) return []
@@ -384,7 +387,7 @@ function Window({
     }
     if (name === 'open-palette') return true
     if (name === 'filter-search') {
-      if (board === undefined || missing) return false
+      if (board === undefined || missing || first !== null) return false
       setSettingsOpen(false)
       setTab('tasks')
       setOpenFiltersRequest(++nextFiltersReq.current)
@@ -430,7 +433,7 @@ function Window({
     else if (command === 'show-daemon-log') openDaemonLog()
   }
   const onPaletteOpenTask = (key: string) => {
-    if (board === undefined || missing) return
+    if (board === undefined || missing || first !== null) return
     setSettingsOpen(false)
     setTab('tasks')
     setOpenTaskRequest((now) => ({ key, n: (now?.n ?? 0) + 1 }))
@@ -444,7 +447,6 @@ function Window({
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
   const pickFolder = shell ? async () => (await owner.rpc('shell.pick_folder')).path : null
-  const [first, setFirst] = useState<FirstRun | null>(null)
   const [makingRepo, setMakingRepo] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [addingPack, setAddingPack] = useState(false)

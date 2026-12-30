@@ -113,5 +113,19 @@ describe('command palette search and availability gating', () => {
       expect(entry?.enabled).toBe(false)
       expect(entry?.disabledReason).toBe('Switch to the Board layout to move between cards')
     }
+
+    const firstRunCtx: PaletteActionContext = { ...OPEN_TASKS_CTX, firstRunOpen: true, hasCards: false }
+    const firstRunActions = actionPaletteItems(firstRunCtx, true)
+    expect(firstRunActions.find((a) => a.name === 'filter-search')?.enabled).toBe(false)
+    expect(firstRunActions.find((a) => a.name === 'filter-search')?.disabledReason).toBe(
+      'Finish opening this folder or choose a board first',
+    )
+    expect(firstRunActions.find((a) => a.name === 'card-open')?.enabled).toBe(false)
+    expect(firstRunActions.find((a) => a.name === 'show-overview')?.enabled).toBe(true)
+    const firstRunTask = buildPaletteItems({ query: 'ts-0100', context: firstRunCtx, tasks: TASKS, runs: RUNS }).find(
+      (item) => item.kind === 'task',
+    )
+    expect(firstRunTask?.enabled).toBe(false)
+    expect(firstRunTask?.disabledReason).toBe('Finish opening this folder or choose a board first')
   })
 })

@@ -19,6 +19,8 @@ export interface PaletteActionContext {
   readonly settingsOpen: boolean
   readonly hasBoard: boolean
   readonly boardMissing: boolean
+  /** True when `FirstRunPage` ("Open a project") is shown in place of the board's `TasksPage`. */
+  readonly firstRunOpen?: boolean
   readonly drawerOpen: boolean
   readonly drawerCanBack: boolean
   readonly drawerHasEdge: boolean
@@ -39,7 +41,9 @@ const boardReady = (ctx: PaletteActionContext): Availability =>
     ? no('Open a board first')
     : ctx.boardMissing
       ? no('The board folder is missing')
-      : YES
+      : ctx.firstRunOpen === true
+        ? no('Finish opening this folder or choose a board first')
+        : YES
 
 const cardReady = (ctx: PaletteActionContext): Availability => {
   const ready = boardReady(ctx)

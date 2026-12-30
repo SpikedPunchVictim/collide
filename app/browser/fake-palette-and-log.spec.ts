@@ -171,3 +171,50 @@ test('daemon log view opens from the palette, shows omission notices, redacts se
   await page.evaluate(() => window.collideFake.appendLog('102 live followed line'))
   await expect(lines).toContainText('102 live followed line')
 })
+
+test('command palette disables filter-search and task entries while FirstRunPage is active over an open board', async ({
+  openFake,
+}) => {
+  const page = await openFake('overview')
+  await page.getByRole('button', { name: /alpha/ }).click()
+  const menu = page.getByRole('dialog', { name: 'Open boards' })
+  await expect(menu).toBeVisible()
+  await menu.getByLabel('Folder path').fill('/work/nowhere')
+  await menu.getByRole('button', { name: 'Open folder' }).click()
+  const firstRun = page.getByLabel('Open a folder', { exact: true })
+  await expect(firstRun).toBeVisible()
+
+  await page.keyboard.press(`${MOD}+k`)
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(dialog).toBeVisible()
+  const search = dialog.getByRole('combobox', { name: 'Search actions, tasks, and runs' })
+
+  // filter-search must be disabled and refuse without closing the palette or leaving FirstRunPage.
+  await search.fill('Search the board')
+  const filterSearch = dialog.getByRole('option').filter({ hasText: 'Search the board' })
+  await expect(filterSearch).toHaveAttribute('aria-disabled', 'true')
+  await filterSearch.click({ force: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('Finish opening this folder or choose a board first')
+
+  // Task entries must also be disabled and refuse without closing the palette or queueing a stale drawer open.
+  await search.fill('Fetch the crate')
+  const taskOption = dialog.getByRole('option').filter({ hasText: 'Task' }).filter({ hasText: 'Fetch the crate' })
+  await expect(taskOption).toHaveAttribute('aria-disabled', 'true')
+  await taskOption.click({ force: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('Finish opening this folder or choose a board first')
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(firstRun).toBeVisible()
+
+  // Returning to the open board must not reveal a queued Filters panel or task drawer.
+  await page.getByRole('button', { name: /alpha/ }).click()
+  await expect(menu).toBeVisible()
+  await menu.getByRole('button', { name: /alpha/ }).click()
+  await expect(firstRun).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Tasks' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Filters panel' })).toHaveCount(0)
+  await expect(page.locator('[data-drawer-heading]')).toHaveCount(0)
+})
