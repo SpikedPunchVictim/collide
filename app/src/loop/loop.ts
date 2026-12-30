@@ -459,12 +459,15 @@ class LoopController implements Loop {
     followed: Followed | null,
   ): Promise<{ run: RunSummary; followed: Followed }> {
     const { summary } = await this.owner.rpc('run.get', { run: runId })
-    if (followed?.run === summary.id) return { run: summary, followed }
+    if (followed?.run === summary.id && (followed.prompt !== null || followed.task === null)) {
+      return { run: summary, followed }
+    }
     const key = summary.tasks[0]?.key ?? null
-    if (followed !== null && key !== null && followed.task === key) {
+    if (followed !== null && key !== null && followed.task === key && followed.prompt !== null) {
       return { run: summary, followed: { ...followed, run: summary.id } }
     }
-    return { run: summary, followed: { ...(await this.findTask(boards, key, summary.id)), run: summary.id } }
+    const found = await this.findTask(boards, key, summary.id, summary.board ?? null)
+    return { run: summary, followed: { ...found, run: summary.id } }
   }
 
   /** The board that holds the task, and its words: a task key is only known on its own board. */
@@ -472,16 +475,28 @@ class LoopController implements Loop {
     boards: readonly BoardSummary[],
     key: string | null,
     runId: string,
+    preferredBoard: string | null = null,
   ): Promise<Omit<Followed, 'run'>> {
     if (key !== null) {
-      for (const board of boards) {
-        const { task, runs } = await this.owner.rpc('task.get', { board: board.id, id: key })
-        if (task != null && runs.includes(runId)) {
-          return { board: board.id, task: key, prompt: task.body ?? task.title }
+      const ordered =
+        preferredBoard === null
+          ? boards
+          : [
+              ...boards.filter((board) => board.id === preferredBoard),
+              ...boards.filter((board) => board.id !== preferredBoard),
+            ]
+      for (const board of ordered) {
+        try {
+          const { task, runs } = await this.owner.rpc('task.get', { board: board.id, id: key })
+          if (task != null && runs.includes(runId)) {
+            return { board: board.id, task: key, prompt: task.body ?? task.title }
+          }
+        } catch {
+          // A board whose task lookup fails must not prevent opening the run.
         }
       }
     }
-    return { board: null, task: key, prompt: null }
+    return { board: preferredBoard, task: key, prompt: null }
   }
 
   /**
@@ -893,9 +908,26 @@ class LoopController implements Loop {
     const boards = this.state.boards
     const prevChosen = this.chosen
     this.chosen = run
+    // Expand rows already listed right away instead of stalling on run.get / cross-board task.get.
+    const cached = item === undefined ? this.state.runs.find((each) => each.id === run) : undefined
+    if (cached !== undefined) {
+      this.dispatch({
+        type: 'run_started',
+        followed: {
+          board: cached.board ?? null,
+          task: cached.tasks[0]?.key ?? null,
+          prompt: null,
+          run,
+        },
+        run: cached,
+      })
+      await this.reload(false)
+      return true
+    }
     try {
       const { summary } = await this.owner.rpc('run.get', { run })
-      const found = await this.findTask(boards, summary.tasks[0]?.key ?? null, run)
+      if (this.chosen !== run) return false
+      const found = await this.findTask(boards, summary.tasks[0]?.key ?? null, run, summary.board ?? null)
       if (this.chosen !== run) return false
       this.dispatch({ type: 'run_started', followed: { ...found, run }, run: summary })
     } catch (failure) {

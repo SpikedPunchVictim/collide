@@ -2157,4 +2157,21 @@ describe('switching runs keeps the queue and open row steady', () => {
     expect(snapshots.every((s) => s.run !== null)).toBe(true)
     expect(loop.getState().run?.id).toBe('r-2')
   })
+
+  test('selectRun opens a listed run immediately before run.get resolves, and looks up its own board first', async () => {
+    const world = new World()
+    world.boards = [board('b-1', '/work/other'), board('b-2', '/work/target')]
+    world.seed('b-2', 'scratch:1', 'First', run('r-1', 'scratch:1', { board: 'b-2', started_ms: 1_000 }))
+    world.seed('b-2', 'scratch:2', 'Second', run('r-2', 'scratch:2', { board: 'b-2', started_ms: 2_000 }))
+    const loop = await pageOf(world)
+    loop.holdChosen(true)
+    const callsBefore = world.owner.calls.filter((c) => c.method === 'task.get').length
+    const pending = loop.selectRun('r-2')
+    // Expanded synchronously before RPC round-trips complete.
+    expect(loop.getState().run?.id).toBe('r-2')
+    expect(loop.getState().followed?.run).toBe('r-2')
+    await pending
+    const taskGets = world.owner.calls.filter((c) => c.method === 'task.get').slice(callsBefore)
+    expect((taskGets[0]?.params as { board?: string })?.board).toBe('b-2')
+  })
 })
