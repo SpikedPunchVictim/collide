@@ -240,20 +240,17 @@ export function undoWritesForMove(chip: MoveChip, data: TasksData, body?: string
 }
 
 /**
- * The reverse writes for a `rename` or `merge` chip. For a `merge` chip, proposals that only held `### <from>` (and
- * were renamed in place to `### <to>`) are reversed via a scoped `renameSection` (`to` -> `from`, `ids`) so their
- * heading returns to its original position with no dangling empty `### <to>` and without touching other proposals.
- * Proposals that held both `### <from>` and `### <to>` restore their features via `moveFeature` (using `before` and
- * `beforeSection`, without `pruneEmpty`).
+ * The reverse writes for a `rename` or `merge` chip. Proposals that only held `### <from>` (and were renamed in place
+ * to `### <to>`) are reversed via a scoped `renameSection` (`to` -> `from`, `ids`) so their heading returns to its
+ * original position with no dangling empty `### <to>` and without touching other proposals (including pre-existing
+ * empty `### <to>` headings). Proposals that held both `### <from>` and `### <to>` (even when `### <to>` was empty)
+ * restore their features via `moveFeature` (using `before` and `beforeSection`, without `pruneEmpty`).
  */
 export function undoWritesForSectionChip(
   chip: SectionChip,
   data: TasksData,
   bodies?: ReadonlyMap<string, string | null>,
 ): UndoWrite[] {
-  if (chip.kind === 'rename') {
-    return [{ op: 'renameSection', source: chip.source, args: { from: chip.to, to: chip.from } }]
-  }
   const board = distinct(boardOf(data))
   const byProposal = new Map<string, Set<string>>()
   for (const id of chip.featureIds) {

@@ -1,7 +1,9 @@
 import { renderToString } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 import { shownChip } from '../src/ask/chip.ts'
+import { TASK_BODIES_MAX } from '../src/drawer/decisions.ts'
 import { loadTasks } from '../src/tasks/load.ts'
+import { prepareSectionChipUndo } from '../src/planning/PlanningPage.tsx'
 import { PlanningView } from '../src/planning/PlanningView.tsx'
 import { featureRowsOf } from '../src/planning/model.ts'
 import {
@@ -207,7 +209,7 @@ describe('Sort chips, Undo writes, and near-duplicate merge', () => {
     const renameChip = chips.find((chip) => chip.kind === 'rename')!
     if (renameChip.kind !== 'rename') throw new Error('expected rename chip')
     expect(undoWritesForSectionChip(renameChip, data)).toEqual([
-      { op: 'renameSection', source: 'plan', args: { from: 'Panel', to: 'Drawer' } },
+      { op: 'renameSection', source: 'plan', args: { from: 'Panel', to: 'Drawer', ids: ['pr-0001-aa'] } },
     ])
 
     const mergeChip = chips.find((chip) => chip.kind === 'merge')!
@@ -452,5 +454,128 @@ describe('regression fixes for Sort', () => {
       cursor = body.next_cursor
     }
     expect(seen).toEqual([fid('pr-0001-aa', 'F1'), fid('pr-0001-aa', 'F2'), fid('pr-0002-bb', 'F1')])
+  })
+
+  test('r2-r1-A-1: prepareSectionChipUndo chunks task.bodies calls at TASK_BODIES_MAX (20)', async () => {
+    const world = new TasksWorld()
+    world.sources = [PLAN]
+    world.collections = [{ id: EPIC, title: 'Sort fixture', groups: [], path: 'epics/ep-001-aa/epic.md' }]
+    const count = TASK_BODIES_MAX + 5
+    const proposalIds = Array.from({ length: count }, (_, i) => `pr-${String(i + 1).padStart(4, '0')}-aa`)
+    const lastKey = `plan:${proposalIds[count - 1]!}`
+    world.listing = [
+      task(EPIC, 'Sort fixture', 'active', 'active', { kind: 'epic' }),
+      ...proposalIds.map((pid) =>
+        task(`plan:${pid}`, `Proposal ${pid}`, 'draft', 'active', {
+          collections: [EPIC],
+          kind: 'proposal',
+          features: [feat('F1', 'Setting', 'From feature')],
+        }),
+      ),
+    ]
+    const bodies = new Map<string, string>()
+    for (const pid of proposalIds) {
+      const key = `plan:${pid}`
+      bodies.set(
+        key,
+        key === lastKey
+          ? '## Features\n\n### Setting\n- **F1 From feature**: a\n\n### Settings\n'
+          : '## Features\n\n### Setting\n- **F1 From feature**: a\n',
+      )
+    }
+    const requestedChunks: number[] = []
+    world.owner.handle('task.bodies', ({ ids }) => {
+      requestedChunks.push(ids.length)
+      if (ids.length > TASK_BODIES_MAX) throw new Error(`INVALID_PARAMS: too many ids (${ids.length})`)
+      return { bodies: ids.map((id) => ({ id, body: bodies.get(id) ?? null })) }
+    })
+
+    const data = await loadTasks(world.owner, 'b-alpha', null)
+    const chip = {
+      id: 'merge:Setting->Settings',
+      kind: 'merge' as const,
+      op: 'renameSection' as const,
+      from: 'Setting',
+      to: 'Settings',
+      source: 'plan',
+      featureIds: proposalIds.map((pid) => fid(pid, 'F1')),
+      reason: 'Merge across 25 proposals',
+    }
+    const prepared = await prepareSectionChipUndo(world.owner, 'b-alpha', chip, data)
+    expect(prepared.ok).toBe(true)
+    if (!prepared.ok) throw new Error(prepared.error)
+    expect(requestedChunks).toEqual([TASK_BODIES_MAX, 5])
+    expect(prepared.writes).toEqual([
+      {
+        op: 'renameSection',
+        source: 'plan',
+        args: { from: 'Settings', to: 'Setting', ids: proposalIds.slice(0, count - 1) },
+      },
+      {
+        op: 'moveFeature',
+        id: lastKey,
+        args: { feature: 'F1', section: 'Setting', beforeSection: 'Settings' },
+      },
+    ])
+  })
+
+  test('r2-r1-A-2: rename chip Undo is scoped and preserves pre-existing empty target headings', async () => {
+    const world = new TasksWorld()
+    world.sources = [PLAN]
+    world.collections = [{ id: EPIC, title: 'Sort fixture', groups: [], path: 'epics/ep-001-aa/epic.md' }]
+    world.listing = [
+      task(EPIC, 'Sort fixture', 'active', 'active', { kind: 'epic' }),
+      task('plan:pr-0001-aa', 'Source proposal', 'draft', 'active', {
+        collections: [EPIC],
+        kind: 'proposal',
+        features: [feat('F1', 'Drawer', 'One'), feat('F2', 'Drawer', 'Two')],
+      }),
+      task('plan:pr-0002-bb', 'Untouched proposal', 'draft', 'active', {
+        collections: [EPIC],
+        kind: 'proposal',
+        features: [],
+      }),
+    ]
+    world.sections = {
+      sections: [
+        { name: 'Drawer', featureCount: 2, proposalCount: 1, proposals: ['pr-0001-aa'] },
+        { name: 'Panel', featureCount: 0, proposalCount: 1, proposals: ['pr-0002-bb'] },
+      ],
+      nearDuplicates: [],
+    }
+    world.bodies.set('plan:pr-0001-aa', '## Features\n\n### Drawer\n- **F1 One**: a\n- **F2 Two**: b\n')
+    world.bodies.set('plan:pr-0002-bb', '## Features\n\n### Panel\n')
+    const data = await loadTasks(world.owner, 'b-alpha', null)
+    const sections = await world.owner.rpc('task.sections', { board: 'b-alpha' })
+    const rows = featureRowsOf(data, sections)
+    const store = createUiStore()
+    store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(data.corpus) })
+    callTool(store, data.corpus, 'show_groups', {
+      surface: 'features',
+      title: 'Rename into empty heading',
+      groups: [{ name: 'Panel', ids: [fid('pr-0001-aa', 'F1'), fid('pr-0001-aa', 'F2')], reason: 'Rename Drawer' }],
+    })
+    const [chip] = sortChipsOf(store.get().screen.lens.features!, rows)
+    expect(chip?.kind).toBe('rename')
+    if (chip === undefined || chip.kind !== 'rename') throw new Error('expected rename chip')
+
+    // Case 1: untouched proposal holds an empty `### Panel`; Undo scopes renameSection to pr-0001-aa only.
+    const case1 = await prepareSectionChipUndo(world.owner, 'b-alpha', chip, data)
+    expect(world.callsTo('task.bodies')).toEqual([{ board: 'b-alpha', ids: ['plan:pr-0001-aa'] }])
+    expect(case1).toEqual({
+      ok: true,
+      writes: [{ op: 'renameSection', source: 'plan', args: { from: 'Panel', to: 'Drawer', ids: ['pr-0001-aa'] } }],
+    })
+
+    // Case 2: source proposal itself also holds a pre-existing empty `### Panel`; Undo restores via moveFeature.
+    world.bodies.set('plan:pr-0001-aa', '## Features\n\n### Drawer\n- **F1 One**: a\n- **F2 Two**: b\n\n### Panel\n')
+    const case2 = await prepareSectionChipUndo(world.owner, 'b-alpha', chip, data)
+    expect(case2).toEqual({
+      ok: true,
+      writes: [
+        { op: 'moveFeature', id: 'plan:pr-0001-aa', args: { feature: 'F2', section: 'Drawer', beforeSection: 'Panel' } },
+        { op: 'moveFeature', id: 'plan:pr-0001-aa', args: { feature: 'F1', section: 'Drawer', before: 'F2' } },
+      ],
+    })
   })
 })

@@ -3,11 +3,13 @@
 // `PlanningView` beside the drawer.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { ListState } from '../components/list-state.tsx'
+import { TASK_BODIES_MAX } from '../drawer/decisions.ts'
 import { Drawer } from '../drawer/Drawer.tsx'
 import type { BoardNote } from '../drawer/types.ts'
 import type { OwnerClient } from '../owner/client.ts'
 import { toOwnerError } from '../owner/index.ts'
 import type { FoldStore } from '../tasks/folds.ts'
+import type { TasksData } from '../tasks/types.ts'
 import type { TasksState } from '../tasks/useTasks.ts'
 import { featuresLensOf } from '../ui/reducer.ts'
 import type { UiStore } from '../ui/store.ts'
@@ -16,6 +18,7 @@ import { PlanSession } from './PlanSession.tsx'
 import { PlanningView, type Shown } from './PlanningView.tsx'
 import type { PlanTarget } from './session.ts'
 import {
+  type SectionChip,
   type SortChip,
   type UndoWrite,
   mergeWritesOf,
@@ -43,6 +46,50 @@ export interface PlanningPageProps {
   readonly ui?: UiStore
   /** Starts the Sort ask over the features. */
   readonly onSort?: () => void
+}
+
+/** Reads proposal bodies in chunks of at most `TASK_BODIES_MAX` so `task.bodies` stays within the daemon cap. */
+export async function readProposalBodies(
+  owner: Pick<OwnerClient, 'rpc'>,
+  boardId: string,
+  keys: readonly string[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const unique = [...new Set(keys)]
+  const bodies = new Map<string, string | null>()
+  for (let start = 0; start < unique.length; start += TASK_BODIES_MAX) {
+    const chunk = unique.slice(start, start + TASK_BODIES_MAX)
+    const got = await owner.rpc('task.bodies', { board: boardId, ids: chunk })
+    for (const entry of got.bodies) {
+      bodies.set(entry.id, entry.body ?? null)
+    }
+  }
+  return bodies
+}
+
+/** Fetches bodies (chunked) for a `rename` or `merge` Sort chip and builds its scoped Undo writes. */
+export async function prepareSectionChipUndo(
+  owner: Pick<OwnerClient, 'rpc'>,
+  boardId: string,
+  chip: SectionChip,
+  data: TasksData,
+): Promise<{ readonly ok: true; readonly writes: UndoWrite[] } | { readonly ok: false; readonly error: string }> {
+  const proposalKeys = [
+    ...new Set(
+      chip.featureIds.flatMap((id) => {
+        const hash = id.lastIndexOf('#')
+        return hash < 0 ? [] : [id.slice(0, hash)]
+      }),
+    ),
+  ]
+  let bodies: ReadonlyMap<string, string | null> | undefined
+  if (proposalKeys.length > 0) {
+    try {
+      bodies = await readProposalBodies(owner, boardId, proposalKeys)
+    } catch (failure) {
+      return { ok: false, error: toOwnerError(failure).message }
+    }
+  }
+  return { ok: true, writes: undoWritesForSectionChip(chip, data, bodies) }
 }
 
 /** What one board's plans hold is the board's own: another board starts again. */
@@ -207,29 +254,11 @@ function BoardPlanning(props: PlanningPageProps) {
       setUndoSort({ label: `${chip.shortFeatureId} move`, writes })
       return null
     }
-    let bodies: ReadonlyMap<string, string | null> | undefined
-    if (chip.kind === 'merge') {
-      const proposalKeys = [
-        ...new Set(
-          chip.featureIds.flatMap((id) => {
-            const hash = id.lastIndexOf('#')
-            return hash < 0 ? [] : [id.slice(0, hash)]
-          }),
-        ),
-      ]
-      if (proposalKeys.length > 0) {
-        try {
-          const got = await owner.rpc('task.bodies', { board: boardId, ids: proposalKeys })
-          bodies = new Map(got.bodies.map((entry) => [entry.id, entry.body ?? null]))
-        } catch (failure) {
-          return toOwnerError(failure).message
-        }
-      }
-    }
-    const writes = undoWritesForSectionChip(chip, tasksPage.data, bodies)
+    const prepared = await prepareSectionChipUndo(owner, boardId, chip, tasksPage.data)
+    if (!prepared.ok) return prepared.error
     const err = await runRename(chip.source, chip.from, chip.to)
     if (err !== null) return err
-    setUndoSort({ label: `${chip.from} → ${chip.to}`, writes })
+    setUndoSort({ label: `${chip.from} → ${chip.to}`, writes: prepared.writes })
     return null
   }
   const undoLastSort = async (): Promise<string | null> => {
