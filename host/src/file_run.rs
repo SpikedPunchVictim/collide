@@ -260,6 +260,17 @@ pub(super) enum BudgetWait {
     SectionRetry,
 }
 
+/// Suspended phase-point hook (`phase.before_start` or `phase.after_end`) waiting on a `QueueKind::Unverified`
+/// decision. `index` is the binding to run next (`Retry` re-runs the suspended one; `Proceed` advances by 1), and
+/// `state` carries `input.state.point` accumulated from earlier bindings at the same point.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(super) struct PointWait {
+    pub point: collide_core::points::Point,
+    pub index: usize,
+    #[serde(default)]
+    pub state: BTreeMap<String, Value>,
+}
+
 /// What a file-task run keeps in the store, so a restart can go on with it: what it was asked, the session of its agent,
 /// where its worktree is, and what the session has cost. It is the daemon's own text, not a wire type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,6 +408,14 @@ struct RunContext {
     /// The next gate of the ended phase to run, while its gates have not all passed.
     #[serde(default)]
     gate_next: Option<usize>,
+    /// The phase-point binding waiting on a `QueueKind::Unverified` decision (`phase.before_start` or
+    /// `phase.after_end`).
+    #[serde(default)]
+    point_wait: Option<PointWait>,
+    /// Set when the ended phase failed a write-restriction check (`readOnly` or `protectedPaths`) so `finish_quick`
+    /// does not commit the rejected edits.
+    #[serde(skip)]
+    skip_leftover_commit: bool,
     /// Whether the current review round already retried once for missing required sections.
     #[serde(default)]
     review_section_retried: bool,
@@ -408,6 +427,18 @@ struct RunContext {
     read_only_head: Option<String>,
     #[serde(default)]
     read_only_status: Option<String>,
+    /// Full workspace snapshot captured before launching a `readOnly: true` phase (0.7, 0.9).
+    #[serde(default)]
+    read_only_snapshot: Option<collide_core::engine::WorkspaceSnapshot>,
+    /// Snapshot captured before launching a phase when any loaded pack has `protectedPaths` with `at: phase-end`.
+    #[serde(default)]
+    protected_snapshot: Option<collide_core::engine::WorkspaceSnapshot>,
+    /// Repo-relative agent tool config paths edited in this run's range (0.3).
+    #[serde(default)]
+    config_edits: Vec<String>,
+    /// Exact sorted list of agent tool config paths the person has acknowledged for integrate.
+    #[serde(default)]
+    config_ack_files: Vec<String>,
     /// Pending `ask_human` decision token when paused by the review loop.
     #[serde(default)]
     ask_token: Option<String>,
@@ -607,10 +638,16 @@ impl RunContext {
             review_budget_rounds: prior.review_budget_rounds,
             human_phase: None,
             gate_next: None,
+            point_wait: None,
+            skip_leftover_commit: false,
             review_section_retried: false,
             last_adjudicate_phase_id: None,
             read_only_head: None,
             read_only_status: None,
+            read_only_snapshot: None,
+            protected_snapshot: None,
+            config_edits: Vec::new(),
+            config_ack_files: Vec::new(),
             ask_token: None,
             ask_phase: None,
             report_dir_override: None,
@@ -717,10 +754,16 @@ impl RunContext {
             review_budget_rounds: None,
             human_phase: None,
             gate_next: None,
+            point_wait: None,
+            skip_leftover_commit: false,
             review_section_retried: false,
             last_adjudicate_phase_id: None,
             read_only_head: None,
             read_only_status: None,
+            read_only_snapshot: None,
+            protected_snapshot: None,
+            config_edits: Vec::new(),
+            config_ack_files: Vec::new(),
             ask_token: None,
             ask_phase: None,
             report_dir_override: None,
@@ -826,11 +869,17 @@ fn cache_halt(error: CacheError) -> Halt {
     }
 }
 
-/// Where a start stopped: refused with its problems, or paused for disk (the run exists and is `paused: disk`).
+/// Where a start stopped: refused with its problems, paused for disk (the run exists and is `paused: disk`), or
+/// held at a `phase.before_start` hook that answered `unverified`.
 #[derive(Clone)]
 enum Halt {
     Refused(Vec<LaunchProblem>),
     Disk(DiskPause),
+    Unverified {
+        wait: PointWait,
+        gate: String,
+        message: String,
+    },
 }
 
 /// What [`FileRuns::prepare_start`] built: the launch request and line, the agent's environment, the `claude` it found
@@ -1268,10 +1317,16 @@ impl FileRuns {
                 review_budget_rounds,
                 human_phase: None,
                 gate_next: None,
+                point_wait: None,
+                skip_leftover_commit: false,
                 review_section_retried: false,
                 last_adjudicate_phase_id: None,
                 read_only_head: None,
                 read_only_status: None,
+                read_only_snapshot: None,
+                protected_snapshot: None,
+                config_edits: Vec::new(),
+                config_ack_files: Vec::new(),
                 ask_token: None,
                 ask_phase: None,
                 report_dir_override: None,
@@ -1307,6 +1362,14 @@ impl FileRuns {
             Ok(()) => Ok(run),
             Err(Halt::Disk(pause)) => {
                 self.pause_for_disk(phases, &mut live, &pause);
+                Ok(run)
+            }
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => {
+                self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message);
                 Ok(run)
             }
             Err(Halt::Refused(problems)) => {
@@ -1949,6 +2012,11 @@ impl FileRuns {
         match halted {
             Ok(()) => {}
             Err(Halt::Disk(pause)) => self.pause_for_disk(phases, &mut live, &pause),
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message),
             Err(Halt::Refused(problems)) => {
                 for each in &problems {
                     self.log(&format!("run {run}: did not start: {}", each.message));
@@ -2119,15 +2187,64 @@ impl FileRuns {
             .as_deref()
             .unwrap_or(BUILDER_DEFINITION);
         if ctx.role().read_only {
-            let (head, status) = next_phase::capture_read_only_baseline(
-                &self.config.git_env,
-                Path::new(&location.path),
-            );
-            ctx.read_only_head = head;
-            ctx.read_only_status = status;
+            if ctx.attempt == 0 {
+                let worktree_path = Path::new(&location.path);
+                let git_dir_path = Path::new(&location.git_dir);
+                match next_phase::capture_workspace_snapshot(
+                    &self.config.git_env,
+                    worktree_path,
+                    git_dir_path,
+                ) {
+                    Ok(snapshot) => {
+                        ctx.read_only_head = Some(snapshot.head.clone());
+                        ctx.read_only_status = None;
+                        ctx.read_only_snapshot = Some(snapshot);
+                    }
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: failed to capture read-only snapshot: {error}"
+                        ));
+                        let (head, status) = next_phase::capture_read_only_baseline(
+                            &self.config.git_env,
+                            worktree_path,
+                        );
+                        ctx.read_only_head = head;
+                        ctx.read_only_status = status;
+                        ctx.read_only_snapshot = None;
+                    }
+                }
+            }
         } else {
             ctx.read_only_head = None;
             ctx.read_only_status = None;
+            ctx.read_only_snapshot = None;
+        }
+        let protected_globs = ctx
+            .quick
+            .as_ref()
+            .map(|quick| self.protected_at_phase_end_globs(quick, &ctx.repo))
+            .unwrap_or_default();
+        if protected_globs.is_empty() {
+            ctx.protected_snapshot = None;
+        } else if ctx.attempt == 0 {
+            if let Some(snapshot) = ctx.read_only_snapshot.clone() {
+                ctx.protected_snapshot = Some(snapshot);
+            } else {
+                match next_phase::capture_filtered_snapshot(
+                    &self.config.git_env,
+                    Path::new(&location.path),
+                    Path::new(&location.git_dir),
+                    &protected_globs,
+                ) {
+                    Ok(snapshot) => ctx.protected_snapshot = Some(snapshot),
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: failed to capture protected-paths snapshot: {error}"
+                        ));
+                        ctx.protected_snapshot = None;
+                    }
+                }
+            }
         }
         let is_agy = is_antigravity(&ctx.role().agent);
         let phase_dir = run_dir.join(ctx.phase_id());
@@ -2467,6 +2584,56 @@ impl FileRuns {
             budget_left,
             cache.as_deref(),
         )?;
+        if ctx.attempt == 0
+            && let Some(quick) = ctx.quick.as_ref()
+        {
+            let round = ctx.rounds.get(&ctx.phase).copied().unwrap_or(1);
+            let phase_id = ctx.phase_id();
+            let (start_index, initial_state) = match ctx.point_wait.take() {
+                Some(wait) if wait.point == collide_core::points::Point::PhaseBeforeStart => {
+                    (wait.index, wait.state)
+                }
+                other => {
+                    ctx.point_wait = other;
+                    (0, BTreeMap::new())
+                }
+            };
+            match self.run_phase_point(
+                phases,
+                run,
+                quick,
+                &ctx.repo,
+                &location,
+                collide_core::points::Point::PhaseBeforeStart,
+                &ctx.phase,
+                &phase_id,
+                round,
+                start_index,
+                initial_state,
+            ) {
+                holds::PointOutcome::Passed => {}
+                holds::PointOutcome::Unverified {
+                    gate,
+                    message,
+                    index,
+                    state,
+                } => {
+                    return Err(Halt::Unverified {
+                        wait: PointWait {
+                            point: collide_core::points::Point::PhaseBeforeStart,
+                            index,
+                            state,
+                        },
+                        gate,
+                        message,
+                    });
+                }
+                holds::PointOutcome::Failed(message) => {
+                    self.record_phase_failure(run, &phase_id, &message);
+                    return Err(problem(message).into());
+                }
+            }
+        }
         self.warn_of_changed_instructions(
             run,
             ctx,
@@ -2807,6 +2974,13 @@ impl FileRuns {
         self.forget_context(&live);
     }
 
+    /// The agent tool config files edited in `run`'s range (0.3), or empty when none were.
+    pub fn config_edits(&self, run: &str) -> Vec<String> {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.config_edits.clone())
+            .unwrap_or_default()
+    }
+
     /// The guard mode the run was started with and its source, for a run the daemon holds a context of that has them.
     pub fn guard_of(&self, run: &str) -> Option<GuardChoice> {
         let live = self.live_of(run)?;
@@ -3103,9 +3277,8 @@ impl FileRuns {
         }
     }
 
-    /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
-    /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
-    fn record_budget_failure(&self, run: &str, phase: &str) {
+    /// Keeps `message` as the phase's failure in the store so the run's record and Review item name the cause.
+    pub(super) fn record_phase_failure(&self, run: &str, phase: &str, message: &str) {
         let store = &self.config.store;
         let mut record = match store.phase_record(run, phase) {
             Ok(found) => found.unwrap_or_default(),
@@ -3116,12 +3289,18 @@ impl FileRuns {
                 return;
             }
         };
-        record.failure = Some(failure_text(&PhaseFailure::Budget));
+        record.failure = Some(message.to_string());
         if let Err(error) = store.set_phase_record(run, phase, &record) {
             self.log(&format!(
-                "run {run}: its budget stop was not recorded: {error}"
+                "run {run}: its phase failure was not recorded: {error}"
             ));
         }
+    }
+
+    /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
+    /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
+    fn record_budget_failure(&self, run: &str, phase: &str) {
+        self.record_phase_failure(run, phase, &failure_text(&PhaseFailure::Budget));
     }
 
     fn append(&self, phases: &Phases, run: &str, body: EventBody) {
@@ -3347,6 +3526,7 @@ impl FileRuns {
                     .collect::<Vec<_>>()
                     .join("; "),
                 Halt::Disk(pause) => pause.queue_item().title,
+                Halt::Unverified { message, .. } => message,
             };
             live.ctx.attempt -= 1;
             self.record_run_state(phases, live, paused);
@@ -3386,6 +3566,14 @@ impl FileRuns {
             Ok(()) => Ok(()),
             Err(Halt::Disk(pause)) => {
                 self.pause_for_disk(phases, &mut live, &pause);
+                Ok(())
+            }
+            Err(Halt::Unverified {
+                wait,
+                gate,
+                message,
+            }) => {
+                self.pause_for_point_unverified(phases, &mut live, wait, &gate, &message);
                 Ok(())
             }
             Err(Halt::Refused(problems)) => {
@@ -3452,6 +3640,7 @@ impl FileRuns {
         }
         live.ctx.phase_due = false;
         live.ctx.gate_next = None;
+        live.ctx.point_wait = None;
         live.ctx.human_phase = None;
         live.ctx.ask_phase = None;
         live.ctx.budget_wait = None;
@@ -3571,6 +3760,13 @@ impl FileRuns {
                 }
                 None => Err(format!("item {item_id:?} was answered already")),
             },
+            QueueAnswer::Acknowledge {} => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if taken.kind == QueueKind::Acknowledge => {
+                    self.acknowledge_config(taken)
+                }
+                Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
             QueueAnswer::Accept {} => return Ok(self.accept(phases, item_id)),
             QueueAnswer::Reprompt {
                 prompt,
@@ -3580,7 +3776,6 @@ impl FileRuns {
                 return Ok(self.reprompt(phases, item_id, prompt, *budget_usd, *presence));
             }
             QueueAnswer::Discard {} => return Ok(self.discard(phases, item_id)),
-            _ => Err(format!("an item of this kind does not take {kind:?} yet")),
         };
         match outcome {
             Ok(()) => Ok(QueueAnswerResult::Done {}),

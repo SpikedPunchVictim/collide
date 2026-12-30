@@ -25,7 +25,10 @@ use crate::run_summary::{run_spend, spend_of};
 use crate::workspace::Git;
 use collide_core::adapter::PhaseOutcome;
 use collide_core::domain::AskHumanCause;
-use collide_core::engine::{Advance, PhaseEnded, advance};
+use collide_core::engine::{
+    Advance, PhaseEnded, ReadOnlyViolation, WorkspaceSnapshot, advance, check_protected_paths,
+    check_read_only, path_glob_matches,
+};
 use collide_core::events::{BudgetScope, EventBody};
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
 use collide_core::pack::PackManifest;
@@ -77,6 +80,8 @@ pub(super) enum NextStep {
     /// The workflow ended (or cannot proceed) and the run should finish for Review, with the workflow's outcome when
     /// `advance` produced one.
     EndRun(Option<RunState>),
+    /// A phase check or `phase.after_end` hook failed the phase; record `message` and end the run as failed.
+    FailPhase(String),
 }
 
 impl FileRuns {
@@ -154,6 +159,13 @@ impl FileRuns {
         };
         match self.choose_next(phases, live) {
             Ok(NextStep::EndRun(outcome)) => return AfterPhase::End(outcome),
+            Ok(NextStep::FailPhase(message)) => {
+                let run = live.ctx.run.clone();
+                let phase = live.ctx.phase_id();
+                self.log(&format!("run {run}: phase `{phase}` failed: {message}"));
+                self.record_phase_failure(&run, &phase, &message);
+                return AfterPhase::End(Some(RunState::Failed {}));
+            }
             Err(message) => {
                 let run = &live.ctx.run;
                 self.log(&format!("run {run}: it goes to its review: {message}"));
@@ -181,24 +193,66 @@ impl FileRuns {
             .join(&last_phase_id);
         let last_read_only = live.ctx.role().read_only;
 
-        // 1. Read-only verification vs leftover commit.
-        if last_read_only {
-            if let (Some(before_head), Some(before_status)) = (
+        // 1. Read-only verification, protectedPaths (`at: phase-end`), and leftover commit.
+        let mut after_snapshot: Option<WorkspaceSnapshot> = None;
+        if last_read_only && let Some(location) = live.workspace.location() {
+            let worktree = Path::new(&location.path);
+            let git_dir = Path::new(&location.git_dir);
+            let rel_phase_dir = phase_dir_rel(worktree, &last_phase_dir);
+            if let Some(before) = live.ctx.read_only_snapshot.as_ref() {
+                let after = capture_workspace_snapshot(&self.config.git_env, worktree, git_dir)?;
+                if let Err(violation) = check_read_only(before, &after, &rel_phase_dir) {
+                    live.ctx.skip_leftover_commit = true;
+                    return Ok(NextStep::FailPhase(format_read_only_violation(
+                        &last, violation,
+                    )));
+                }
+                after_snapshot = Some(after);
+            } else if let (Some(before_head), Some(before_status)) = (
                 live.ctx.read_only_head.as_deref(),
                 live.ctx.read_only_status.as_deref(),
-            ) && let Some(location) = live.workspace.location()
+            ) && let Err(msg) =
+                check_read_only_unchanged(&self.config.git_env, worktree, before_head, before_status)
             {
-                check_read_only_unchanged(
-                    &self.config.git_env,
-                    Path::new(&location.path),
-                    before_head,
-                    before_status,
-                )
-                .map_err(|msg| format!("read-only phase `{last}` modified the checkout: {msg}"))?;
+                live.ctx.skip_leftover_commit = true;
+                return Ok(NextStep::FailPhase(format!(
+                    "read-only phase `{last}` modified the checkout: {msg}"
+                )));
             }
-        } else {
+        }
+        let protected_globs = self.protected_at_phase_end_globs(&quick, &live.ctx.repo);
+        if !protected_globs.is_empty()
+            && let Some(before) = live.ctx.protected_snapshot.as_ref()
+            && let Some(location) = live.workspace.location()
+        {
+            let worktree = Path::new(&location.path);
+            let git_dir = Path::new(&location.git_dir);
+            let rel_phase_dir = phase_dir_rel(worktree, &last_phase_dir);
+            let after = match after_snapshot.take() {
+                Some(snap) => snap,
+                None => capture_filtered_snapshot(
+                    &self.config.git_env,
+                    worktree,
+                    git_dir,
+                    &protected_globs,
+                )?,
+            };
+            if let Err(paths) =
+                check_protected_paths(before, &after, &rel_phase_dir, &protected_globs)
+            {
+                live.ctx.skip_leftover_commit = true;
+                return Ok(NextStep::FailPhase(format!(
+                    "phase `{last}` modified protected paths: {}",
+                    paths.join(", ")
+                )));
+            }
+        }
+        if !last_read_only {
             self.commit_leftovers(&live.workspace)?;
         }
+
+        // Flag agent tool config edits without pausing the next automatic phase (0.3).
+        self.record_config_edits(live, &quick);
 
         self.record_head(&live.ctx.run, &last_phase_id, &live.workspace, Head::End);
 
@@ -300,7 +354,7 @@ impl FileRuns {
             live.ctx.gate_next = Some(0);
             return Ok(NextStep::Gates);
         }
-        self.route(phases, live)
+        self.run_after_end_or_route(phases, live, 0, BTreeMap::new())
     }
 
     /// What the ended phase's `then:` says, once its checks and gates have passed.
@@ -626,10 +680,14 @@ impl FileRuns {
         ctx.report_dir_override = None;
         ctx.read_only_head = None;
         ctx.read_only_status = None;
+        ctx.read_only_snapshot = None;
+        ctx.protected_snapshot = None;
         ctx.ask_token = None;
         ctx.ask_phase = None;
         ctx.human_phase = None;
         ctx.gate_next = None;
+        ctx.point_wait = None;
+        ctx.skip_leftover_commit = false;
         ctx.budget_wait = None;
         ctx.session_budget_extra_usd = 0.0;
         ctx.session_id = session;
@@ -974,6 +1032,11 @@ impl FileRuns {
             match started {
                 Ok(()) => {}
                 Err(Halt::Disk(pause)) => runs.pause_for_disk(&phases, &mut live, &pause),
+                Err(Halt::Unverified {
+                    wait,
+                    gate,
+                    message,
+                }) => runs.pause_for_point_unverified(&phases, &mut live, wait, &gate, &message),
                 Err(Halt::Refused(problems)) => {
                     let reason = problems
                         .into_iter()
@@ -1041,15 +1104,140 @@ pub(super) fn is_due(live: &Live) -> bool {
     live.ctx.phase_due && live.ctx.run_state == (RunState::Running {})
 }
 
-/// Captures `HEAD` and `git status --porcelain` before a `readOnly: true` phase starts.
+/// Captures `HEAD` and `git status --porcelain -uall` before a `readOnly: true` phase starts.
 pub(super) fn capture_read_only_baseline(
     git_env: &[(String, String)],
     worktree: &Path,
 ) -> (Option<String>, Option<String>) {
     let git = Git::with_env(git_env.to_vec());
     let head = git.text(worktree, &["rev-parse", "HEAD"]).ok();
-    let status = git.text(worktree, &["status", "--porcelain"]).ok();
+    let status = git.text(worktree, &["status", "--porcelain", "-uall"]).ok();
     (head, status)
+}
+
+/// Computes `phase_dir` relative to `worktree` with `/` separators when it sits inside `worktree`, or `""` when it is
+/// outside (the normal case for `runs_dir`).
+pub(super) fn phase_dir_rel(worktree: &Path, phase_dir: &Path) -> String {
+    let wt = fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
+    let pd = fs::canonicalize(phase_dir).unwrap_or_else(|_| phase_dir.to_path_buf());
+    pd.strip_prefix(&wt)
+        .ok()
+        .map(|rel| {
+            rel.components()
+                .filter_map(|c| match c {
+                    Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default()
+}
+
+/// Computes a deterministic content fingerprint for a file (two independent FNV-1a 64-bit hashes plus byte length),
+/// symlink target, or directory entry. Returns `None` when the path no longer exists.
+fn fingerprint_entry(path: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    let ft = meta.file_type();
+    if ft.is_symlink() {
+        let target = fs::read_link(path).ok()?;
+        return Some(format!("symlink:{}", target.to_string_lossy()));
+    }
+    if ft.is_dir() {
+        return Some("dir".to_string());
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = [0u8; 8192];
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0x84222325cbf29ce4;
+    let mut len: u64 = 0;
+    loop {
+        use std::io::Read;
+        let read = file.read(&mut buf).ok()?;
+        if read == 0 {
+            break;
+        }
+        len = len.wrapping_add(read as u64);
+        for &byte in &buf[..read] {
+            h1 ^= u64::from(byte);
+            h1 = h1.wrapping_mul(0x100000001b3);
+            h2 = h2.wrapping_mul(0x100000001b3);
+            h2 ^= u64::from(byte);
+        }
+    }
+    Some(format!("{len}:{h1:016x}{h2:016x}"))
+}
+
+/// Captures `HEAD` and fingerprints of every tracked and untracked-but-not-ignored file in `worktree`.
+/// Ignored files are out of scope (0.7, `readOnly`).
+pub(super) fn capture_workspace_snapshot(
+    git_env: &[(String, String)],
+    worktree: &Path,
+    git_dir: &Path,
+) -> Result<WorkspaceSnapshot, String> {
+    capture_snapshot_inner(git_env, worktree, git_dir, None)
+}
+
+/// Captures `HEAD` and fingerprints only for tracked and untracked-but-not-ignored files matching `globs`.
+pub(super) fn capture_filtered_snapshot(
+    git_env: &[(String, String)],
+    worktree: &Path,
+    git_dir: &Path,
+    globs: &[String],
+) -> Result<WorkspaceSnapshot, String> {
+    capture_snapshot_inner(git_env, worktree, git_dir, Some(globs))
+}
+
+fn capture_snapshot_inner(
+    git_env: &[(String, String)],
+    worktree: &Path,
+    git_dir: &Path,
+    globs: Option<&[String]>,
+) -> Result<WorkspaceSnapshot, String> {
+    let git = Git::with_env(git_env.to_vec()).for_worktree(worktree, git_dir);
+    let head = git
+        .text(worktree, &["rev-parse", "HEAD"])
+        .map_err(|e| format!("reading HEAD: {e}"))?;
+    let tracked = git
+        .run(worktree, &["ls-files", "-z"])
+        .map_err(|e| format!("listing tracked files: {e}"))?;
+    let untracked = git
+        .run(worktree, &["ls-files", "--others", "--exclude-standard", "-z"])
+        .map_err(|e| format!("listing untracked files: {e}"))?;
+    let mut files = BTreeMap::new();
+    for raw in [tracked, untracked]
+        .iter()
+        .flat_map(|buf| buf.split(|b| *b == 0))
+        .filter(|name| !name.is_empty())
+    {
+        let rel = String::from_utf8_lossy(raw).into_owned();
+        if let Some(patterns) = globs
+            && !patterns.iter().any(|glob| path_glob_matches(glob, &rel))
+        {
+            continue;
+        }
+        if files.contains_key(&rel) {
+            continue;
+        }
+        if let Some(fp) = fingerprint_entry(&worktree.join(&rel)) {
+            files.insert(rel, fp);
+        }
+    }
+    Ok(WorkspaceSnapshot { head, files })
+}
+
+fn format_read_only_violation(phase: &str, violation: ReadOnlyViolation) -> String {
+    match violation {
+        ReadOnlyViolation::HeadMoved { before, after } => {
+            format!("read-only phase `{phase}` moved HEAD from {before} to {after}")
+        }
+        ReadOnlyViolation::FilesChanged { paths } => {
+            format!(
+                "read-only phase `{phase}` modified files outside phase.dir: {}",
+                paths.join(", ")
+            )
+        }
+    }
 }
 
 /// Verifies a `readOnly: true` phase neither moved `HEAD` nor changed the worktree status.
@@ -1067,10 +1255,21 @@ pub(super) fn check_read_only_unchanged(
         return Err(format!("HEAD moved from {before_head} to {after_head}"));
     }
     let after_status = git
-        .text(worktree, &["status", "--porcelain"])
+        .text(worktree, &["status", "--porcelain", "-uall"])
         .map_err(|e| format!("reading git status: {e}"))?;
     if after_status != before_status {
-        return Err("working tree files were modified".to_string());
+        let before_lines: std::collections::BTreeSet<&str> = before_status.lines().collect();
+        let after_lines: std::collections::BTreeSet<&str> = after_status.lines().collect();
+        let mut files: Vec<String> = before_lines
+            .symmetric_difference(&after_lines)
+            .filter_map(|line| line.get(3..).map(str::to_string))
+            .collect();
+        files.sort();
+        files.dedup();
+        if files.is_empty() {
+            return Err("working tree files were modified".to_string());
+        }
+        return Err(format!("files changed: {}", files.join(", ")));
     }
     Ok(())
 }
@@ -1773,5 +1972,43 @@ mod tests {
         };
         assert!(compute_run_cost("verify", Some(1.0), 0.40, Err(err())).is_err());
         assert!(compute_run_cost("verify", None, 0.40, Err(err())).is_err());
+    }
+
+    #[test]
+    fn read_only_baseline_and_check_agree_with_untracked_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "collide-ro-baseline-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let git_env: Vec<(String, String)> = vec![
+            ("GIT_AUTHOR_NAME".into(), "Test".into()),
+            ("GIT_AUTHOR_EMAIL".into(), "test@example.com".into()),
+            ("GIT_COMMITTER_NAME".into(), "Test".into()),
+            ("GIT_COMMITTER_EMAIL".into(), "test@example.com".into()),
+        ];
+        let git = Git::with_env(git_env.clone());
+        git.run(&dir, &["init"]).unwrap();
+        fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        git.run(&dir, &["add", "a.txt"]).unwrap();
+        git.run(&dir, &["commit", "-m", "init"]).unwrap();
+
+        fs::create_dir_all(dir.join("untracked_dir")).unwrap();
+        fs::write(dir.join("untracked_dir/f.txt"), "one\n").unwrap();
+
+        let (head, status) = capture_read_only_baseline(&git_env, &dir);
+        let head = head.unwrap();
+        let status = status.unwrap();
+        assert!(
+            status.contains("untracked_dir/f.txt"),
+            "expected -uall path in baseline status, got: {status:?}"
+        );
+        assert_eq!(
+            check_read_only_unchanged(&git_env, &dir, &head, &status),
+            Ok(())
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

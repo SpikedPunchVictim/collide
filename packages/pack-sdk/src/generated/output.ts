@@ -5278,6 +5278,10 @@ export interface RunSummary {
    * The run's spend cap in USD, when it has one.
    */
   budget_usd?: number | null
+  /**
+   * Agent tool config paths edited in this run's range (0.3); integrate waits for an acknowledgement.
+   */
+  config_edits?: string[]
   ended_ms?: number | null
   /**
    * Whether the board's Desk started the run.

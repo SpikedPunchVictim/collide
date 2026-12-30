@@ -3,7 +3,9 @@
 //! `collide/review`, fixture review loops and PR-CI loops) with fakes, and the daemon drives real runs through the
 //! same engine.
 
-use crate::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities};
+use crate::adapter::{
+    AgentAdapter, ConfigPath, ConfigRoot, PhaseFailure, PhaseOutcome, refuse_unmet_capabilities,
+};
 use crate::agent::ModelRef;
 use crate::change::{Actor, ActorKind, Change, FieldDiff, ItemState, Via};
 use crate::domain::{AskHumanCause, CachedTask, PhaseRun, Run, RunTask};
@@ -13,7 +15,7 @@ use crate::hook::{
 };
 use crate::item::{Category, OpDecl, StatusDecl};
 use crate::non_empty::NonEmpty;
-use crate::pack::{Binding, HookEntry, PackManifest, Role};
+use crate::pack::{Binding, HookEntry, PackManifest, ProtectedPaths, Role};
 use crate::points::Point;
 use crate::ports::{HookRequest, HookRunError, HookRunner, ProviderError, TaskProvider};
 use crate::provider::{
@@ -31,7 +33,7 @@ use crate::view::MAX_CEL_SOURCE_BYTES;
 use crate::workflow::{ASK_HUMAN, Adoption, EndTarget, Phase, Target, Then, Workflow, WorkflowOp};
 use crate::workflow_check::{check_adoption, check_launch, validate};
 use cel::{Context, Env, Value as CelValue};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -160,7 +162,7 @@ pub enum FanoutJoin {
 
 /// A workspace as the `readOnly` check sees it: the head and each tracked or untracked-but-not-ignored file with its
 /// hash. Ignored files are out of scope, because a reviewer's own build rebuilds them (0.7, `readOnly`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
     pub head: String,
     pub files: BTreeMap<String, String>,
@@ -1153,22 +1155,26 @@ pub fn op_target_status(
         })
 }
 
-/// Every binding in `packs` on `task.before_status` that matches `category` (by `match:` when set, or all when unset).
-pub fn matching_before_status_bindings(
-    packs: &BTreeMap<String, PackManifest>,
-    category: Category,
-) -> Vec<(&str, &Binding, HookEntry, String)> {
-    let cat = category_name(category);
+/// Every binding in `packs` on `point` that matches `match_key` (by `match:` when set, or all when unset).
+pub fn matching_point_bindings<'a>(
+    packs: &'a BTreeMap<String, PackManifest>,
+    point: Point,
+    match_key: Option<&str>,
+) -> Vec<(&'a str, &'a Binding, HookEntry, String)> {
+    let point_name = point.name();
     let mut found = Vec::new();
     for (pack_name, manifest) in packs {
         for binding in &manifest.bindings {
-            if binding.point != Point::TaskBeforeStatus.name() {
+            if binding.point != point_name {
                 continue;
             }
-            if let Some(matches) = &binding.matches
-                && !matches.iter().any(|m| m == cat)
-            {
-                continue;
+            if let Some(matches) = &binding.matches {
+                let Some(key) = match_key else {
+                    continue;
+                };
+                if !matches.iter().any(|m| m == key) {
+                    continue;
+                }
             }
             if let Some(gate) = &binding.gate {
                 if let Some(entry) = manifest.gates.get(gate) {
@@ -1186,6 +1192,14 @@ pub fn matching_before_status_bindings(
         }
     }
     found
+}
+
+/// Every binding in `packs` on `task.before_status` that matches `category` (by `match:` when set, or all when unset).
+pub fn matching_before_status_bindings(
+    packs: &BTreeMap<String, PackManifest>,
+    category: Category,
+) -> Vec<(&str, &Binding, HookEntry, String)> {
+    matching_point_bindings(packs, Point::TaskBeforeStatus, Some(category_name(category)))
 }
 
 /// Builds the [`Change`] payload passed to a `task.before_status` handler before a workflow op applies.
@@ -1557,6 +1571,97 @@ fn json_to_cel(v: &Value) -> CelValue {
     }
 }
 
+/// Whether `path` sits at or below `phase_dir`. An empty `phase_dir` excludes nothing.
+fn inside_phase_dir(phase_dir: &str, path: &str) -> bool {
+    let normalized_phase_dir = phase_dir.trim_end_matches('/');
+    if normalized_phase_dir.is_empty() {
+        return false;
+    }
+    path == normalized_phase_dir
+        || path
+            .strip_prefix(normalized_phase_dir)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Every tracked or untracked-but-not-ignored file that changed, appeared, or disappeared between `before` and
+/// `after` outside `phase_dir`, in path order.
+pub fn changed_paths(
+    before: &WorkspaceSnapshot,
+    after: &WorkspaceSnapshot,
+    phase_dir: &str,
+) -> Vec<String> {
+    let all_keys: BTreeSet<&str> = before
+        .files
+        .keys()
+        .chain(after.files.keys())
+        .map(String::as_str)
+        .collect();
+    all_keys
+        .into_iter()
+        .filter(|key| !inside_phase_dir(phase_dir, key))
+        .filter(|key| before.files.get(*key) != after.files.get(*key))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Matches a single repo-relative path segment against a glob segment (`*` and `?`).
+fn match_segment(pat: &str, seg: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let s: Vec<char> = seg.chars().collect();
+    let (mut pi, mut si) = (0usize, 0usize);
+    let mut star_pi: Option<usize> = None;
+    let mut star_si = 0usize;
+    while si < s.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == s[si]) {
+            pi += 1;
+            si += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_pi = Some(pi);
+            star_si = si;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_si += 1;
+            si = star_si;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Matches a repo-relative path (using `/` separators) against a glob pattern (`*`, `?`, and `**` segments).
+pub fn path_glob_matches(pattern: &str, path: &str) -> bool {
+    let pat_segs: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let path_segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let (mut pi, mut si) = (0usize, 0usize);
+    let mut star_pi: Option<usize> = None;
+    let mut star_si = 0usize;
+    while si < path_segs.len() {
+        if pi < pat_segs.len() && pat_segs[pi] == "**" {
+            star_pi = Some(pi);
+            star_si = si;
+            pi += 1;
+        } else if pi < pat_segs.len() && match_segment(pat_segs[pi], path_segs[si]) {
+            pi += 1;
+            si += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_si += 1;
+            si = star_si;
+        } else {
+            return false;
+        }
+    }
+    while pi < pat_segs.len() && pat_segs[pi] == "**" {
+        pi += 1;
+    }
+    pi == pat_segs.len()
+}
+
 /// The `readOnly` rule (0.7, 0.9): the head is unchanged, and no tracked or untracked-but-not-ignored file changed
 /// outside `phase_dir`. A path under `phase_dir` is not compared: the directory is a scratch place that is usually
 /// outside the worktree, so none appears in a snapshot, and one that is inside it is the phase's to write.
@@ -1571,35 +1676,61 @@ pub fn check_read_only(
             after: after.head.clone(),
         });
     }
-    let normalized_phase_dir = phase_dir.trim_end_matches('/');
-    let inside_phase_dir = |path: &str| -> bool {
-        if normalized_phase_dir.is_empty() {
-            return false;
-        }
-        path == normalized_phase_dir
-            || path
-                .strip_prefix(normalized_phase_dir)
-                .is_some_and(|rest| rest.starts_with('/'))
-    };
-
-    let all_keys: BTreeSet<&str> = before
-        .files
-        .keys()
-        .chain(after.files.keys())
-        .map(String::as_str)
-        .collect();
-    let mut changed = Vec::new();
-    for key in all_keys {
-        if inside_phase_dir(key) {
-            continue;
-        }
-        if before.files.get(key) != after.files.get(key) {
-            changed.push(key.to_string());
-        }
-    }
+    let changed = changed_paths(before, after, phase_dir);
     if changed.is_empty() {
         Ok(())
     } else {
         Err(ReadOnlyViolation::FilesChanged { paths: changed })
     }
+}
+
+/// All `protectedPaths` globs configured with `at: phase-end` across `packs`, sorted and deduplicated.
+pub fn protected_phase_end_globs(packs: &BTreeMap<String, PackManifest>) -> Vec<String> {
+    let mut globs = BTreeSet::new();
+    for manifest in packs.values() {
+        if let Some(ProtectedPaths::AtPhaseEnd(protected)) = &manifest.protected_paths {
+            for glob in &protected.paths {
+                globs.insert(glob.clone());
+            }
+        }
+    }
+    globs.into_iter().collect()
+}
+
+/// The `protectedPaths` (`at: phase-end`) rule (0.9): no tracked or untracked-but-not-ignored file matching any
+/// glob changed outside `phase_dir`. Moving `HEAD` is allowed so mutating phases can commit normally.
+pub fn check_protected_paths(
+    before: &WorkspaceSnapshot,
+    after: &WorkspaceSnapshot,
+    phase_dir: &str,
+    globs: &[String],
+) -> Result<(), Vec<String>> {
+    if globs.is_empty() {
+        return Ok(());
+    }
+    let changed: Vec<String> = changed_paths(before, after, phase_dir)
+        .into_iter()
+        .filter(|path| globs.iter().any(|glob| path_glob_matches(glob, path)))
+        .collect();
+    if changed.is_empty() {
+        Ok(())
+    } else {
+        Err(changed)
+    }
+}
+
+/// Filters `files` to those matching any repo-rooted [`ConfigPath`] pattern of the agent tool (0.3), sorted and
+/// deduplicated.
+pub fn changed_config_paths(files: &[String], config_paths: &[ConfigPath]) -> Vec<String> {
+    let mut matched = BTreeSet::new();
+    for file in files {
+        if config_paths
+            .iter()
+            .filter(|cp| cp.root == ConfigRoot::Repo)
+            .any(|cp| path_glob_matches(&cp.pattern, file))
+        {
+            matched.insert(file.clone());
+        }
+    }
+    matched.into_iter().collect()
 }

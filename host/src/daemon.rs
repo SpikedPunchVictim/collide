@@ -4385,6 +4385,7 @@ fn summary_of(
             .max();
     }
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
+    summary.config_edits = shared.file_runs.config_edits(&row.run);
     // Only from a corpus that is loaded: a list of runs never waits for a board's sources.
     let corpus = summary
         .board

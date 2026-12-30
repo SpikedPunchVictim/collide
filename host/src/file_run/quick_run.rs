@@ -948,15 +948,17 @@ impl FileRuns {
         };
         let run = live.ctx.run.clone();
         let phase = live.ctx.phase_id();
-        let committed = match live.workspace.location() {
-            Some(_) => self.commit_leftovers(&live.workspace),
-            None => Ok(()),
+        let skip_commit = live.ctx.role().read_only || live.ctx.skip_leftover_commit;
+        let committed = match (skip_commit, live.workspace.location()) {
+            (true, _) | (_, None) => Ok(()),
+            (false, Some(_)) => self.commit_leftovers(&live.workspace),
         };
         if let Err(message) = &committed {
             self.log(&format!("run {run}: {message}"));
         }
         // Before the Review item, so a client that finds the item finds the span.
         self.record_head(&run, &phase, &live.workspace, super::Head::End);
+        self.record_config_edits(live, &quick);
         let (to, title) = match (to, committed) {
             (RunState::Ended { outcome }, Ok(())) => (
                 RunState::Ended { outcome },
@@ -970,6 +972,12 @@ impl FileRuns {
             (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run, &phase)),
             (other, _) => (other, failed_title(self.failure_of(&run, &phase))),
         };
+        if matches!(to, RunState::Ended { .. })
+            && !live.ctx.config_edits.is_empty()
+            && live.ctx.config_ack_files != live.ctx.config_edits
+        {
+            self.push_config_ack(live, &quick, &live.ctx.config_edits);
+        }
         let end_outcome = match &to {
             RunState::Ended { outcome } => Some(outcome.as_str()),
             _ => None,
