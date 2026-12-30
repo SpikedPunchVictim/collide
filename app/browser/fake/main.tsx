@@ -59,6 +59,8 @@ declare global {
       heldCount(method: string): number
       /** Releases all held calls to `method` and clears its hold. */
       release(method: string): void
+      /** Appends a new phase to a run and announces `phase.transition`, with optional phase-specific output entries. */
+      advancePhase(run: string, phase: string, entries?: unknown[]): void
       /** Appends a line to the fake daemon log (ts-0431-nc). */
       appendLog(line: string, opts?: { redacted?: number; omittedLines?: number; omittedBytes?: number; cutLines?: number; partialBytes?: number }): void
     }
@@ -151,6 +153,7 @@ const failing = new Map<string, string>()
 const failsFirst = new URLSearchParams(window.location.hash.slice(1)).get('fail')
 if (failsFirst !== null) failing.set(failsFirst, 'the daemon said no')
 const held = new Map<string, { match: Record<string, unknown> | undefined; waiters: (() => void)[] }>()
+const phaseOutputs = new Map<string, unknown[]>()
 const answer = world.owner.rpc.bind(world.owner)
 world.owner.rpc = async (method, ...args) => {
   const entry = held.get(method)
@@ -164,6 +167,15 @@ world.owner.rpc = async (method, ...args) => {
   }
   const words = failing.get(method)
   if (words !== undefined) throw new OwnerError(-32000, words)
+  if (method === 'run.output') {
+    const params = args[0] as { run?: string; phase?: string } | undefined
+    const key = params?.run !== undefined && params?.phase !== undefined ? `${params.run}\0${params.phase}` : null
+    const entries = key === null ? undefined : phaseOutputs.get(key)
+    if (entries !== undefined) {
+      world.owner.calls.push({ method, params })
+      return { entries } as never
+    }
+  }
   return answer(method, ...args)
 }
 // `hold-boards` on the fragment keeps the first read of the boards waiting, so a test sees the window first.
@@ -187,6 +199,18 @@ window.collideFake = {
     if (entry === undefined) return
     held.delete(method)
     for (const waiter of entry.waiters) waiter()
+  },
+  advancePhase: (run, phase, entries) => {
+    const existing = tasksWorld().runs.get(run)
+    if (existing === undefined) throw new Error(`no run named "${run}"`)
+    if (entries !== undefined) phaseOutputs.set(`${run}\0${phase}`, entries)
+    tasksWorld().setRun(run, {
+      phases: [
+        ...existing.phases,
+        { name: phase, kind: 'agent', round: existing.phases.length + 1, instances: [], gate_results: {} },
+      ],
+    })
+    tasksWorld().announceRun(run, 'phase.transition')
   },
   calls: () => world.owner.calls.map((call) => call.method),
   views: () =>

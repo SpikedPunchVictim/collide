@@ -283,3 +283,111 @@ test('switching sessions ignores stale /compact refetch and end-session blocks E
   const newPins = await page.evaluate(() => window.localStorage.getItem('collide.comms.pins:r-new'))
   expect(newPins === null || JSON.parse(newPins).length === 0).toBe(true)
 })
+
+test('dock ignores stale send and /compact refetch responses after a phase change or close', async ({ openFake }) => {
+  const page = await openFake('comms-sessions')
+  await page.getByRole('button', { name: 'Dock', exact: true }).click()
+  const dock = page.getByRole('complementary', { name: 'Dock' })
+  await expect(dock.getByRole('combobox', { name: 'Session in the dock' })).toHaveValue('r-new')
+  await expect(dock).toContainText('The backoff resets on timeout before checking attempts.')
+  const dockInput = dock.getByRole('textbox', { name: /Dock chat with scratch:new/ })
+
+  // F10b: Hold post-/compact run.output for build, let run.intervene finish on build, advance to review, then release.
+  await page.evaluate(() => window.collideFake.hold('run.output', { run: 'r-new', phase: 'build' }))
+  await dockInput.fill('/compact')
+  await dockInput.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.callsTo('run.intervene').length)).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.output'))).toBeGreaterThanOrEqual(1)
+
+  await page.evaluate(() => {
+    window.collideFake.advancePhase('r-new', 'review', [
+      { index: 0, wall_ms: Date.now(), event: { type: 'message', text: 'Review phase entry.' } },
+    ])
+  })
+  await expect(dock).toContainText('Review phase entry.')
+  await page.evaluate(() => window.collideFake.release('run.output'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  await expect(dock).toContainText('Review phase entry.')
+  await expect(dock).not.toContainText('Compacted summary only.')
+
+  // F10a: Hold run.intervene for /compact on review, advance to verify, type a new draft, then release:
+  // no post-/compact run.output refetch for review, and verify's draft and transcript stay intact.
+  const reviewOutputBefore = await page.evaluate(
+    () =>
+      window.collideFake
+        .callsTo('run.output')
+        .filter((c) => (c as { run?: string; phase?: string }).run === 'r-new' && (c as { phase?: string }).phase === 'review')
+        .length,
+  )
+  await page.evaluate(() => window.collideFake.hold('run.intervene'))
+  await dockInput.fill('/compact')
+  await dockInput.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.intervene'))).toBe(1)
+
+  await page.evaluate(() => {
+    window.collideFake.advancePhase('r-new', 'verify', [
+      { index: 0, wall_ms: Date.now(), event: { type: 'message', text: 'Verify phase entry.' } },
+    ])
+  })
+  await expect(dock).toContainText('Verify phase entry.')
+  await dockInput.fill('Keep this draft on verify')
+  await page.evaluate(() => window.collideFake.release('run.intervene'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+  await expect(dock).toContainText('Verify phase entry.')
+  await expect(dock).not.toContainText('Compacted summary only.')
+  await expect(dockInput).toHaveValue('Keep this draft on verify')
+  const reviewOutputAfter = await page.evaluate(
+    () =>
+      window.collideFake
+        .callsTo('run.output')
+        .filter((c) => (c as { run?: string; phase?: string }).run === 'r-new' && (c as { phase?: string }).phase === 'review')
+        .length,
+  )
+  expect(reviewOutputAfter).toBe(reviewOutputBefore)
+
+  // F10c: Hold failing run.intervene on verify, advance to final, then release: no error alert leaks onto final.
+  await page.evaluate(() => {
+    window.collideFake.fail('run.intervene', 'Stale failure from verify')
+    window.collideFake.hold('run.intervene')
+  })
+  await dockInput.fill('Will fail later')
+  await dockInput.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.intervene'))).toBe(1)
+
+  await page.evaluate(() => {
+    window.collideFake.advancePhase('r-new', 'final', [
+      { index: 0, wall_ms: Date.now(), event: { type: 'message', text: 'Final phase entry.' } },
+    ])
+  })
+  await expect(dock).toContainText('Final phase entry.')
+  await page.evaluate(() => window.collideFake.release('run.intervene'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  await expect(dock.getByRole('alert')).toHaveCount(0)
+  await page.evaluate(() => window.collideFake.fail('run.intervene', null))
+
+  // Unmount guard: close the dock while /compact run.intervene is held on final; no post-/compact refetch fires.
+  const finalOutputBefore = await page.evaluate(
+    () =>
+      window.collideFake
+        .callsTo('run.output')
+        .filter((c) => (c as { run?: string; phase?: string }).run === 'r-new' && (c as { phase?: string }).phase === 'final')
+        .length,
+  )
+  await page.evaluate(() => window.collideFake.hold('run.intervene'))
+  await dockInput.fill('/compact')
+  await dockInput.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.collideFake.heldCount('run.intervene'))).toBe(1)
+  await dock.getByRole('button', { name: 'Close the dock' }).click()
+  await expect(dock).toBeHidden()
+  await page.evaluate(() => window.collideFake.release('run.intervene'))
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  const finalOutputAfter = await page.evaluate(
+    () =>
+      window.collideFake
+        .callsTo('run.output')
+        .filter((c) => (c as { run?: string; phase?: string }).run === 'r-new' && (c as { phase?: string }).phase === 'final')
+        .length,
+  )
+  expect(finalOutputAfter).toBe(finalOutputBefore)
+})

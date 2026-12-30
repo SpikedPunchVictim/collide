@@ -1,7 +1,7 @@
 // The dock at the foot of every page but Comms, which shows the same session larger (0.11, Comms and the dock;
 // ts-0412-vj). Offers The Desk and every session on the board; pins written in the dock share the same local store
 // as Comms so they stay in sync and survive `/compact`.
-import { Suspense, lazy, type ReactNode, useEffect, useId, useMemo, useState } from 'react'
+import { Suspense, lazy, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -181,10 +181,21 @@ function DockRunSession({
 }) {
   const keptStore = useKeptStore(store)
   const phase = run.phases.at(-1)?.name ?? 'build'
+  const activeTarget = `${run.id}\0${phase}`
+  const activeTargetRef = useRef(activeTarget)
+  activeTargetRef.current = activeTarget
+  const mountedRef = useRef(true)
   const [entries, setEntries] = useState<readonly OutputEntry[]>([])
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pins, setPins] = useState<readonly SessionPin[]>(() => readPins(keptStore, run.id))
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     setPins(readPins(keptStore, run.id))
@@ -235,18 +246,25 @@ function DockRunSession({
 
   const send = async (text: string, attachments: readonly ChatAttachment[] = []): Promise<boolean> => {
     if (text.trim() === '' && attachments.length === 0) return false
+    const targetRunId = run.id
+    const targetPhase = phase
+    const target = `${targetRunId}\0${targetPhase}`
     setError(null)
-    const result = await sendSessionMessage(owner, run.id, phase, text, attachments)
+    const result = await sendSessionMessage(owner, targetRunId, targetPhase, text, attachments)
     if (!result.ok) {
-      setError(result.error)
+      if (mountedRef.current && activeTargetRef.current === target) setError(result.error)
       return false
     }
-    setDraft('')
-    if (text.trim() === '/compact') {
-      owner.rpc('run.output', { run: run.id, phase, before: Number.MAX_SAFE_INTEGER }).then(
-        (page) => setEntries(page.entries),
-        () => {},
-      )
+    if (mountedRef.current && activeTargetRef.current === target) {
+      setDraft('')
+      if (text.trim() === '/compact') {
+        owner.rpc('run.output', { run: targetRunId, phase: targetPhase, before: Number.MAX_SAFE_INTEGER }).then(
+          (page) => {
+            if (mountedRef.current && activeTargetRef.current === target) setEntries(page.entries)
+          },
+          () => {},
+        )
+      }
     }
     return true
   }
