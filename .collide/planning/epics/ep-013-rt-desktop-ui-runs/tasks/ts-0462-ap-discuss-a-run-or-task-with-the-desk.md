@@ -1,7 +1,7 @@
 ---
 id: ts-0462-ap
 kind: task
-status: ready
+status: active
 title: "Discuss a run or a task with the Desk"
 owners: []
 links:
