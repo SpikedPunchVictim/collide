@@ -1,7 +1,7 @@
 ---
 id: ts-0549-mn
 kind: task
-status: ready
+status: active
 title: "Mention a task, run or file in a chat with @"
 owners: []
 links:
@@ -25,3 +25,4 @@ Point at a thing without looking up its id.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b. Agreed by the owner on 2026-12-23 as a later addition to the shared chat.
+- Dogfooded via `collide/review-agy` (`run-1798604277576-914`, `c8124c00`), merged into local `main` and kept `active`. Verified: `@collide/app` typecheck ok, chat unit tests 40/40 (`chat-mentions.test.ts` 13/13), Playwright `browser/fake-chat.spec.ts` 40/40. c3 met; c1/c2 remain unmet on the live product path until wired: `CommsPage.tsx` and `OutputTab.tsx` need `mentions`/`onOpenMention` props, `core/src/owner/` needs a project-file listing RPC, and `sentParts` in `Chat.tsx` is currently in-memory only.
