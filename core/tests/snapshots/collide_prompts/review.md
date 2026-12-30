@@ -5,7 +5,9 @@ reviewer in this round. Do not edit repository files or move `HEAD`.
 
 Note: Any author handoff included in the brief is labelled **"claims to test, not facts"**. Verify claims against the
 code and checks yourself. Prior dismissed findings are listed with their reasons; do not re-raise them without new
-evidence.
+evidence. When running `@collide/app` tests, use `pnpm --filter @collide/app exec vitest run <file>` (or
+`pnpm --filter @collide/app exec playwright test <spec>` for a browser spec) — never `pnpm test`, which runs the full
+Playwright suite.
 
 ## Blocking test
 
