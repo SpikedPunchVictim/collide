@@ -119,9 +119,19 @@ fn the_report_recording_gives_the_size_of_each_of_its_two_results() {
     assert!(!sizes(&all).is_empty());
 }
 
+fn call_of(id: &str, name: &str) -> Vec<u8> {
+    line(json!({
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": name, "input": {}}
+        ]}
+    }))
+}
+
 #[test]
 fn bash_persisted_output_and_mcp_max_tokens_mark_oversized_without_keeping_content() {
     let mut session = session();
+    session.feed(&call_of("b1", "Bash"), 1);
     let bash = line(json!({
         "type": "user",
         "message": {"role": "user", "content": [
@@ -129,28 +139,97 @@ fn bash_persisted_output_and_mcp_max_tokens_mark_oversized_without_keeping_conte
         ]},
         "tool_use_result": {"persistedOutputPath": "/tmp/tool-results/b1.txt", "persistedOutputSize": 43893}
     }));
-    let bash_events = events(&session.feed(&bash, 1));
+    let bash_events = events(&session.feed(&bash, 2));
     assert!(matches!(
         &bash_events[..],
         [AgentEvent::ToolResultSize { tool_call_id, oversized: true, failed: false, .. }] if tool_call_id == "b1"
     ));
 
-    let mcp = line(json!({
+    let template = "Error: result (150,000 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to /tmp/m1.txt";
+
+    // MCP tool with is_error: null matching the fixed template is oversized.
+    session.feed(&call_of("m1", "mcp__big__fetch"), 3);
+    let mcp_null = line(json!({
         "type": "user",
         "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "m1", "is_error": null,
-             "content": "Error: result (150,000 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to /tmp/m1.txt"}
+            {"type": "tool_result", "tool_use_id": "m1", "is_error": null, "content": template}
         ]}
     }));
-    let mcp_events = events(&session.feed(&mcp, 1));
+    let mcp_null_events = events(&session.feed(&mcp_null, 4));
     assert!(matches!(
-        &mcp_events[..],
+        &mcp_null_events[..],
         [AgentEvent::ToolResultSize { tool_call_id, oversized: true, failed: false, .. }] if tool_call_id == "m1"
     ));
 
-    let normal = events(&session.feed(&result_of("n1", json!("ok")), 1));
+    // MCP tool with is_error omitted matching the fixed template is oversized.
+    session.feed(&call_of("m2", "mcp__big__fetch"), 5);
+    let mcp_omitted = line(json!({
+        "type": "user",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "m2", "content": template}
+        ]}
+    }));
+    let mcp_omitted_events = events(&session.feed(&mcp_omitted, 6));
+    assert!(matches!(
+        &mcp_omitted_events[..],
+        [AgentEvent::ToolResultSize { tool_call_id, oversized: true, failed: false, .. }] if tool_call_id == "m2"
+    ));
+
+    let normal = events(&session.feed(&result_of("n1", json!("ok")), 7));
     assert!(matches!(
         &normal[..],
         [AgentEvent::ToolResultSize { tool_call_id, oversized: false, .. }] if tool_call_id == "n1"
+    ));
+}
+
+#[test]
+fn non_mcp_tools_and_explicit_is_error_flags_do_not_trigger_mcp_oversized() {
+    let mut session = session();
+    let template = "Error: result (150,000 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to /tmp/x.txt";
+
+    for (id, tool) in [("r1", "Read"), ("g1", "Grep"), ("b1", "Bash")] {
+        session.feed(&call_of(id, tool), 1);
+        let msg = line(json!({
+            "type": "user",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "is_error": null, "content": template}
+            ]}
+        }));
+        let out = events(&session.feed(&msg, 2));
+        assert!(
+            matches!(&out[..], [AgentEvent::ToolResultSize { tool_call_id, oversized: false, .. }] if tool_call_id == id),
+            "expected {tool} not to be marked oversized, got {out:?}"
+        );
+    }
+
+    // MCP result with explicit is_error: false or true is not the over-limit error shape.
+    for (id, is_error) in [("m_false", false), ("m_true", true)] {
+        session.feed(&call_of(id, "mcp__big__fetch"), 3);
+        let msg = line(json!({
+            "type": "user",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "is_error": is_error, "content": template}
+            ]}
+        }));
+        let out = events(&session.feed(&msg, 4));
+        assert!(
+            matches!(&out[..], [AgentEvent::ToolResultSize { tool_call_id, oversized: false, .. }, ..] if tool_call_id == id),
+            "expected is_error={is_error} not to be marked oversized, got {out:?}"
+        );
+    }
+
+    // MCP result with is_error: null containing bare substring (not fixed template) is not oversized.
+    session.feed(&call_of("m_sub", "mcp__big__fetch"), 5);
+    let sub = line(json!({
+        "type": "user",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "m_sub", "is_error": null,
+             "content": "docs mention exceeds maximum allowed tokens in prose"}
+        ]}
+    }));
+    let out = events(&session.feed(&sub, 6));
+    assert!(matches!(
+        &out[..],
+        [AgentEvent::ToolResultSize { tool_call_id, oversized: false, .. }] if tool_call_id == "m_sub"
     ));
 }

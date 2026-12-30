@@ -197,6 +197,7 @@ pub struct ColdReturnRow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindingRow {
     pub phase: String,
+    pub turn: Option<i64>,
     pub detector: String,
     pub name: Option<String>,
     pub event: Option<String>,
@@ -213,6 +214,7 @@ pub struct ToolSignalRow {
     pub call_id: String,
     pub tool: Option<String>,
     pub command: Option<String>,
+    pub kind: Option<String>,
     pub bytes: Option<u64>,
     pub started_ms: Option<i64>,
     pub ended_ms: Option<i64>,
@@ -693,25 +695,26 @@ impl Store {
         let conn = self.connect()?;
         let mut statement = conn
             .prepare(
-                "SELECT phase, detector, name, event, tool_call_id, cause, cost_amount, cost_currency, cost_basis
+                "SELECT phase, turn, detector, name, event, tool_call_id, cause, cost_amount, cost_currency, cost_basis
                  FROM findings WHERE run = ?1 ORDER BY id",
             )
             .map_err(|e| sql_error("reading findings", e))?;
         let rows = statement
             .query_map(params![run], |row| {
-                let amount: Option<f64> = row.get(6)?;
-                let currency: Option<String> = row.get(7)?;
+                let amount: Option<f64> = row.get(7)?;
+                let currency: Option<String> = row.get(8)?;
                 Ok(FindingRow {
                     phase: row.get(0)?,
-                    detector: row.get(1)?,
-                    name: row.get(2)?,
-                    event: row.get(3)?,
-                    tool_call_id: row.get(4)?,
-                    cause: row.get(5)?,
+                    turn: row.get(1)?,
+                    detector: row.get(2)?,
+                    name: row.get(3)?,
+                    event: row.get(4)?,
+                    tool_call_id: row.get(5)?,
+                    cause: row.get(6)?,
                     cost: amount
                         .zip(currency)
                         .map(|(amount, currency)| Money { amount, currency }),
-                    cost_basis: row.get(8)?,
+                    cost_basis: row.get(9)?,
                 })
             })
             .map_err(|e| sql_error("reading findings", e))?;
@@ -724,7 +727,7 @@ impl Store {
         let conn = self.connect()?;
         let mut statement = conn
             .prepare(
-                "SELECT phase, call_id, tool, command, bytes, started_wall_ms, ended_wall_ms, failed, refused, oversized
+                "SELECT phase, call_id, tool, command, kind, bytes, started_wall_ms, ended_wall_ms, failed, refused, oversized
                  FROM tool_calls WHERE run = ?1 ORDER BY COALESCE(started_wall_ms, ended_wall_ms, 0), rowid",
             )
             .map_err(|e| sql_error("reading tool signals", e))?;
@@ -735,12 +738,13 @@ impl Store {
                     call_id: row.get(1)?,
                     tool: row.get(2)?,
                     command: row.get(3)?,
-                    bytes: row.get::<_, Option<i64>>(4)?.map(|v| v as u64),
-                    started_ms: row.get(5)?,
-                    ended_ms: row.get(6)?,
-                    failed: row.get::<_, Option<bool>>(7)?.unwrap_or(false),
-                    refused: row.get::<_, Option<String>>(8)?.is_some(),
-                    oversized: row.get::<_, Option<bool>>(9)?.unwrap_or(false),
+                    kind: row.get(4)?,
+                    bytes: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+                    started_ms: row.get(6)?,
+                    ended_ms: row.get(7)?,
+                    failed: row.get::<_, Option<bool>>(8)?.unwrap_or(false),
+                    refused: row.get::<_, Option<String>>(9)?.is_some(),
+                    oversized: row.get::<_, Option<bool>>(10)?.unwrap_or(false),
                 })
             })
             .map_err(|e| sql_error("reading tool signals", e))?;

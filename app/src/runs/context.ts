@@ -203,11 +203,34 @@ export function detectRepeatedFailingCommand(ctx: PhaseContext): ContextFinding 
   }
 }
 
+type FindingItem = NonNullable<PhaseContext['findings']>[number]
+
+/**
+ * Deduplicates turn-basis finding costs by `turn` so multiple findings in one turn count that turn's cost once.
+ * Legacy/fixture items with `turn` absent stay unmerged so distinct unknown turns are never silently collapsed.
+ */
+function findingCostSummary(items: readonly FindingItem[]): { costUsd: number | null; turnCount: number } {
+  const byTurn = new Map<number, FindingItem['cost'] | undefined>()
+  const unkeyed: (FindingItem['cost'] | undefined)[] = []
+  for (const f of items) {
+    if (f.cost_basis === 'turn' && typeof f.turn === 'number') {
+      const existing = byTurn.get(f.turn)
+      if (!byTurn.has(f.turn) || (existing == null && f.cost != null)) {
+        byTurn.set(f.turn, f.cost)
+      }
+    } else {
+      unkeyed.push(f.cost)
+    }
+  }
+  const costs = [...byTurn.values(), ...unkeyed]
+  return { costUsd: sumUsd(costs), turnCount: costs.length }
+}
+
 /** 6. Hook failed open: a guard hook errored/cancelled/gave no verdict and the tool ran anyway. */
 export function detectHookFailedOpen(ctx: PhaseContext): ContextFinding | null {
   const items = (ctx.findings ?? []).filter((f) => f.detector === 'failed_open')
   if (items.length === 0) return null
-  const costUsd = sumUsd(items.map((f) => f.cost))
+  const { costUsd, turnCount } = findingCostSummary(items)
   const hooks = [...new Set(items.map((f) => f.name ?? f.event ?? f.cause))].join(', ')
   return {
     detector: 'failed_open',
@@ -215,7 +238,7 @@ export function detectHookFailedOpen(ctx: PhaseContext): ContextFinding | null {
     summary: `${countWords(items.length)} tool call${items.length === 1 ? '' : 's'} ran after a hook failed open (${hooks}).`,
     measuredCost: {
       label: 'measured',
-      text: costUsd === null ? UNKNOWN : `${usd(costUsd)} across affected turn${items.length === 1 ? '' : 's'} (turn basis)`,
+      text: costUsd === null ? UNKNOWN : `${usd(costUsd)} across affected turn${turnCount === 1 ? '' : 's'} (turn basis)`,
     },
     estimatedSaving: {
       label: 'estimated',
@@ -229,14 +252,14 @@ export function detectHookFailedOpen(ctx: PhaseContext): ContextFinding | null {
 export function detectMissingTool(ctx: PhaseContext): ContextFinding | null {
   const items = (ctx.findings ?? []).filter((f) => f.detector === 'missing_tool')
   if (items.length === 0) return null
-  const costUsd = sumUsd(items.map((f) => f.cost))
+  const { costUsd, turnCount } = findingCostSummary(items)
   return {
     detector: 'missing_tool',
     title: 'Call to a missing tool',
     summary: `${countWords(items.length)} call${items.length === 1 ? '' : 's'} to a tool the session does not have.`,
     measuredCost: {
       label: 'measured',
-      text: costUsd === null ? UNKNOWN : `${usd(costUsd)} across affected turn${items.length === 1 ? '' : 's'} (turn basis)`,
+      text: costUsd === null ? UNKNOWN : `${usd(costUsd)} across affected turn${turnCount === 1 ? '' : 's'} (turn basis)`,
     },
     estimatedSaving: {
       label: 'estimated',

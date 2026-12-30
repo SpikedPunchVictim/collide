@@ -170,9 +170,6 @@ pub fn attach_phase_contexts(
             order.push(phase.to_string());
         }
     };
-    for p in phases.iter() {
-        push(&p.phase);
-    }
     for u in usage_rows {
         push(&u.phase);
     }
@@ -219,11 +216,7 @@ pub fn attach_phase_contexts(
             let cost = compaction_costs.get(&key).and_then(|list| {
                 let idx = *used_cost_idx.get(&key).unwrap_or(&0);
                 used_cost_idx.insert(key, idx + 1);
-                if list.len() == 1 {
-                    list[0].clone()
-                } else {
-                    list.get(idx).cloned().flatten()
-                }
+                list.get(idx).cloned().flatten()
             });
             ctx.compactions.push(RecordedCompaction {
                 trigger: c.trigger.clone(),
@@ -243,6 +236,23 @@ pub fn attach_phase_contexts(
                 context_before: c.context_before,
             });
         }
+        let flush_streak =
+            |out: &mut Vec<RecordedRepeatedFailure>, cmd: &str, rows: &[&ToolSignalRow]| {
+                if rows.len() >= 2 {
+                    let repeated_ms = rows[1..]
+                        .iter()
+                        .map(|t| match (t.started_ms, t.ended_ms) {
+                            (Some(s), Some(e)) if e >= s => Some((e - s) as u64),
+                            _ => None,
+                        })
+                        .try_fold(0u64, |acc, d| Some(acc + d?));
+                    out.push(RecordedRepeatedFailure {
+                        command: cmd.to_string(),
+                        failures: rows.len() as u64,
+                        repeated_ms,
+                    });
+                }
+            };
         let mut failed_cmds: HashMap<&str, Vec<&ToolSignalRow>> = HashMap::new();
         let mut failed_cmd_order: Vec<&str> = Vec::new();
         for t in tool_signals.iter().filter(|t| t.phase == *name) {
@@ -258,36 +268,36 @@ pub fn attach_phase_contexts(
                     duration_ms,
                 });
             }
-            if t.failed
-                && !t.refused
-                && let Some(cmd) = t.command.as_deref()
-            {
-                let bucket = failed_cmds.entry(cmd).or_insert_with(|| {
-                    failed_cmd_order.push(cmd);
-                    Vec::new()
-                });
-                bucket.push(t);
+            if !t.refused && matches!(t.kind.as_deref(), Some("edit" | "delete" | "move")) {
+                for cmd in failed_cmd_order.drain(..) {
+                    if let Some(rows) = failed_cmds.remove(cmd) {
+                        flush_streak(&mut ctx.repeated_failures, cmd, &rows);
+                    }
+                }
+                failed_cmds.clear();
+            } else if let Some(cmd) = t.command.as_deref() {
+                if t.failed && !t.refused {
+                    let bucket = failed_cmds.entry(cmd).or_insert_with(|| {
+                        failed_cmd_order.push(cmd);
+                        Vec::new()
+                    });
+                    bucket.push(t);
+                } else if !t.failed && !t.refused {
+                    if let Some(rows) = failed_cmds.remove(cmd) {
+                        failed_cmd_order.retain(|c| *c != cmd);
+                        flush_streak(&mut ctx.repeated_failures, cmd, &rows);
+                    }
+                }
             }
         }
         for cmd in failed_cmd_order {
-            let rows = &failed_cmds[cmd];
-            if rows.len() >= 2 {
-                let repeated_ms = rows[1..]
-                    .iter()
-                    .map(|t| match (t.started_ms, t.ended_ms) {
-                        (Some(s), Some(e)) if e >= s => Some((e - s) as u64),
-                        _ => None,
-                    })
-                    .try_fold(0u64, |acc, d| Some(acc + d?));
-                ctx.repeated_failures.push(RecordedRepeatedFailure {
-                    command: cmd.to_string(),
-                    failures: rows.len() as u64,
-                    repeated_ms,
-                });
+            if let Some(rows) = failed_cmds.remove(cmd) {
+                flush_streak(&mut ctx.repeated_failures, cmd, &rows);
             }
         }
         for f in findings.iter().filter(|f| f.phase == *name) {
             ctx.findings.push(RecordedFinding {
+                turn: f.turn,
                 detector: f.detector.clone(),
                 name: f.name.clone(),
                 event: f.event.clone(),
@@ -761,6 +771,7 @@ mod tests {
         }];
         let findings = vec![FindingRow {
             phase: "build".into(),
+            turn: Some(1),
             detector: "failed_open".into(),
             name: Some("PreToolUse:Bash".into()),
             event: Some("PreToolUse".into()),
@@ -778,6 +789,7 @@ mod tests {
                 call_id: "o1".into(),
                 tool: Some("Bash".into()),
                 command: Some("seq".into()),
+                kind: Some("execute".into()),
                 bytes: Some(2_294),
                 started_ms: Some(100),
                 ended_ms: Some(600),
@@ -790,6 +802,7 @@ mod tests {
                 call_id: "f1".into(),
                 tool: Some("Bash".into()),
                 command: Some("cargo test".into()),
+                kind: Some("execute".into()),
                 bytes: None,
                 started_ms: Some(1_000),
                 ended_ms: Some(2_000),
@@ -802,6 +815,7 @@ mod tests {
                 call_id: "f2".into(),
                 tool: Some("Bash".into()),
                 command: Some("cargo test".into()),
+                kind: Some("execute".into()),
                 bytes: None,
                 started_ms: Some(3_000),
                 ended_ms: Some(5_500),
@@ -814,6 +828,7 @@ mod tests {
                 call_id: "r1".into(),
                 tool: Some("Bash".into()),
                 command: Some("rm".into()),
+                kind: Some("execute".into()),
                 bytes: None,
                 started_ms: Some(6_000),
                 ended_ms: Some(6_100),
@@ -826,6 +841,7 @@ mod tests {
                 call_id: "r2".into(),
                 tool: Some("Bash".into()),
                 command: Some("rm".into()),
+                kind: Some("execute".into()),
                 bytes: None,
                 started_ms: Some(7_000),
                 ended_ms: Some(7_100),
@@ -854,5 +870,184 @@ mod tests {
         assert_eq!(ctx.repeated_failures[0].failures, 2);
         assert_eq!(ctx.repeated_failures[0].repeated_ms, Some(2_500));
         assert_eq!(ctx.findings.len(), 1);
+        assert_eq!(ctx.findings[0].turn, Some(1));
+    }
+
+    fn signal(
+        call_id: &str,
+        command: Option<&str>,
+        kind: Option<&str>,
+        started_ms: i64,
+        ended_ms: i64,
+        failed: bool,
+        refused: bool,
+    ) -> ToolSignalRow {
+        ToolSignalRow {
+            phase: "build".into(),
+            call_id: call_id.into(),
+            tool: Some(if kind == Some("execute") { "Bash" } else { "Edit" }.into()),
+            command: command.map(str::to_string),
+            kind: kind.map(str::to_string),
+            bytes: None,
+            started_ms: Some(started_ms),
+            ended_ms: Some(ended_ms),
+            failed,
+            refused,
+            oversized: false,
+        }
+    }
+
+    #[test]
+    fn repeated_failure_resets_on_edit_or_pass() {
+        // fail -> fail fires
+        let mut phases = vec![RecordedPhase {
+            phase: "build".into(),
+            ..RecordedPhase::default()
+        }];
+        let consecutive = [
+            signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+            signal("c2", Some("cargo test"), Some("execute"), 1_500, 3_500, true, false),
+        ];
+        attach_phase_contexts(&mut phases, &[], &[], &[], &[], &consecutive);
+        assert_eq!(
+            phases[0].context.as_ref().unwrap().repeated_failures,
+            vec![RecordedRepeatedFailure {
+                command: "cargo test".into(),
+                failures: 2,
+                repeated_ms: Some(2_000),
+            }]
+        );
+
+        // fail -> edit -> fail does not fire (same for delete / move)
+        for mutating in ["edit", "delete", "move"] {
+            let mut phases = vec![RecordedPhase {
+                phase: "build".into(),
+                ..RecordedPhase::default()
+            }];
+            let signals = [
+                signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+                signal("e1", None, Some(mutating), 1_100, 1_200, false, false),
+                signal("c2", Some("cargo test"), Some("execute"), 1_500, 3_500, true, false),
+            ];
+            attach_phase_contexts(&mut phases, &[], &[], &[], &[], &signals);
+            assert!(
+                phases[0].context.as_ref().unwrap().repeated_failures.is_empty(),
+                "expected {mutating} to reset streak"
+            );
+        }
+
+        // fail -> pass -> fail does not fire
+        let mut phases = vec![RecordedPhase {
+            phase: "build".into(),
+            ..RecordedPhase::default()
+        }];
+        let passing = [
+            signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+            signal("c2", Some("cargo test"), Some("execute"), 1_500, 2_500, false, false),
+            signal("c3", Some("cargo test"), Some("execute"), 3_000, 4_500, true, false),
+        ];
+        attach_phase_contexts(&mut phases, &[], &[], &[], &[], &passing);
+        assert!(phases[0].context.as_ref().unwrap().repeated_failures.is_empty());
+
+        // fail -> fail -> edit -> fail -> fail records both distinct streaks accurately
+        let mut phases = vec![RecordedPhase {
+            phase: "build".into(),
+            ..RecordedPhase::default()
+        }];
+        let two_streaks = [
+            signal("c1", Some("cargo test"), Some("execute"), 0, 1_000, true, false),
+            signal("c2", Some("cargo test"), Some("execute"), 1_000, 1_500, true, false),
+            signal("e1", None, Some("edit"), 1_600, 1_700, false, false),
+            signal("c3", Some("cargo test"), Some("execute"), 2_000, 3_000, true, false),
+            signal("c4", Some("cargo test"), Some("execute"), 3_000, 3_700, true, false),
+        ];
+        attach_phase_contexts(&mut phases, &[], &[], &[], &[], &two_streaks);
+        assert_eq!(
+            phases[0].context.as_ref().unwrap().repeated_failures,
+            vec![
+                RecordedRepeatedFailure {
+                    command: "cargo test".into(),
+                    failures: 2,
+                    repeated_ms: Some(500),
+                },
+                RecordedRepeatedFailure {
+                    command: "cargo test".into(),
+                    failures: 2,
+                    repeated_ms: Some(700),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn phase_without_context_rows_keeps_context_none() {
+        let mut phases = vec![
+            RecordedPhase {
+                phase: "review".into(),
+                never_ran: true,
+                ..RecordedPhase::default()
+            },
+            RecordedPhase {
+                phase: "build".into(),
+                ..RecordedPhase::default()
+            },
+        ];
+        let cold_returns = vec![ColdReturnRow {
+            phase: "build".into(),
+            cause: "usage_limit".into(),
+            idle_ms: 3_700_000,
+            wall_ms: 1_000,
+            context_before: None,
+        }];
+        attach_phase_contexts(&mut phases, &[], &[], &cold_returns, &[], &[]);
+        assert_eq!(phases[0].phase, "review");
+        assert!(phases[0].context.is_none());
+        assert_eq!(phases[1].phase, "build");
+        assert!(phases[1].context.is_some());
+    }
+
+    #[test]
+    fn compaction_cost_is_consumed_at_most_once_per_phase_turn() {
+        let mut phases = vec![RecordedPhase {
+            phase: "build".into(),
+            ..RecordedPhase::default()
+        }];
+        let usage_rows = vec![row(
+            Some(1),
+            Usage {
+                cost: Some(Money {
+                    amount: 0.03,
+                    currency: "USD".into(),
+                }),
+                ..usage(UsageScope::Compaction, UsageQuality::Exact)
+            },
+        )];
+        let compactions = vec![
+            CompactionRow {
+                phase: "build".into(),
+                turn: Some(1),
+                wall_ms: 500,
+                trigger: Some("auto".into()),
+                tokens_before: Some(60_000),
+                tokens_after: Some(28_000),
+                duration_ms: Some(9_000),
+                mid_task: true,
+            },
+            CompactionRow {
+                phase: "build".into(),
+                turn: Some(1),
+                wall_ms: 1_500,
+                trigger: Some("auto".into()),
+                tokens_before: Some(50_000),
+                tokens_after: Some(25_000),
+                duration_ms: Some(7_000),
+                mid_task: true,
+            },
+        ];
+        attach_phase_contexts(&mut phases, &usage_rows, &compactions, &[], &[], &[]);
+        let ctx = phases[0].context.as_ref().unwrap();
+        assert_eq!(ctx.compactions.len(), 2);
+        assert_eq!(ctx.compactions[0].cost.as_ref().map(|m| m.amount), Some(0.03));
+        assert!(ctx.compactions[1].cost.is_none());
     }
 }

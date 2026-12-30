@@ -92,4 +92,15 @@ describe('PhaseDigest', () => {
     expect(html).toContain('Potential saving (<!-- -->estimated<!-- -->):')
     expect(html).toContain('16,800 tokens per phase start')
   })
+
+  test('shows unknown for context fields when a phase row omits context', () => {
+    const html = digest({
+      calls: [],
+      phases: [{ phase: 'build', active_ms: 90_000, wait_ms: 30_000 }],
+    })
+    for (const name of ['Start weight', 'Peak context', 'Compactions', 'Cold returns']) {
+      expect(html).toContain(shows(name, 'unknown'))
+    }
+    expect(html).not.toContain('No context waste findings.')
+  })
 })

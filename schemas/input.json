@@ -11380,6 +11380,13 @@
             "string",
             "null"
           ]
+        },
+        "turn": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [

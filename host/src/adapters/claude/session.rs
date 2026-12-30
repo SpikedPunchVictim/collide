@@ -729,8 +729,13 @@ impl ClaudeSession {
                     .iter()
                     .find(|meta| meta.get("id").and_then(Value::as_str) == Some(id))
             });
+            let tool = self
+                .calls
+                .iter()
+                .find(|call| call.id == id)
+                .and_then(|call| call.tool.as_deref());
             if let Some(bytes) = result_bytes(result) {
-                let oversized = bash_persisted || is_mcp_oversized(result);
+                let oversized = bash_persisted || is_mcp_oversized(tool, result);
                 events.push(AgentEvent::ToolResultSize {
                     tool_call_id: id.into(),
                     bytes,
@@ -738,11 +743,7 @@ impl ClaudeSession {
                     oversized,
                 });
             }
-            let listed = self
-                .calls
-                .iter()
-                .find(|call| call.id == id)
-                .and_then(|call| call.tool.as_deref())
+            let listed = tool
                 .zip(self.tools.as_ref())
                 .is_some_and(|(tool, tools)| tools.iter().any(|listed| listed == tool));
             let refusal = refusal_cause(meta, is_error, listed);
@@ -1426,16 +1427,23 @@ fn block_bytes(block: &Value) -> u64 {
 }
 
 /// True when an MCP tool result carries Claude's fixed over-limit error text (S9, 0.13: not tool content).
-fn is_mcp_oversized(result: &Value) -> bool {
-    const MARKER: &str = "exceeds maximum allowed tokens";
+fn is_mcp_oversized(tool: Option<&str>, result: &Value) -> bool {
+    let is_mcp = tool.is_some_and(|name| name.starts_with("mcp__"));
+    let is_null_error = matches!(result.get("is_error"), None | Some(Value::Null));
+    if !is_mcp || !is_null_error {
+        return false;
+    }
+    let matches_template = |text: &str| {
+        text.starts_with("Error: result (") && text.contains(" exceeds maximum allowed tokens.")
+    };
     match result.get("content") {
-        Some(Value::String(text)) => text.contains(MARKER),
+        Some(Value::String(text)) => matches_template(text),
         Some(Value::Array(blocks)) => blocks.iter().any(|block| {
             block.get("type").and_then(Value::as_str) == Some("text")
                 && block
                     .get("text")
                     .and_then(Value::as_str)
-                    .is_some_and(|text| text.contains(MARKER))
+                    .is_some_and(matches_template)
         }),
         _ => false,
     }

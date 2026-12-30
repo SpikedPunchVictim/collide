@@ -174,6 +174,59 @@ describe('failed_open detector', () => {
     ).toBeNull()
     expect(detectHookFailedOpen(empty)).toBeNull()
   })
+
+  test('deduplicates turn-basis costs within the same turn and sums distinct turns', () => {
+    const sameTurn = detectHookFailedOpen({
+      findings: [
+        {
+          detector: 'failed_open',
+          turn: 3,
+          name: 'PreToolUse:Bash',
+          event: 'PreToolUse',
+          tool_call_id: 'c1',
+          cause: 'exit_error',
+          cost: { amount: 0.12, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+        {
+          detector: 'failed_open',
+          turn: 3,
+          name: 'PreToolUse:Read',
+          event: 'PreToolUse',
+          tool_call_id: 'c2',
+          cause: 'exit_error',
+          cost: { amount: 0.12, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+      ],
+    })
+    expect(sameTurn!.summary).toContain('2 tool calls')
+    expect(sameTurn!.measuredCost.text).toBe('$0.1200 across affected turn (turn basis)')
+    expect(sameTurn!.estimatedSaving.text).toBe('up to $0.1200')
+
+    const twoTurns = detectHookFailedOpen({
+      findings: [
+        {
+          detector: 'failed_open',
+          turn: 3,
+          name: 'PreToolUse:Bash',
+          cause: 'exit_error',
+          cost: { amount: 0.12, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+        {
+          detector: 'failed_open',
+          turn: 4,
+          name: 'PreToolUse:Bash',
+          cause: 'exit_error',
+          cost: { amount: 0.08, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+      ],
+    })
+    expect(twoTurns!.measuredCost.text).toBe('$0.2000 across affected turns (turn basis)')
+    expect(twoTurns!.estimatedSaving.text).toBe('up to $0.2000')
+  })
 })
 
 describe('missing_tool detector', () => {
@@ -204,6 +257,55 @@ describe('missing_tool detector', () => {
       }),
     ).toBeNull()
     expect(detectMissingTool(empty)).toBeNull()
+  })
+
+  test('deduplicates turn-basis costs within the same turn and sums distinct turns', () => {
+    const sameTurn = detectMissingTool({
+      findings: [
+        {
+          detector: 'missing_tool',
+          turn: 7,
+          tool_call_id: 'c1',
+          cause: 'missing_tool',
+          cost: { amount: 0.05, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+        {
+          detector: 'missing_tool',
+          turn: 7,
+          tool_call_id: 'c2',
+          cause: 'missing_tool',
+          cost: { amount: 0.05, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+      ],
+    })
+    expect(sameTurn!.summary).toContain('2 calls')
+    expect(sameTurn!.measuredCost.text).toBe('$0.0500 across affected turn (turn basis)')
+    expect(sameTurn!.estimatedSaving.text).toBe('up to $0.0500')
+
+    const twoTurns = detectMissingTool({
+      findings: [
+        {
+          detector: 'missing_tool',
+          turn: 7,
+          tool_call_id: 'c1',
+          cause: 'missing_tool',
+          cost: { amount: 0.05, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+        {
+          detector: 'missing_tool',
+          turn: 8,
+          tool_call_id: 'c2',
+          cause: 'missing_tool',
+          cost: { amount: 0.07, currency: 'USD' },
+          cost_basis: 'turn',
+        },
+      ],
+    })
+    expect(twoTurns!.measuredCost.text).toBe('$0.1200 across affected turns (turn basis)')
+    expect(twoTurns!.estimatedSaving.text).toBe('up to $0.1200')
   })
 })
 

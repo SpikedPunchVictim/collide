@@ -6073,6 +6073,7 @@ export interface RecordedFinding {
   event?: string | null
   name?: string | null
   tool_call_id?: string | null
+  turn?: number | null
 }
 /**
  * One tool result the agent cut/persisted or dropped as oversized (0.13, ts-0443-yp). Holds shapes only, never content.

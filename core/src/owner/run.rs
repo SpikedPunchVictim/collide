@@ -727,6 +727,8 @@ pub struct RecordedRepeatedFailure {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecordedFinding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<i64>,
     pub detector: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
