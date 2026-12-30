@@ -1,7 +1,7 @@
 ---
 id: ts-0431-nc
 kind: task
-status: ready
+status: active
 title: "Open anything from a command palette, and read the daemon's log"
 owners: []
 links:
