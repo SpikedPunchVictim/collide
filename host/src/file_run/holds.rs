@@ -779,10 +779,15 @@ impl FileRuns {
             .split_once('/')
             .map_or("collide", |(pack, _)| pack);
         let (pack, local) = name.split_once('/').unwrap_or((workflow_pack, name));
-        if !collide_core::profile::pack_enabled(quick.profile_def(), pack) {
+        if !quick.pack_enabled(pack) {
             return Ok(GateStep::Skip);
         }
-        let (manifest, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack)?;
+        let (manifest, pack_dir) =
+            if let Some(pinned) = quick.extra_packs.iter().find(|p| p.name == pack) {
+                (pinned.manifest.clone(), pinned.dir.clone())
+            } else {
+                self.read_pack_files(&quick.board, &live.ctx.repo, pack)?
+            };
         let entry = manifest
             .gates
             .get(local)
@@ -988,7 +993,8 @@ impl FileRuns {
     }
 
     /// Loads every enabled pack available for `quick.board`, filtering out packs switched off by the run's profile
-    /// (`packs.off`). Ensures the workflow's own pack is present unless disabled.
+    /// (`packs.off`, honoring user-profile origin rules) and including extra packs pinned by `packs.on`. Ensures the
+    /// workflow's own pack is present unless disabled.
     pub(super) fn loaded_packs_with_dirs(
         &self,
         quick: &QuickRun,
@@ -996,22 +1002,30 @@ impl FileRuns {
     ) -> (BTreeMap<String, PackManifest>, BTreeMap<String, PathBuf>) {
         let mut manifests = BTreeMap::new();
         let mut dirs = BTreeMap::new();
-        let profile = quick.profile_def();
         if let Some(ops) = self.task_ops.get()
             && let Ok(loaded) = ops.loaded_packs(&quick.board, repo)
         {
             for (name, manifest, dir) in loaded {
-                if collide_core::profile::pack_enabled(profile, &name) {
+                if quick.pack_enabled(&name) {
                     manifests.insert(name.clone(), manifest);
                     dirs.insert(name, dir);
                 }
+            }
+        }
+        for pinned in &quick.extra_packs {
+            if quick.pack_enabled(&pinned.name) {
+                manifests
+                    .entry(pinned.name.clone())
+                    .or_insert_with(|| pinned.manifest.clone());
+                dirs.entry(pinned.name.clone())
+                    .or_insert_with(|| pinned.dir.clone());
             }
         }
         let workflow_pack = quick
             .workflow
             .split_once('/')
             .map_or("collide", |(pack, _)| pack);
-        if collide_core::profile::pack_enabled(profile, workflow_pack)
+        if quick.pack_enabled(workflow_pack)
             && !manifests.contains_key(workflow_pack)
             && let Ok((manifest, dir)) = self.read_pack_files(&quick.board, repo, workflow_pack)
         {

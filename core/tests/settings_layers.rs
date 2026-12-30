@@ -977,6 +977,13 @@ fn profile_helpers_apply_role_options_packs_and_models() {
     assert_eq!(resolved.name, "sonnet");
     assert_eq!(resolved.id.as_deref(), Some("claude-sonnet-user-id"));
     assert!(resolve_profile_model("bad", Some(&p), &mapping, None).is_err());
+
+    let errs = collide_core::profile::check_profile(&p).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, collide_core::profile::ProfileError::UnsafeModel { alias, name } if alias == "bad" && name == "../evil")),
+        "expected UnsafeModel error in {errs:?}"
+    );
 }
 
 // ---- finding one setting (ts-0099-bw: `config set` reads the schema to read a value) ----

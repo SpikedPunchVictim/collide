@@ -3985,6 +3985,17 @@ impl BoardTaskOps for DaemonTaskOps {
             .filter(|pack| pack.origin == crate::board_load::PackOrigin::Builtin || line_trusted)
             .map(|pack| (pack.name.clone(), pack.manifest.config.clone()))
             .collect();
+        ctx.pack_origins = current
+            .line
+            .packs
+            .iter()
+            .filter(|pack| pack.origin == crate::board_load::PackOrigin::Builtin || line_trusted)
+            .map(|pack| (pack.name.clone(), pack.origin))
+            .collect();
+        if let Some(scope) = current.context.user.as_ref() {
+            ctx.installed_user_packs =
+                crate::board_load::installed_user_pack_names(&current.context, scope);
+        }
         if let Some(home) = lines.home() {
             let user_files = crate::settings_files::read_user_files(home, Some(board))
                 .map_err(|errors| errors.join("; "))?;
@@ -4006,11 +4017,60 @@ impl BoardTaskOps for DaemonTaskOps {
             {
                 ctx.view_profile = found.view.profile;
                 ctx.view_workflow = found.view.workflow;
+                ctx.view_source = Some(found.source);
             } else {
                 return Err(format!("the board has no view named `{view_name}`"));
             }
         }
         Ok(ctx)
+    }
+
+    fn load_user_packs(
+        &self,
+        board: &str,
+        root: &str,
+        wanted: &[String],
+    ) -> Result<Vec<crate::file_run::quick_run::PinnedPack>, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let lines = shared.config.lines();
+        let board_ref = BoardRef {
+            id: board,
+            root: Path::new(root),
+        };
+        let tools = tools_path(&shared);
+        let current = lines
+            .for_sources(board_ref, &tools)
+            .or_else(|_| lines.for_defaults(&tools))
+            .map_err(|e| format!("{e:?}"))?;
+        let Some(scope) = current.context.user.as_ref() else {
+            return Err(format!(
+                "the daemon has no home folder, so user pack(s) {} cannot be loaded",
+                wanted.join(", ")
+            ));
+        };
+        let loaded = crate::board_load::load_named_user_packs(
+            &current.context,
+            scope,
+            wanted,
+            &current.line.packs,
+        )
+        .map_err(|problems| {
+            problems
+                .into_iter()
+                .map(|p| p.message)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })?;
+        Ok(loaded
+            .into_iter()
+            .map(|pack| crate::file_run::quick_run::PinnedPack {
+                name: pack.name,
+                manifest: pack.manifest,
+                dir: pack.dir,
+            })
+            .collect())
     }
 
     fn apply_workflow_op(
@@ -4025,6 +4085,7 @@ impl BoardTaskOps for DaemonTaskOps {
         launch: &BTreeMap<String, serde_json::Value>,
         enqueue_if_busy: bool,
         disabled_packs: &[String],
+        extra_packs: &[crate::file_run::quick_run::PinnedPack],
     ) -> Result<(), String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("the daemon is shutting down".to_string());
@@ -4066,6 +4127,7 @@ impl BoardTaskOps for DaemonTaskOps {
                 line,
                 launch,
                 disabled_packs,
+                extra_packs,
             )?;
         }
         let apply = ApplyParams {
@@ -4118,6 +4180,7 @@ fn fire_task_before_status(
     line: &str,
     launch: &BTreeMap<String, serde_json::Value>,
     disabled_packs: &[String],
+    extra_packs: &[crate::file_run::quick_run::PinnedPack],
 ) -> Result<(), String> {
     let board_ref = BoardRef {
         id: board,
@@ -4127,16 +4190,26 @@ fn fire_task_before_status(
         .sources
         .loaded_packs(board_ref, &tools_path(shared))
         .unwrap_or_default();
-    let pack_dirs: BTreeMap<String, PathBuf> = loaded
+    let mut pack_dirs: BTreeMap<String, PathBuf> = loaded
         .iter()
         .filter(|(name, _, _)| !disabled_packs.iter().any(|off| off == name))
         .map(|(name, _, dir)| (name.clone(), dir.clone()))
         .collect();
-    let packs_map: BTreeMap<String, collide_core::pack::PackManifest> = loaded
+    let mut packs_map: BTreeMap<String, collide_core::pack::PackManifest> = loaded
         .into_iter()
         .filter(|(name, _, _)| !disabled_packs.iter().any(|off| off == name))
         .map(|(name, manifest, _)| (name, manifest))
         .collect();
+    for pinned in extra_packs {
+        if !disabled_packs.iter().any(|off| off == &pinned.name) {
+            packs_map
+                .entry(pinned.name.clone())
+                .or_insert_with(|| pinned.manifest.clone());
+            pack_dirs
+                .entry(pinned.name.clone())
+                .or_insert_with(|| pinned.dir.clone());
+        }
+    }
     let bindings = collide_core::engine::matching_before_status_bindings(&packs_map, target.category);
     if bindings.is_empty() {
         return Ok(());

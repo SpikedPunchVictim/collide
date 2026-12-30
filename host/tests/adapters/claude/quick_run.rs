@@ -2326,3 +2326,404 @@ roles:
         "expected CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000 on launch, got: {env_seen:?}"
     );
 }
+
+#[test]
+fn user_profile_cannot_switch_off_repo_or_builtin_pack() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    let gate_pack = fx.repo.join(".collide/packs/gatepack");
+    fs::create_dir_all(&gate_pack).unwrap();
+    fs::write(
+        gate_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: gatepack
+version: 1.0.0
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/gatepack\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "add repo gatepack"]);
+    trust_the_line(&mut fx, &board);
+
+    let user_profiles = fx.root.path().join("home/.config/collide/profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("off-repo.yaml"),
+        "packs: { off: [gatepack] }\n",
+    )
+    .unwrap();
+    fs::write(
+        user_profiles.join("off-builtin.yaml"),
+        "packs: { off: [collide] }\n",
+    )
+    .unwrap();
+
+    for (profile_name, pack_name) in [("off-repo", "gatepack"), ("off-builtin", "collide")] {
+        let mut params = start_params(&board, &[&key], None);
+        params.profile = Some(profile_name.into());
+        let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &params);
+        assert_eq!(err_code, code::CONFLICT);
+        assert!(
+            err_msg.contains("may not switch off") && err_msg.contains(pack_name),
+            "preview refusal for `{profile_name}` must forbid switching off `{pack_name}`: {err_msg}"
+        );
+        let RunStartResult::Refused { problems } = start(&mut fx, &params) else {
+            panic!("run.start must refuse user profile `{profile_name}` disabling `{pack_name}`");
+        };
+        let msg = problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert!(
+            msg.contains("may not switch off") && msg.contains(pack_name),
+            "start refusal for `{profile_name}` must forbid switching off `{pack_name}`: {msg}"
+        );
+    }
+}
+
+#[test]
+fn profile_config_disallowed_and_invalid_settings_are_refused() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    let cfg_pack = fx.repo.join(".collide/packs/cfgpack");
+    fs::create_dir_all(&cfg_pack).unwrap();
+    fs::write(
+        cfg_pack.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: cfgpack
+version: 1.0.0
+config:
+  repo_flag:
+    type: boolean
+    repoOnly: true
+"#,
+    )
+    .unwrap();
+    fs::write(
+        fx.repo.join(".collide/board.yaml"),
+        "packs:\n  - source: repo:.collide/packs/cfgpack\n",
+    )
+    .unwrap();
+    let repo_profiles = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&repo_profiles).unwrap();
+    fs::write(
+        repo_profiles.join("repo-per-user.yaml"),
+        "config:\n  ask: { agent: claude }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo_profiles.join("repo-agents.yaml"),
+        "config:\n  agents: { bad: {} }\n",
+    )
+    .unwrap();
+    fs::write(
+        repo_profiles.join("repo-bad-schema.yaml"),
+        "config:\n  ask: { timeout_s: 1 }\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "cfgpack and repo profiles"]);
+    trust_the_line(&mut fx, &board);
+
+    let user_profiles = fx.root.path().join("home/.config/collide/profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("user-non-overridable.yaml"),
+        "config:\n  ask: { budget_usd: 2.0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        user_profiles.join("user-repo-only.yaml"),
+        "config:\n  cfgpack: { repo_flag: true }\n",
+    )
+    .unwrap();
+
+    for (profile_name, expected_key) in [
+        ("user-non-overridable", "ask.budget_usd"),
+        ("user-repo-only", "cfgpack.repo_flag"),
+        ("repo-per-user", "ask.agent"),
+        ("repo-agents", "agents"),
+        ("repo-bad-schema", "ask.timeout_s"),
+    ] {
+        let mut params = start_params(&board, &[&key], None);
+        params.profile = Some(profile_name.into());
+        let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &params);
+        assert_eq!(err_code, code::CONFLICT);
+        assert!(
+            err_msg.contains(expected_key),
+            "preview refusal for `{profile_name}` must name `{expected_key}`: {err_msg}"
+        );
+        let RunStartResult::Refused { problems } = start(&mut fx, &params) else {
+            panic!("run.start must refuse profile `{profile_name}`");
+        };
+        let msg = problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert!(
+            msg.contains(expected_key),
+            "start refusal for `{profile_name}` must name `{expected_key}`: {msg}"
+        );
+    }
+}
+
+#[test]
+fn profile_fast_alias_override_does_not_poison_builder_or_reviewer_models() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Override models.yaml with distinct names for fast, balanced, and strong.
+    let models_path = fx.root.path().join("home/.config/collide/models.yaml");
+    fs::write(
+        &models_path,
+        "tools:\n  claude:\n    fast: { name: fast-default }\n    balanced: { name: sonnet }\n    strong: { name: opus }\n",
+    )
+    .unwrap();
+
+    // Wrap the fake claude executable to log `--model <value>` for each launch.
+    let model_log = root.path().join("models-launched.log");
+    let orig = fs::read_to_string(&fx.claude.path).unwrap();
+    let wrapped = orig.replacen(
+        "#!/bin/sh\n",
+        &format!(
+            "#!/bin/sh\nprev=''\nfor arg in \"$@\"; do\n  if [ \"$prev\" = '--model' ]; then echo \"$arg\" >> '{}'; fi\n  prev=\"$arg\"\ndone\n",
+            model_log.display()
+        ),
+        1,
+    );
+    let tmp = fx.claude.path.with_extension("new");
+    fs::write(&tmp, wrapped).unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&tmp).unwrap();
+    fs::rename(&tmp, &fx.claude.path).unwrap();
+
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::write(
+        profiles_dir.join("fast-only.yaml"),
+        "models: { fast: haiku }\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "fast alias override profile"]);
+    trust_the_line(&mut fx, &board);
+
+    let mut params = start_params(&board, &[&key], Some("collide/review"));
+    params.profile = Some("fast-only".into());
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("expected collide/review run to start with fast-only profile");
+    };
+    let _ask = wait_item(&mut fx, &run, QueueKind::AskHuman);
+    let seen: Vec<String> = fs::read_to_string(&model_log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert!(
+        seen.len() >= 2,
+        "expected build and review launches to record --model, got: {seen:?}"
+    );
+    assert_eq!(seen[0], "sonnet", "collide/builder (balanced) must not get haiku: {seen:?}");
+    assert_eq!(seen[1], "opus", "collide/reviewer (strong) must not get haiku: {seen:?}");
+}
+
+#[test]
+fn profile_unsafe_model_names_are_refused_before_launch() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // 1. User profiles with unsafe model names are refused in both run.preview and run.start.
+    let user_profiles = fx.root.path().join("home/.config/collide/profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("bad-strong.yaml"),
+        "models: { strong: '../evil' }\n",
+    )
+    .unwrap();
+    fs::write(
+        user_profiles.join("bad-balanced.yaml"),
+        "models: { balanced: 'bad;model' }\n",
+    )
+    .unwrap();
+
+    for (profile_name, bad_value) in [("bad-strong", "../evil"), ("bad-balanced", "bad;model")] {
+        let mut params = start_params(&board, &[&key], None);
+        params.profile = Some(profile_name.into());
+        let (err_code, err_msg) = rpc_error(&mut fx, "run.preview", &params);
+        assert_eq!(err_code, code::CONFLICT);
+        assert!(
+            err_msg.contains(bad_value),
+            "preview refusal for `{profile_name}` must mention `{bad_value}`: {err_msg}"
+        );
+        let RunStartResult::Refused { problems } = start(&mut fx, &params) else {
+            panic!("run.start must refuse unsafe model in `{profile_name}`");
+        };
+        let msg = problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        assert!(
+            msg.contains(bad_value),
+            "start refusal for `{profile_name}` must mention `{bad_value}`: {msg}"
+        );
+    }
+
+    // 2. Repo profiles with unsafe model names are also refused by check_profile at line load.
+    let profiles_dir = fx.repo.join(".collide/profiles");
+    fs::create_dir_all(&profiles_dir).unwrap();
+    fs::write(
+        profiles_dir.join("repo-bad-strong.yaml"),
+        "models: { strong: '../evil' }\n",
+    )
+    .unwrap();
+    fs::write(
+        profiles_dir.join("repo-bad-balanced.yaml"),
+        "models: { balanced: 'bad;model' }\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "unsafe model profiles"]);
+    let line = git_out(&fx.repo, &["symbolic-ref", "--short", "HEAD"])
+        .trim()
+        .to_string();
+    let review: collide_core::owner::BoardTrustReviewResult = call(
+        &mut fx,
+        "board.trust_review",
+        &json!({ "board": board, "line": line }),
+    );
+    let joined = review.problems.join("\n");
+    assert!(
+        joined.contains("../evil") && joined.contains("bad;model"),
+        "board.trust_review must report unsafe model names: {joined}"
+    );
+}
+
+#[test]
+fn user_profile_packs_on_loads_and_fires_disabled_user_pack_hook() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    // Create a user dev pack outside the repo and trust it, WITHOUT enabling it in boards/<board>/packs.yaml.
+    let marker = root.path().join("user-pack-fired.log");
+    let user_pack_dir = root.path().join("extra-user-pack");
+    fs::create_dir_all(&user_pack_dir).unwrap();
+    let hook_script = user_pack_dir.join("check.sh");
+    fs::write(
+        &hook_script,
+        format!(
+            "#!/bin/sh\necho fired >> '{}'\nprintf '{{\"status\":\"ok\"}}' > \"$COLLIDE_RESULT\"\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    crate::common::make_executable(&hook_script).unwrap();
+    fs::write(
+        user_pack_dir.join("pack.yaml"),
+        r#"apiVersion: collide/v0
+name: usergate
+version: 1.0.0
+gates:
+  check: { script: check.sh }
+bindings:
+  - point: phase.before_start
+    gate: check
+"#,
+    )
+    .unwrap();
+    let config_dir = fx.root.path().join("home/.config/collide");
+    fs::create_dir_all(&config_dir).unwrap();
+    let trust = collide_host::trust::Trust::new(collide_host::trust::TrustStore::new(config_dir.clone()));
+    trust.trust_dev(&user_pack_dir, &[]).unwrap();
+    fs::write(
+        config_dir.join("packs.yaml"),
+        format!("packs:\n  - source: dev:{}\n", user_pack_dir.display()),
+    )
+    .unwrap();
+
+    // User profile switches `usergate` on for the run.
+    let user_profiles = config_dir.join("profiles");
+    fs::create_dir_all(&user_profiles).unwrap();
+    fs::write(
+        user_profiles.join("with-usergate.yaml"),
+        "packs: { on: [usergate] }\n",
+    )
+    .unwrap();
+
+    let mut params = start_params(&board, &[&key], None);
+    params.profile = Some("with-usergate".into());
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("expected run to start under user profile `with-usergate`");
+    };
+    let _review = wait_item(&mut fx, &run, QueueKind::Review);
+    wait_state(&mut fx, &run, |state| matches!(state, RunState::Ended { .. }));
+    assert!(
+        marker.exists(),
+        "user pack enabled via profile packs.on must fire its phase.before_start hook"
+    );
+}
+
+#[test]
+fn preview_workflow_layer_matches_view_source() {
+    let root = TempRoot::new();
+    let (mut fx, board, key) = quick(&root, &[write_file("a.txt", "ok\n")]);
+
+    let repo_views = fx.repo.join(".collide/views");
+    fs::create_dir_all(&repo_views).unwrap();
+    fs::write(
+        repo_views.join("repo-view.yaml"),
+        "name: repo-view\nworkflow: collide/review\n",
+    )
+    .unwrap();
+    git_out(&fx.repo, &["add", ".collide"]);
+    git_out(&fx.repo, &["commit", "-q", "-m", "repo view"]);
+    trust_the_line(&mut fx, &board);
+
+    let personal_views = fx
+        .root
+        .path()
+        .join(format!("home/.config/collide/boards/{board}/views"));
+    fs::create_dir_all(&personal_views).unwrap();
+    fs::write(
+        personal_views.join("personal-view.yaml"),
+        "name: personal-view\nworkflow: collide/review\n",
+    )
+    .unwrap();
+
+    let wf_layer = |preview: &RunPreviewResult| {
+        preview
+            .settings
+            .iter()
+            .find(|s| s.key == "workflow")
+            .expect("workflow setting present")
+            .layer
+    };
+
+    let mut repo_params = start_params(&board, &[&key], None);
+    repo_params.view = Some("repo-view".into());
+    let repo_preview: RunPreviewResult = call(&mut fx, "run.preview", &repo_params);
+    assert_eq!(repo_preview.workflow, "collide/review");
+    assert_eq!(
+        wf_layer(&repo_preview),
+        collide_core::owner::SettingLayer::Repo
+    );
+
+    let mut personal_params = start_params(&board, &[&key], None);
+    personal_params.view = Some("personal-view".into());
+    let personal_preview: RunPreviewResult = call(&mut fx, "run.preview", &personal_params);
+    assert_eq!(personal_preview.workflow, "collide/review");
+    assert_eq!(
+        wf_layer(&personal_preview),
+        collide_core::owner::SettingLayer::User
+    );
+}

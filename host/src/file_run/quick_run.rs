@@ -48,7 +48,7 @@ use collide_core::item::Category;
 use collide_core::owner::{
     AnswerKind, LaunchProblem, PreviewPhase, PreviewProfile, PreviewSetting, PreviewTask,
     ProfileReason, QueueItem, QueueKind, RunDiffResult, RunPreviewParams, RunPreviewResult,
-    RunStartParams, RunTaskRef, SettingLayer,
+    RunStartParams, RunTaskRef, SettingLayer, ViewSource,
 };
 use collide_core::pack::SchemaObject;
 use collide_core::ports::TaskProvider;
@@ -64,8 +64,8 @@ use collide_core::workflow::{Phase, Prompt, Workflow, WorkflowOp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The workflow a run has when none is named, and where a run moves its task.
@@ -108,10 +108,23 @@ pub struct ProfileContext {
     pub board_workflow: Option<String>,
     pub view_profile: Option<String>,
     pub view_workflow: Option<String>,
+    pub view_source: Option<ViewSource>,
     pub user_config: ConfigFile,
     pub user_board_config: ConfigFile,
     pub repo_config: ConfigFile,
     pub pack_settings: Vec<(String, BTreeMap<String, SchemaObject>)>,
+    /// Origin of every pack currently loaded for this board.
+    pub pack_origins: BTreeMap<String, crate::board_load::PackOrigin>,
+    /// Names of user packs installed in `~/.config/collide/packs.yaml` (whether or not enabled on this board).
+    pub installed_user_packs: BTreeSet<String>,
+}
+
+/// A pack switched on for a single run (for example via a profile's `packs.on`), pinned in [`QuickRun`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PinnedPack {
+    pub name: String,
+    pub manifest: collide_core::pack::PackManifest,
+    pub dir: PathBuf,
 }
 
 /// The profile resolved for a run at preview/launch time, pinned into [`QuickRun`].
@@ -121,6 +134,9 @@ pub(super) struct ResolvedProfile {
     pub(super) reason: ProfileReason,
     pub(super) source: ProfileSource,
     pub(super) profile: Profile,
+    /// For a user profile, the `PackOrigin::User` pack names permitted to be switched off at runtime.
+    #[serde(default)]
+    pub(super) allowed_user_packs: Vec<String>,
 }
 
 /// Reads and moves tasks belonging to non-scratch board sources (`plan`, `github`, etc.) on behalf of [`FileRuns`].
@@ -178,6 +194,20 @@ pub trait BoardTaskOps: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Loads specific installed user packs (named in `wanted`) for a user profile's `packs.on`, enforcing `packs.lock`,
+    /// `dev:` trust, and manifest checks.
+    fn load_user_packs(
+        &self,
+        _board: &str,
+        _root: &str,
+        wanted: &[String],
+    ) -> Result<Vec<PinnedPack>, String> {
+        Err(format!(
+            "cannot load user pack(s) {} on this task bridge",
+            wanted.join(", ")
+        ))
+    }
+
     /// Runs one `on_start` or `on_end` workflow op through the task's source (firing `task.before_status` before any
     /// status-moving op, passing `category` directly to `apply`, and recording touched files when the source writes a
     /// checkout).
@@ -194,6 +224,7 @@ pub trait BoardTaskOps: Send + Sync {
         _launch: &BTreeMap<String, serde_json::Value>,
         _enqueue_if_busy: bool,
         _disabled_packs: &[String],
+        _extra_packs: &[PinnedPack],
     ) -> Result<(), String> {
         if let Some(category) = op
             .args
@@ -262,6 +293,9 @@ pub(super) struct QuickRun {
     /// The profile resolved at launch, pinned so later edits cannot affect a live run.
     #[serde(default)]
     pub(super) profile: Option<ResolvedProfile>,
+    /// Extra packs switched on for this run by the profile's `packs.on`, pinned at launch.
+    #[serde(default)]
+    pub(super) extra_packs: Vec<PinnedPack>,
 }
 
 impl QuickRun {
@@ -270,11 +304,37 @@ impl QuickRun {
         self.table.as_ref()?.start_phase()
     }
 
-    /// Packs switched off by this run's profile (`packs.off`).
-    pub(super) fn disabled_packs(&self) -> &[String] {
-        self.profile
-            .as_ref()
-            .map_or(&[], |resolved| resolved.profile.packs.off.as_slice())
+    /// Packs switched off by this run's profile (`packs.off`). For a user profile, only verified `PackOrigin::User`
+    /// packs may be returned here so non-user packs can never be disabled on behalf of a user profile.
+    pub(super) fn disabled_packs(&self) -> Vec<String> {
+        let Some(resolved) = self.profile.as_ref() else {
+            return Vec::new();
+        };
+        if resolved.source == ProfileSource::User {
+            resolved
+                .profile
+                .packs
+                .off
+                .iter()
+                .filter(|pack| resolved.allowed_user_packs.iter().any(|u| u == *pack))
+                .cloned()
+                .collect()
+        } else {
+            resolved.profile.packs.off.clone()
+        }
+    }
+
+    /// Whether `pack_name` is enabled for this run, enforcing pack-origin rules for user profiles.
+    pub(super) fn pack_enabled(&self, pack_name: &str) -> bool {
+        let Some(resolved) = self.profile.as_ref() else {
+            return true;
+        };
+        if resolved.source == ProfileSource::User
+            && !resolved.allowed_user_packs.iter().any(|u| u == pack_name)
+        {
+            return true;
+        }
+        collide_core::profile::pack_enabled(Some(&resolved.profile), pack_name)
     }
 
     /// The resolved profile definition, when one applied.
@@ -348,7 +408,7 @@ impl FileRuns {
         } else {
             None
         };
-        let (resolved_profile, profile_ctx) =
+        let (resolved_profile, profile_ctx, _extra_packs) =
             self.resolve_run_profile(params, board_root, first_task.as_ref())?;
         let (workflow, workflow_layer) = pick_workflow(
             params.workflow.as_deref(),
@@ -508,8 +568,8 @@ impl FileRuns {
         params: &RunStartParams,
         board_root: &str,
         task: Option<&Task>,
-    ) -> Result<(Option<ResolvedProfile>, ProfileContext), String> {
-        let ctx = match self.task_ops.get() {
+    ) -> Result<(Option<ResolvedProfile>, ProfileContext, Vec<PinnedPack>), String> {
+        let mut ctx = match self.task_ops.get() {
             Some(ops) => ops.profile_context(&params.board, board_root, params.view.as_deref())?,
             None => ProfileContext::default(),
         };
@@ -521,7 +581,7 @@ impl FileRuns {
             task,
         )?;
         let Some((name, reason)) = picked else {
-            return Ok((None, ctx));
+            return Ok((None, ctx, Vec::new()));
         };
         let found = find_profile(
             &name,
@@ -537,6 +597,8 @@ impl FileRuns {
                 .collect::<Vec<_>>()
                 .join("; "));
         }
+        let mut allowed_user_packs = Vec::new();
+        let mut extra_packs = Vec::new();
         if found.source == ProfileSource::User {
             let refusals = user_profile_refusals(found.profile);
             if !refusals.is_empty() {
@@ -546,6 +608,119 @@ impl FileRuns {
                     .collect::<Vec<_>>()
                     .join("; "));
             }
+            let mut pack_errors = Vec::new();
+            for (action, list) in [
+                ("switch on", &found.profile.packs.on),
+                ("switch off", &found.profile.packs.off),
+            ] {
+                for pack in list {
+                    match ctx.pack_origins.get(pack) {
+                        Some(crate::board_load::PackOrigin::User) => {}
+                        Some(origin) => {
+                            let kind = match origin {
+                                crate::board_load::PackOrigin::Builtin => "built-in",
+                                crate::board_load::PackOrigin::Repo => "repo",
+                                crate::board_load::PackOrigin::Git => "git",
+                                crate::board_load::PackOrigin::Linked => "linked",
+                                crate::board_load::PackOrigin::User => unreachable!(),
+                            };
+                            pack_errors.push(format!(
+                                "profile `{name}` is a user profile and may not {action} `{pack}` (a {kind} pack): a user profile may switch only user packs"
+                            ));
+                        }
+                        None if ctx.installed_user_packs.contains(pack) => {}
+                        None => {
+                            pack_errors.push(format!(
+                                "profile `{name}` is a user profile and may not {action} `{pack}`: it is not an installed user pack"
+                            ));
+                        }
+                    }
+                }
+            }
+            if !pack_errors.is_empty() {
+                return Err(pack_errors.join("; "));
+            }
+            let mut allowed: BTreeSet<String> = ctx
+                .pack_origins
+                .iter()
+                .filter(|(_, origin)| **origin == crate::board_load::PackOrigin::User)
+                .map(|(pack, _)| pack.clone())
+                .collect();
+            allowed.extend(ctx.installed_user_packs.iter().cloned());
+            allowed_user_packs = allowed.into_iter().collect();
+
+            let missing_on: Vec<String> = found
+                .profile
+                .packs
+                .on
+                .iter()
+                .filter(|pack| !ctx.pack_origins.contains_key(*pack))
+                .cloned()
+                .collect();
+            if !missing_on.is_empty() {
+                let ops = self.task_ops.get().ok_or_else(|| {
+                    format!(
+                        "profile `{name}` switches on user pack(s) {}, but no board source bridge is installed",
+                        missing_on.join(", ")
+                    )
+                })?;
+                extra_packs = ops.load_user_packs(&params.board, board_root, &missing_on)?;
+                for pinned in &extra_packs {
+                    if !ctx.pack_settings.iter().any(|(n, _)| n == &pinned.name) {
+                        ctx.pack_settings
+                            .push((pinned.name.clone(), pinned.manifest.config.clone()));
+                    }
+                }
+            }
+        } else {
+            let mut pack_errors = Vec::new();
+            for pack in &found.profile.packs.on {
+                match ctx.pack_origins.get(pack) {
+                    Some(crate::board_load::PackOrigin::User) => {
+                        pack_errors.push(format!(
+                            "profile `{name}` may not switch on user pack `{pack}`"
+                        ));
+                    }
+                    Some(_) => {}
+                    None => {
+                        pack_errors.push(format!(
+                            "profile `{name}` switches on `{pack}`, which is not installed or loaded for this board"
+                        ));
+                    }
+                }
+            }
+            if !pack_errors.is_empty() {
+                return Err(pack_errors.join("; "));
+            }
+        }
+        let packs: Vec<PackSettings<'_>> = ctx
+            .pack_settings
+            .iter()
+            .map(|(pack, config)| PackSettings {
+                pack: pack.as_str(),
+                config,
+            })
+            .collect();
+        let profile_use = ProfileUse {
+            name: name.as_str(),
+            source: &found.source,
+            profile: found.profile,
+        };
+        let layered = settings_layers(&LayerInputs {
+            packs: &packs,
+            user: &ctx.user_config,
+            user_board: &ctx.user_board_config,
+            repo: &ctx.repo_config,
+            profile: Some(profile_use),
+        });
+        let profile_problems: Vec<String> = layered
+            .problems
+            .into_iter()
+            .filter(|problem| problem.layer == SettingLayer::Profile)
+            .map(|problem| problem.message)
+            .collect();
+        if !profile_problems.is_empty() {
+            return Err(profile_problems.join("; "));
         }
         Ok((
             Some(ResolvedProfile {
@@ -553,8 +728,10 @@ impl FileRuns {
                 reason,
                 source: found.source,
                 profile: found.profile.clone(),
+                allowed_user_packs,
             }),
             ctx,
+            extra_packs,
         ))
     }
 
@@ -659,12 +836,12 @@ impl FileRuns {
         } else {
             None
         };
-        let (resolved_profile, profile_ctx) =
+        let (resolved_profile, profile_ctx, extra_packs) =
             match self.resolve_run_profile(params, board_root, first_task_raw.as_ref()) {
                 Ok(resolved) => resolved,
                 Err(message) => {
                     problems.push(problem(message));
-                    (None, ProfileContext::default())
+                    (None, ProfileContext::default(), Vec::new())
                 }
             };
         let (workflow, _) = pick_workflow(
@@ -782,6 +959,7 @@ impl FileRuns {
             quick: Some(QuickRun {
                 launch,
                 profile: resolved_profile,
+                extra_packs,
                 board: params.board.clone(),
                 task: task_key,
                 workflow,
@@ -997,6 +1175,7 @@ impl FileRuns {
                 continue;
             }
             if let Some(ops_bridge) = self.task_ops.get() {
+                let disabled = quick.disabled_packs();
                 ops_bridge.apply_workflow_op(
                     phases,
                     &quick.board,
@@ -1007,7 +1186,8 @@ impl FileRuns {
                     &quick.base_branch,
                     &quick.launch,
                     enqueue_if_busy,
-                    quick.disabled_packs(),
+                    &disabled,
+                    &quick.extra_packs,
                 )?;
             } else {
                 let (source, id) = scratch::split_id(&quick.task);
@@ -1307,7 +1487,12 @@ fn pick_workflow<'a>(
         return (wf, SettingLayer::Profile);
     }
     if let Some(wf) = ctx.view_workflow.as_deref() {
-        return (wf, SettingLayer::User);
+        let layer = match &ctx.view_source {
+            Some(ViewSource::Repo {}) | Some(ViewSource::Pack { .. }) => SettingLayer::Repo,
+            Some(ViewSource::Builtin {}) => SettingLayer::Default,
+            Some(ViewSource::Personal {}) | None => SettingLayer::User,
+        };
+        return (wf, layer);
     }
     if let Some(wf) = ctx.board_workflow.as_deref() {
         return (wf, SettingLayer::Repo);

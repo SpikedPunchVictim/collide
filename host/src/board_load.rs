@@ -290,6 +290,132 @@ fn root_names() -> Names {
     names
 }
 
+/// Names of all user packs installed in `~/.config/collide/packs.yaml` whose manifest names can be read without
+/// materializing or enabling them on the board.
+pub fn installed_user_pack_names(context: &LoadContext, scope: &UserScope) -> BTreeSet<String> {
+    let Ok(state) = scope.read() else {
+        return BTreeSet::new();
+    };
+    state
+        .sources
+        .iter()
+        .filter_map(|source| {
+            scope.name_of(
+                source,
+                &state.lock,
+                &context.git,
+                &context.cache,
+                &context.sdk,
+            )
+        })
+        .collect()
+}
+
+/// Loads the specific installed user packs named in `wanted` (for example, packs switched on for a single run by a
+/// user profile's `packs.on`), enforcing the same `packs.lock`, `dev:` trust, manifest, and name-clash rules as
+/// [`load_line`]. Every requested pack must be found and load cleanly.
+pub fn load_named_user_packs(
+    context: &LoadContext,
+    scope: &UserScope,
+    wanted: &[String],
+    existing: &[LoadedPack],
+) -> Result<Vec<LoadedPack>, Vec<LoadProblem>> {
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let state = scope
+        .read()
+        .map_err(|errors| errors.into_iter().map(|m| problem(None, PACKS_FILE, None, m)).collect::<Vec<_>>())?;
+    let mut names = root_names();
+    for pack in existing {
+        names
+            .0
+            .push((pack.name.clone(), format!("the pack `{}`", pack.name)));
+    }
+    let mut load = Load {
+        repo: Path::new(""),
+        context,
+        commit: String::new(),
+        problems: Vec::new(),
+        inputs: Vec::new(),
+        tools: BTreeMap::new(),
+        sdk: None,
+    };
+    let lock_path = scope.lock_file().display().to_string();
+    let known: Vec<Option<String>> = state
+        .sources
+        .iter()
+        .map(|source| {
+            scope.name_of(
+                source,
+                &state.lock,
+                &context.git,
+                &context.cache,
+                &context.sdk,
+            )
+        })
+        .collect();
+    let is_wanted = |name: &str| wanted.iter().any(|w| w == name);
+    let unread_may_be_wanted = wanted
+        .iter()
+        .any(|w| !known.iter().flatten().any(|name| name == w));
+    let mut loaded_packs = Vec::new();
+    for (source, known) in state.sources.iter().zip(known) {
+        match known.as_deref() {
+            Some(name) if !is_wanted(name) => continue,
+            None if !unread_may_be_wanted => continue,
+            _ => {}
+        }
+        let loaded = match PackSource::parse(source) {
+            Ok(PackSource::Git { .. }) => {
+                load.git_pack(&lock_path, source, &state.lock, PackOrigin::User, &mut names)
+            }
+            Ok(PackSource::Dev { path }) => {
+                let dev = DevFolder {
+                    source: source.clone(),
+                    folder: path,
+                    expect: None,
+                    origin: PackOrigin::User,
+                    overrides: None,
+                };
+                load.dev_pack(scope, dev, &mut names)
+            }
+            Ok(PackSource::Other { scheme, .. }) => {
+                load.push_text(
+                    PACKS_FILE,
+                    format!(
+                        "{}: `{source}`: the scheme `{scheme}:` is not supported; use `git:` or `dev:`",
+                        scope.packs_file().display()
+                    ),
+                );
+                None
+            }
+            Ok(PackSource::Repo { .. }) | Err(_) => None,
+        };
+        let Some(pack) = loaded else {
+            continue;
+        };
+        if known.is_none() && !is_wanted(&pack.name) {
+            let holder = format!("the pack `{source}`");
+            names.0.retain(|(_, taken_by)| *taken_by != holder);
+            continue;
+        }
+        loaded_packs.push(pack);
+    }
+    for name in wanted {
+        if !loaded_packs.iter().any(|p| p.name == *name) && load.problems.is_empty() {
+            load.push_text(
+                PACKS_FILE,
+                format!("user pack `{name}` is not installed in {}", scope.packs_file().display()),
+            );
+        }
+    }
+    if !load.problems.is_empty() {
+        return Err(load.problems);
+    }
+    Ok(loaded_packs)
+}
+
 /// The line Start with defaults reads (ts-0215-gt): the built-in packs and nothing else. No repository is read, so
 /// there is no `.collide/`, no board file, no lock, no repo settings, profiles or views, and no user pack: it is the
 /// line of a repository that has no Collide folder, whatever the repository holds.

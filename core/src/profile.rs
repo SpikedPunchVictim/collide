@@ -217,6 +217,8 @@ pub enum ProfileError {
     CompactAtBelowFloor { role: String, value: u64 },
     /// A model alias or a model name that is empty.
     EmptyModel { alias: String },
+    /// A model name in `models:` that is not a safe token.
+    UnsafeModel { alias: String, name: String },
     /// A `config:` entry whose pack name is empty.
     EmptyConfigPack,
 }
@@ -240,6 +242,16 @@ impl fmt::Display for ProfileError {
             ),
             ProfileError::EmptyModel { alias } => {
                 write!(f, "`models` entry `{alias}` is empty")
+            }
+            ProfileError::UnsafeModel { alias, name } => {
+                write!(
+                    f,
+                    "{}",
+                    ResolveError::UnsafeModelName {
+                        alias: alias.clone(),
+                        name: name.clone(),
+                    }
+                )
             }
             ProfileError::EmptyConfigPack => write!(f, "`config:` has an entry with no pack name"),
         }
@@ -273,6 +285,10 @@ pub fn check_profile(profile: &Profile) -> Result<(), Vec<ProfileError>> {
             errors.push(ProfileError::EmptyModel {
                 alias: alias.clone(),
             });
+        } else if let Err(ResolveError::UnsafeModelName { alias, name }) =
+            check_model_name(alias, model, None)
+        {
+            errors.push(ProfileError::UnsafeModel { alias, name });
         }
     }
     for (role, options) in &profile.roles {

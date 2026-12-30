@@ -1344,6 +1344,11 @@ impl FileRuns {
                 session_budget_extra_usd: 0.0,
             },
         };
+        // Initialize start-phase role/model/outputs from the workflow table (e.g. `collide/review-agy`'s `agy-builder`).
+        let mut ctx = ctx;
+        if let Err(error) = self.init_start_phase(&mut ctx) {
+            return Err(vec![problem(error)]);
+        }
         locked(&self.presences).insert(run.clone(), ctx.presence);
         if let Err(error) = self.record_run(phases, &run, None, RunState::Running {}) {
             return Err(vec![problem(format!("recording the run: {error}"))]);
@@ -1355,9 +1360,6 @@ impl FileRuns {
                 "run {run}: its task file was not recorded: {error}"
             ));
         }
-        // Initialize start-phase role/model/outputs from the workflow table (e.g. `collide/review-agy`'s `agy-builder`).
-        let mut ctx = ctx;
-        self.init_start_phase(&mut ctx);
         let workspace = restored_workspace(&self.config, &ctx);
         let live = Arc::new(Mutex::new(Live { workspace, ctx }));
         // In the table before the phase starts, so a phase that ends at once finds its run.
@@ -1483,9 +1485,8 @@ impl FileRuns {
                     problems.push(problem(error.to_string()));
                     None
                 }
-                Ok(models) => match collide_core::profile::resolve_profile_model(
+                Ok(models) => match collide_core::resolve::resolve_model_alias(
                     chosen,
-                    profile,
                     &models.mapping_for("claude"),
                     None,
                 ) {
