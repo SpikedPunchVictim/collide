@@ -236,7 +236,7 @@ fn config_file_keys() -> BTreeSet<String> {
     let schema = schema_file("ConfigFile.input.json");
     let mut keys = BTreeSet::new();
     for (section, property) in schema["properties"].as_object().unwrap() {
-        if section == "agents" || section == "config" {
+        if section == "agents" || section == "config" || section == "questions" {
             continue;
         }
         let reference = property["$ref"]
@@ -319,7 +319,14 @@ fn the_roots_of_collides_own_keys_are_agents_ask_disk_claude_ui_tools_run_and_po
     assert_eq!(
         roots,
         [
-            "agents", "ask", "claude", "disk", "power", "run", "ui_tools"
+            "agents",
+            "ask",
+            "claude",
+            "disk",
+            "power",
+            "questions",
+            "run",
+            "ui_tools"
         ]
     );
 }

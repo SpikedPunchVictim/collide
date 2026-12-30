@@ -50,7 +50,7 @@ import { startTrace, unchanged } from './trace.ts'
 import type { Traced } from './trace.ts'
 import { createWatcher } from './watch.ts'
 import type { WatchOptions, Watcher, Where } from './watch.ts'
-import { applyOp } from './write.ts'
+import { ADD_NOTE, applyOp } from './write.ts'
 
 const noExtraArgs = { additionalProperties: false }
 /** `setStatus`'s `reason` (0.10, Task flow): why it moved. A run's agent gives one to move an item out of done. */
@@ -330,6 +330,18 @@ const OPS: NonNullable<InitializeResultInput['ops']> = [
         },
       },
       required: ['from', 'to'],
+      ...noExtraArgs,
+    },
+  },
+  {
+    name: ADD_NOTE,
+    args: {
+      type: 'object',
+      description: "Appends text to the item's Notes section, creating it when missing.",
+      properties: {
+        body: { type: 'string', minLength: 1, maxLength: DECISION_MAX, description: 'The note text to append.' },
+      },
+      required: ['body'],
       ...noExtraArgs,
     },
   },

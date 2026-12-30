@@ -33,6 +33,7 @@ pub mod presence;
 pub mod profile;
 pub mod prompt;
 pub mod provider;
+pub mod questions;
 pub mod ready;
 pub mod replay;
 pub mod report;

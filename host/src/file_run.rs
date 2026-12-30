@@ -1146,6 +1146,7 @@ impl FileRuns {
 
     fn record_question_answer(
         &self,
+        phases: &Phases,
         seq: Option<i64>,
         id: &str,
         answer: &str,
@@ -1166,6 +1167,120 @@ impl FileRuns {
             self.log(&format!(
                 "question {id}: its answer was not stored: {error}"
             ));
+            return;
+        }
+        if let Some(seq) = seq {
+            self.export_question_seq(phases, seq);
+        }
+    }
+
+    /// Exports one stored question row (`seq`) to its task's source when `questions.keep` is `notes` or `items`.
+    pub fn export_question_seq(&self, phases: &Phases, seq: i64) {
+        let Some(ops) = self.task_ops.get() else {
+            return;
+        };
+        let (board, question) = match self.config.store.question_by_seq(seq) {
+            Ok(Some(row)) => row,
+            Ok(None) => return,
+            Err(error) => {
+                self.log(&format!("question seq {seq}: could not be read: {error}"));
+                return;
+            }
+        };
+        let board = if board.is_empty() {
+            match self.config.store.run(&question.run) {
+                Ok(Some(run)) => run.board.unwrap_or_default(),
+                _ => String::new(),
+            }
+        } else {
+            board
+        };
+        if board.is_empty() {
+            return;
+        }
+        match ops.keep_question(phases, &board, &question) {
+            Ok(true) => {
+                if let Err(error) = self.config.store.mark_question_kept(seq, self.now_ms()) {
+                    self.log(&format!(
+                        "question {}: kept marker was not stored: {error}",
+                        question.id
+                    ));
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                self.log(&format!(
+                    "question {}: was not kept on source: {error}",
+                    question.id
+                ));
+            }
+        }
+    }
+
+    /// Applies `questions.keep` when `run` finishes: deletes rows for `none`, or exports any unanswered / unkept
+    /// questions for `notes` and `items`.
+    fn finish_run_questions(&self, phases: &Phases, run: &str, quick: Option<&QuickRun>) {
+        let (board, task) = match quick {
+            Some(quick) => (quick.board.clone(), quick.task.clone()),
+            None => match self.config.store.run(run) {
+                Ok(Some(row)) => (
+                    row.board.unwrap_or_default(),
+                    row.tasks
+                        .first()
+                        .map(|t| t.key.clone())
+                        .unwrap_or_default(),
+                ),
+                _ => return,
+            },
+        };
+        if board.is_empty() || task.is_empty() {
+            return;
+        }
+        let Some(ops) = self.task_ops.get() else {
+            return;
+        };
+        match ops.questions_keep(&board, &task) {
+            collide_core::questions::QuestionsKeep::None => {
+                if let Err(error) = self.config.store.delete_run_questions(run) {
+                    self.log(&format!(
+                        "run {run}: questions were not removed for questions.keep=none: {error}"
+                    ));
+                }
+            }
+            collide_core::questions::QuestionsKeep::Local => {}
+            collide_core::questions::QuestionsKeep::Notes
+            | collide_core::questions::QuestionsKeep::Items => {
+                let pending = match self.config.store.unkept_questions_for_run(run) {
+                    Ok(rows) => rows,
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: unkept questions could not be read: {error}"
+                        ));
+                        return;
+                    }
+                };
+                for (seq, question) in pending {
+                    match ops.keep_question(phases, &board, &question) {
+                        Ok(true) => {
+                            if let Err(error) =
+                                self.config.store.mark_question_kept(seq, self.now_ms())
+                            {
+                                self.log(&format!(
+                                    "question {}: kept marker was not stored: {error}",
+                                    question.id
+                                ));
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.log(&format!(
+                                "question {}: was not kept on source at run end: {error}",
+                                question.id
+                            ));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3951,7 +4066,7 @@ impl FileRuns {
         match outcome {
             Ok(()) => {
                 if let Some((seq, id, ans)) = question_answer {
-                    self.record_question_answer(seq, &id, &ans, answered_by);
+                    self.record_question_answer(phases, seq, &id, &ans, answered_by);
                 }
                 Ok(QueueAnswerResult::Done {})
             }
@@ -3973,6 +4088,7 @@ impl FileRuns {
             );
             if !was_final {
                 self.write_handoff_note(&run, &live.ctx, &to);
+                self.finish_run_questions(phases, &run, live.ctx.quick.as_ref());
             }
             if let Some(quick) = &live.ctx.quick {
                 self.release_claim(&quick.board, &quick.task, &run);

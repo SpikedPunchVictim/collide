@@ -62,6 +62,9 @@ const KNOWN: Readonly<Record<string, Known>> = {
 
 /** What a setting is called: the mock's name for one of Collide's own, else its key. */
 export function nameOf(key: string): string {
+  if (key.startsWith('questions.keep.')) {
+    return `Where to keep run questions (${key.slice('questions.keep.'.length)})`
+  }
   return KNOWN[key]?.name ?? key
 }
 
@@ -90,6 +93,8 @@ export interface General {
   readonly rows: readonly GeneralRow[]
   /** Problems that name no row of the table: a section, a profile key, an agent entry. */
   readonly loose: readonly Problem[]
+  /** Informational notices for `questions.keep` (e.g., falling back to local when a source lacks an op). */
+  readonly notices: readonly string[]
 }
 
 const messagesFor = (problems: readonly Problem[], key: string): string[] =>
@@ -119,7 +124,11 @@ export function general(listing: Listing): General {
       }
     })
   const keys = new Set(listing.entries.map((entry) => entry.key))
-  return { rows, loose: problems.filter((problem) => !keys.has(problem.key)) }
+  return {
+    rows,
+    loose: problems.filter((problem) => !keys.has(problem.key)),
+    notices: (listing.notices ?? []).filter((notice) => notice.includes('questions.keep.')),
+  }
 }
 
 export interface SecretRow {

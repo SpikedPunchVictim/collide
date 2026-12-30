@@ -167,3 +167,18 @@ describe('the source typed in Add a pack', () => {
     expect(sourceOf(typed)).toBe(sent)
   })
 })
+
+describe('questions.keep rows and notices', () => {
+  test('labels questions.keep.<source> and keeps its fallback notices', () => {
+    expect(nameOf('questions.keep.plan')).toBe('Where to keep run questions (plan)')
+    const listing = mockListing()
+    listing.notices = [
+      '`agents.claude.budget_usd`: ignored',
+      '`questions.keep.github` is set to `items`, but source `github` has no `question` kind with `create` and `resolve`; keeping questions local.',
+    ]
+    const result = general(listing)
+    expect(result.notices).toEqual([
+      '`questions.keep.github` is set to `items`, but source `github` has no `question` kind with `create` and `resolve`; keeping questions local.',
+    ])
+  })
+})

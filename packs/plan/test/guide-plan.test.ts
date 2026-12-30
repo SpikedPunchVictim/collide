@@ -7,7 +7,7 @@ import { connect, fixture } from './helpers.ts'
  * The ops of `collide task <id>` that are about running work, not planning it. `reopen` needs no line: it is
  * `setStatus`. `reject` is named in the line of `defer`.
  */
-const NOT_IN_GUIDE = ['claim', 'unclaim', 'wait', 'move', 'fold', 'reid', 'reject']
+const NOT_IN_GUIDE = ['claim', 'unclaim', 'wait', 'move', 'fold', 'reid', 'reject', 'addNote']
 
 /** The table that `collide guide plan` prints, which is in the host's source. */
 const table = (): string => {

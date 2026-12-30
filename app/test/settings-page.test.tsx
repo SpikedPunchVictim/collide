@@ -266,4 +266,14 @@ describe('the Settings reads', () => {
     expect(html).toContain('<b class="font-semibold">No pack of this board asks for a secret.</b>')
     expect(html).toContain('A secret shows here when a pack of this board asks for one.')
   })
+
+  test('the General tab shows questions.keep fallback notices', () => {
+    const listing = mockListing()
+    listing.notices = [
+      '`questions.keep.plain` is set to `notes`, but source `plain` has no `comment` or `addNote` op; keeping questions local.',
+    ]
+    const html = renderToString(<GeneralTab listing={listing} />)
+    expect(html).toContain('aria-label="Settings notices"')
+    expect(text(html)).toContain('keeping questions local.')
+  })
 })

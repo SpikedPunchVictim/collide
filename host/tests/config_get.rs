@@ -317,7 +317,9 @@ fn a_packs_keys_show_as_pack_dot_key_and_its_defaults_say_default() {
             "ferry.greeting",
             "ferry.lanePool",
             "ferry.layout",
-            "ferry.notifyHook"
+            "ferry.notifyHook",
+            "questions.keep.github",
+            "questions.keep.plan"
         ]
     );
     assert_eq!(

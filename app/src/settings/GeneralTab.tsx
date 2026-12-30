@@ -13,7 +13,7 @@ const BADGE: Readonly<Record<Layer, string>> = {
 }
 
 export function GeneralTab({ listing }: { readonly listing: Listing }) {
-  const { rows, loose } = general(listing)
+  const { rows, loose, notices } = general(listing)
   const listed = files(listing)
   return (
     <div className="flex flex-col gap-3 p-4">
@@ -21,6 +21,13 @@ export function GeneralTab({ listing }: { readonly listing: Listing }) {
         Each setting shows the value in use and where it came from. This repo&apos;s file wins over yours; a
         pack&apos;s wins over the default.
       </p>
+      {notices.length === 0 ? null : (
+        <ul aria-label="Settings notices" className="flex flex-col gap-1 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          {notices.map((notice) => (
+            <li key={notice}>{notice}</li>
+          ))}
+        </ul>
+      )}
       {loose.length === 0 ? null : (
         <ul aria-label="Problems with the settings" className="flex flex-col gap-1 text-destructive">
           {loose.map((problem) => (

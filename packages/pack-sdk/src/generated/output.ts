@@ -956,6 +956,10 @@ export type ProtectedPaths = string[] | ProtectedPathsAt
  */
 export type ProtectedAt = 'phase-end'
 /**
+ * The default a pack declares on a `providers:` entry (`providers.<source>.questions`).
+ */
+export type QuestionsDefault = 'notes' | 'items' | 'local' | 'none' | 'ask'
+/**
  * Where a role's agent starts: `root`, `workspace`, or a relative folder under the line root.
  */
 export type StartAt = string
@@ -1152,6 +1156,7 @@ export type QueueKind =
   | 'network_host'
   | 'source_check'
   | 'status_check'
+  | 'questions_keep'
 /**
  * What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
  */
@@ -3278,6 +3283,7 @@ export interface ConfigFile {
   }
   disk?: DiskSettings
   power?: PowerSettings
+  questions?: QuestionsSettings
   run?: RunSettings
   ui_tools?: UiToolsSettings
 }
@@ -3365,6 +3371,15 @@ export interface DiskSettings {
 export interface PowerSettings {
   battery_floor_pct?: number | null
   stay_awake?: boolean | null
+}
+/**
+ * `questions:` (0.7, 0.8; ts-0392-wd). `keep` maps a source name to where run questions and their answers are kept:
+ * `notes`, `items`, `local`, or `none`.
+ */
+export interface QuestionsSettings {
+  keep?: {
+    [k: string]: string
+  }
 }
 /**
  * `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
@@ -4947,9 +4962,11 @@ export interface ProtectedPathsAt {
   paths: string[]
 }
 /**
- * One entry of `providers:`: the script that starts the provider, relative to the pack directory.
+ * One entry of `providers:`: the script that starts the provider, relative to the pack directory, and an optional
+ * default for `questions.keep` (`notes | items | local | none | ask`).
  */
 export interface ProviderEntry {
+  questions?: QuestionsDefault | null
   script: string
 }
 /**

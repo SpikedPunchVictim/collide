@@ -238,7 +238,7 @@ use collide_core::owner::{
     RunOptimizeParams, RunOptimizeResult, RunOutputNotice,
     RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
     RunResourceSampleWire, RunResumeParams, RunRevokeHostParams, RunRevokeHostResult,
-    RunRewindParams, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
+    RunRewindParams, RunQuestion, RunQuestionKind, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
     RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
     RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
     StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
@@ -255,6 +255,9 @@ use collide_core::owner::{
     status_check_detail, status_check_title,
 };
 use collide_core::provider::{ApplyActor, ApplyActorKind, ApplyParams, ApplyResult, GetParams};
+use collide_core::questions::{
+    QuestionsDefault, QuestionsKeep, QuestionsSourceCaps, effective_questions_keep,
+};
 use collide_core::resolve::check_model_name;
 use collide_core::resolve::is_safe_token;
 use collide_core::section::{ProposalFeatures, section_uses};
@@ -1813,6 +1816,13 @@ impl Daemon {
         self.shared.file_runs.queue_items(run)
     }
 
+    /// Exports one stored run-question row (`seq`) to its task's source according to `questions.keep`.
+    pub fn export_question_seq(&self, seq: i64) {
+        self.shared
+            .file_runs
+            .export_question_seq(&self.shared.phases, seq);
+    }
+
     /// The events of the store after `seq`, oldest first.
     pub fn events_since(&self, seq: u64) -> Result<Vec<Event>, StoreError> {
         self.shared.store.events_since(seq)
@@ -2319,7 +2329,8 @@ fn make_corpora(
             // The size is the Queue's as `queue.list` with no params gives it.
             let count = shared.file_runs.queue_items(None).len()
                 + source_check_items(&shared, None).len()
-                + status_check_items(&shared, None).len();
+                + status_check_items(&shared, None).len()
+                + questions_keep_items(&shared, None).len();
             shared.hub.publish_queue(QueueChanged {
                 count: u32::try_from(count).unwrap_or(u32::MAX),
                 added: added.to_vec(),
@@ -4275,6 +4286,187 @@ impl BoardTaskOps for DaemonTaskOps {
         source.declared().map_err(|e| source_failed(e).message)
     }
 
+    fn questions_keep(&self, board: &str, key: &str) -> QuestionsKeep {
+        let Some(shared) = self.0.upgrade() else {
+            return QuestionsKeep::Local;
+        };
+        let Ok(root) = board_root(&shared, board) else {
+            return QuestionsKeep::Local;
+        };
+        let Some((source_name, _)) = key.split_once(':') else {
+            return QuestionsKeep::Local;
+        };
+        if source_name == crate::scratch::SOURCE {
+            return QuestionsKeep::Local;
+        }
+        let board_ref = BoardRef {
+            id: board,
+            root: Path::new(&root),
+        };
+        let configured = shared
+            .config
+            .questions_keep_for(board_ref, source_name, &tools_path(&shared))
+            .map(|entry| entry.value)
+            .unwrap_or(QuestionsDefault::Notes);
+        let caps = source_of(&shared, board, &root, source_name)
+            .and_then(|s| s.declared())
+            .map(|d| questions_caps(&d))
+            .unwrap_or_default();
+        effective_questions_keep(source_name, configured, caps).0
+    }
+
+    fn keep_question(
+        &self,
+        _phases: &Phases,
+        board: &str,
+        question: &RunQuestion,
+    ) -> Result<bool, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("the daemon is shutting down".to_string());
+        };
+        let root = board_root(&shared, board).map_err(|e| e.message)?;
+        let Some((source_name, id)) = question.task.split_once(':') else {
+            return Ok(false);
+        };
+        if source_name == crate::scratch::SOURCE {
+            return Ok(false);
+        }
+        let board_ref = BoardRef {
+            id: board,
+            root: Path::new(&root),
+        };
+        let configured = shared
+            .config
+            .questions_keep_for(board_ref, source_name, &tools_path(&shared))
+            .map(|entry| entry.value)
+            .unwrap_or(QuestionsDefault::Notes);
+        let source =
+            source_of(&shared, board, &root, source_name).map_err(|e| source_failed(e).message)?;
+        let declared = source.declared().map_err(|e| source_failed(e).message)?;
+        let caps = questions_caps(&declared);
+        let (effective, _) = effective_questions_keep(source_name, configured, caps);
+        match effective {
+            QuestionsKeep::Local | QuestionsKeep::None => Ok(false),
+            QuestionsKeep::Notes => {
+                let op_name = note_op_of(&declared)
+                    .ok_or_else(|| format!("source `{source_name}` has no note or comment op"))?;
+                let task = source
+                    .get(&GetParams {
+                        id: id.to_string(),
+                        checkout: Some(root.clone()),
+                    })
+                    .map_err(|e| source_failed(e).message)?
+                    .task
+                    .ok_or_else(|| format!("the board has no task {}", question.task))?;
+                let body = format_question_note(question);
+                let actor = Actor {
+                    kind: ActorKind::Workflow,
+                    run: Some(question.run.clone()),
+                    phase: question.phase.clone(),
+                };
+                let apply = ApplyParams {
+                    actor: None,
+                    op: op_name.to_string(),
+                    id: Some(id.to_string()),
+                    args: BTreeMap::from([("body".to_string(), serde_json::json!(body))]),
+                    version: Some(task.version),
+                    checkout: Some(root),
+                };
+                match apply_and_record(&shared, board, actor, &source, &apply)
+                    .map_err(|e| source_failed(e).message)?
+                {
+                    ApplyResult::Ok { .. } => Ok(true),
+                    ApplyResult::Refused { message } => Err(message),
+                    ApplyResult::Conflict { .. } => {
+                        Err(format!("{} changed while saving question", question.task))
+                    }
+                }
+            }
+            QuestionsKeep::Items => {
+                let task = source
+                    .get(&GetParams {
+                        id: id.to_string(),
+                        checkout: Some(root.clone()),
+                    })
+                    .map_err(|e| source_failed(e).message)?
+                    .task
+                    .ok_or_else(|| format!("the board has no task {}", question.task))?;
+                let mut args = BTreeMap::new();
+                args.insert("kind".to_string(), serde_json::json!("question"));
+                args.insert("title".to_string(), serde_json::json!(question_title(question)));
+                args.insert(
+                    "question".to_string(),
+                    serde_json::json!(format_question_body(question)),
+                );
+                args.insert("run".to_string(), serde_json::json!(question.run));
+                args.insert("raisedBy".to_string(), serde_json::json!(id));
+                if let Some(epic) = task.epic() {
+                    args.insert("epic".to_string(), serde_json::json!(epic));
+                }
+                let create_apply = ApplyParams {
+                    actor: None,
+                    op: "create".to_string(),
+                    id: None,
+                    args,
+                    version: None,
+                    checkout: Some(root.clone()),
+                };
+                let create_actor = Actor {
+                    kind: ActorKind::Workflow,
+                    run: Some(question.run.clone()),
+                    phase: question.phase.clone(),
+                };
+                let created = match apply_and_record(
+                    &shared,
+                    board,
+                    create_actor,
+                    &source,
+                    &create_apply,
+                )
+                .map_err(|e| source_failed(e).message)?
+                {
+                    ApplyResult::Ok { task, .. } => task,
+                    ApplyResult::Refused { message } => return Err(message),
+                    ApplyResult::Conflict { .. } => {
+                        return Err("conflict creating question item".to_string());
+                    }
+                };
+                if let Some(answer) = &question.answer {
+                    let answer_text = match &question.answered_by {
+                        Some(by) => format!("{answer}\n(answered by {by})"),
+                        None => answer.clone(),
+                    };
+                    let resolve_apply = ApplyParams {
+                        actor: None,
+                        op: "resolve".to_string(),
+                        id: Some(created.id),
+                        args: BTreeMap::from([(
+                            "text".to_string(),
+                            serde_json::json!(answer_text),
+                        )]),
+                        version: Some(created.version),
+                        checkout: Some(root),
+                    };
+                    let resolve_actor = Actor {
+                        kind: ActorKind::Person,
+                        run: None,
+                        phase: None,
+                    };
+                    match apply_and_record(&shared, board, resolve_actor, &source, &resolve_apply)
+                        .map_err(|e| source_failed(e).message)?
+                    {
+                        ApplyResult::Ok { .. } => {}
+                        ApplyResult::Refused { message } => return Err(message),
+                        ApplyResult::Conflict { .. } => {
+                            return Err("conflict resolving question item".to_string());
+                        }
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+
     fn loaded_packs(
         &self,
         board: &str,
@@ -5333,6 +5525,9 @@ fn queue_list(shared: &Shared, params: &serde_json::Value) -> Result<serde_json:
         if wants(QueueKind::StatusCheck) {
             items.extend(status_check_items(shared, params.board.as_deref()));
         }
+        if wants(QueueKind::QuestionsKeep) {
+            items.extend(questions_keep_items(shared, params.board.as_deref()));
+        }
         items.sort_by_key(|item| item.since_ms);
     }
     Ok(serde_json::to_value(QueueListResult { items }).expect("a result is JSON"))
@@ -5421,6 +5616,284 @@ fn status_check_items(shared: &Shared, board: Option<&str>) -> Vec<QueueItem> {
         }
     }
     items
+}
+
+fn questions_caps(declared: &collide_core::provider::InitializeResult) -> QuestionsSourceCaps {
+    let has_op = |name: &str| {
+        declared.ops.iter().any(|op| op.name == name)
+            || declared
+                .kinds
+                .iter()
+                .any(|k| k.ops.iter().any(|op| op.name == name))
+    };
+    let notes = has_op("comment") || has_op("addNote");
+    let has_question_kind = declared.kinds.iter().any(|k| k.name == "question");
+    let has_create = declared.ops.iter().any(|op| op.name == "create");
+    let has_resolve = declared.ops.iter().any(|op| op.name == "resolve")
+        || declared
+            .kinds
+            .iter()
+            .any(|k| k.name == "question" && k.ops.iter().any(|op| op.name == "resolve"));
+    QuestionsSourceCaps {
+        notes,
+        items: has_question_kind && has_create && has_resolve,
+    }
+}
+
+fn note_op_of(declared: &collide_core::provider::InitializeResult) -> Option<&'static str> {
+    let has_op = |name: &str| {
+        declared.ops.iter().any(|op| op.name == name)
+            || declared
+                .kinds
+                .iter()
+                .any(|k| k.ops.iter().any(|op| op.name == name))
+    };
+    if has_op("comment") {
+        Some("comment")
+    } else if has_op("addNote") {
+        Some("addNote")
+    } else {
+        None
+    }
+}
+
+fn format_question_note(q: &RunQuestion) -> String {
+    let kind = match q.kind {
+        RunQuestionKind::AskHuman => "ask_human",
+        RunQuestionKind::HumanPhase => "human_phase",
+        RunQuestionKind::FollowUp => "follow_up",
+    };
+    let phase = q.phase.as_deref().unwrap_or("-");
+    let round = q.round.map(|r| format!(" (round {r})")).unwrap_or_default();
+    let mut out = format!(
+        "Question ({kind}, run {}, phase {phase}{round}):\n{}",
+        q.run, q.text
+    );
+    match (&q.answer, &q.answered_by) {
+        (Some(answer), Some(by)) => out.push_str(&format!("\nAnswer ({by}): {answer}")),
+        (Some(answer), None) => out.push_str(&format!("\nAnswer: {answer}")),
+        (None, _) => out.push_str("\nAnswer: (unanswered when the run ended)"),
+    }
+    out
+}
+
+fn question_title(q: &RunQuestion) -> String {
+    let first = q
+        .text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("Run question");
+    let cleaned: String = first
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(180)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "Run question".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn format_question_body(q: &RunQuestion) -> String {
+    let kind = match q.kind {
+        RunQuestionKind::AskHuman => "ask_human",
+        RunQuestionKind::HumanPhase => "human_phase",
+        RunQuestionKind::FollowUp => "follow_up",
+    };
+    let phase = q.phase.as_deref().unwrap_or("-");
+    let round = q.round.map(|r| format!(" (round {r})")).unwrap_or_default();
+    // Avoid leading `#` / `##` lines that `packs/plan` refuses in section text.
+    let safe_text: String = q
+        .text
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with('#') {
+                format!("\\{line}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = format!("Kind: {kind}\nRun: {}\nPhase: {phase}{round}\n\n{safe_text}", q.run);
+    if !q.tokens.is_empty() {
+        out.push_str(&format!("\n\nOffered: {}", q.tokens.join(", ")));
+    }
+    out
+}
+
+const QUESTIONS_KEEP_PREFIX: &str = "questions-keep:";
+
+fn questions_keep_id(board: &str, source: &str) -> String {
+    format!("{QUESTIONS_KEEP_PREFIX}{board}:{source}")
+}
+
+fn questions_keep_items(shared: &Shared, board_filter: Option<&str>) -> Vec<QueueItem> {
+    let boards = match shared.store.boards() {
+        Ok(list) => list,
+        Err(_) => return Vec::new(),
+    };
+    let tools = tools_path(shared);
+    let mut items = Vec::new();
+    for board in boards {
+        if let Some(only) = board_filter
+            && board.id != only
+        {
+            continue;
+        }
+        let Ok(root) = board_root(shared, &board.id) else {
+            continue;
+        };
+        let board_ref = BoardRef {
+            id: &board.id,
+            root: Path::new(&root),
+        };
+        let Ok(entries) = shared.config.questions_keep_all(board_ref, &tools) else {
+            continue;
+        };
+        for entry in entries {
+            if !entry.ask_pending {
+                continue;
+            }
+            let src = entry.source;
+            items.push(QueueItem {
+                id: questions_keep_id(&board.id, &src),
+                kind: QueueKind::QuestionsKeep,
+                run: None,
+                phase: None,
+                task: None,
+                since_ms: 0,
+                title: format!("Where should Collide keep run questions for {src}?"),
+                permission: None,
+                host: None,
+                source: Some(src.clone()),
+                detail: Some(format!(
+                    "The `{src}` provider asks you to choose where questions and answers from runs on this board are kept. Until you choose, they stay local."
+                )),
+                status: None,
+                untrusted_input: false,
+                cache: None,
+                reset_ms: None,
+                show: Vec::new(),
+                tokens: QuestionsKeep::WORDS.iter().map(|s| (*s).to_string()).collect(),
+                answers: vec![AnswerKind::Text],
+            });
+        }
+    }
+    items
+}
+
+fn questions_keep_answer(
+    shared: &Shared,
+    params: &QueueAnswerParams,
+) -> Option<Result<serde_json::Value, RpcError>> {
+    let rest = params.item.strip_prefix(QUESTIONS_KEEP_PREFIX)?;
+    let (board_id, source) = rest.split_once(':')?;
+    let pending = questions_keep_items(shared, Some(board_id))
+        .into_iter()
+        .any(|item| item.id == params.item);
+    if !pending {
+        return Some(Err(RpcError::new(
+            code::NOT_FOUND,
+            format!("the Queue has no item {:?}", params.item),
+        )));
+    }
+    let choice = match &params.answer {
+        QueueAnswer::Text { text } => text.trim(),
+        _ => {
+            return Some(Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "choose one of: notes, items, local, none",
+            )));
+        }
+    };
+    if QuestionsKeep::parse(choice).is_none() {
+        return Some(Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("`{choice}` must be one of: notes, items, local, none"),
+        )));
+    }
+    let root = match board_root(shared, board_id) {
+        Ok(root) => root,
+        Err(error) => return Some(Err(error)),
+    };
+    let board_ref = BoardRef {
+        id: board_id,
+        root: Path::new(&root),
+    };
+    let set_params = ConfigSetParams {
+        board: Some(board_id.to_string()),
+        key: format!("questions.keep.{source}"),
+        value: serde_json::json!(choice),
+        layer: ConfigWriteLayer::User,
+        secret: false,
+    };
+    let tools = tools_path(shared);
+    if let Err(error) = shared.config.set(&set_params, Some(board_ref), &tools) {
+        let message = match error {
+            SetError::NotFound(m)
+            | SetError::Invalid(m)
+            | SetError::Refused(m)
+            | SetError::Failed(m) => m,
+        };
+        return Some(Err(RpcError::new(code::CONFLICT, message)));
+    }
+    Some(Ok(
+        serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON"),
+    ))
+}
+
+fn apply_questions_notices(
+    shared: &Shared,
+    board: BoardRef,
+    result: &mut collide_core::owner::ConfigGetResult,
+) {
+    let root = board.root.display().to_string();
+    let entries: Vec<(String, QuestionsDefault)> = result
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let source = entry.key.strip_prefix("questions.keep.")?;
+            let value = entry.value.as_ref()?.as_str()?;
+            let configured = QuestionsDefault::parse(value)?;
+            Some((source.to_string(), configured))
+        })
+        .collect();
+    for (source, configured) in entries {
+        if configured == QuestionsDefault::Ask {
+            let (_, notice) =
+                effective_questions_keep(&source, configured, QuestionsSourceCaps::default());
+            if let Some(notice) = notice
+                && !result.notices.contains(&notice)
+            {
+                result.notices.push(notice);
+            }
+            continue;
+        }
+        if !matches!(
+            configured,
+            QuestionsDefault::Notes | QuestionsDefault::Items
+        ) {
+            continue;
+        }
+        let Ok(live_source) = source_of(shared, board.id, &root, &source) else {
+            continue;
+        };
+        let Ok(declared) = live_source.declared() else {
+            continue;
+        };
+        let caps = questions_caps(&declared);
+        let (_, notice) = effective_questions_keep(&source, configured, caps);
+        if let Some(notice) = notice
+            && !result.notices.contains(&notice)
+        {
+            result.notices.push(notice);
+        }
+    }
 }
 
 /// The answer to the Queue item of a status no one mapped, or `None` when the id is not one of a status's. Dismiss
@@ -5537,6 +6010,9 @@ fn queue_answer(
         return answered;
     }
     if let Some(answered) = status_check_answer(shared, &params) {
+        return answered;
+    }
+    if let Some(answered) = questions_keep_answer(shared, &params) {
         return answered;
     }
     if shared.file_runs.is_accept_ask(&params.item) {
@@ -6886,7 +7362,14 @@ fn config_get(
         shared.config.get(&params, board, &tools)
     };
     match answer {
-        Ok(result) => Ok(serde_json::to_value(result).expect("a result is JSON")),
+        Ok(mut result) => {
+            if !session.defaults()
+                && let Some(board) = board
+            {
+                apply_questions_notices(shared, board, &mut result);
+            }
+            Ok(serde_json::to_value(result).expect("a result is JSON"))
+        }
         Err(GetError::NotFound(message)) => Err(RpcError::new(code::NOT_FOUND, message)),
         Err(GetError::Refused(message)) => Err(RpcError::new(code::CONFLICT, message)),
     }
@@ -9168,7 +9651,10 @@ fn judged_write(
     let (mut result, mut queued, mut confirmation) = (None, None, None);
     match judge_write(shared, session, board, root, source, &apply) {
         Verdict::Allow => match write(shared, session.actor(), board, root, source, &apply)? {
-            Written::Applied(done) => result = Some(*done),
+            Written::Applied(done) => {
+                record_follow_up_question_write(shared, session, board, source, &apply, &done);
+                result = Some(*done);
+            }
             Written::Queued(waiting) => queued = Some(waiting),
         },
         Verdict::Refuse(error) => return Err(error),
@@ -9197,6 +9683,114 @@ fn judged_write(
         confirmation,
         commit: None,
     })
+}
+
+/// Records a follow-up question in `run_questions` when a run's agent creates a `question` item, and updates/exports
+/// it when a person resolves that `question` item (0.8; ts-0392-wd).
+fn record_follow_up_question_write(
+    shared: &Shared,
+    session: &Session,
+    board: &str,
+    source: &Source,
+    apply: &ApplyParams,
+    done: &ApplyResult,
+) {
+    let ApplyResult::Ok { task: created, .. } = done else {
+        return;
+    };
+    if apply.op == "create"
+        && apply.args.get("kind").and_then(serde_json::Value::as_str) == Some("question")
+        && let Caller::RunAgent { run } = session.caller()
+    {
+        let Ok(Some(run_row)) = shared.store.run(run) else {
+            return;
+        };
+        let Some(task_key) = run_row.tasks.first().map(|t| t.key.clone()) else {
+            return;
+        };
+        let body = apply
+            .args
+            .get("question")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(&created.title);
+        let tokens: Vec<String> = apply
+            .args
+            .get("options")
+            .and_then(serde_json::Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+        let q = RunQuestion {
+            id: format!("follow-up:{}:{}", source.name(), created.id),
+            kind: RunQuestionKind::FollowUp,
+            task: task_key.clone(),
+            run: run.clone(),
+            phase: None,
+            round: None,
+            asked_ms: now_ms,
+            text: format!("{}\n\n{body}", created.title),
+            tokens,
+            answer: None,
+            answered_by: None,
+            answered_ms: None,
+        };
+        if let Ok(seq) = shared.store.record_question_asked(&q, Some(board)) {
+            let Ok(root) = board_root(shared, board) else {
+                return;
+            };
+            let board_ref = BoardRef {
+                id: board,
+                root: Path::new(&root),
+            };
+            let configured = shared
+                .config
+                .questions_keep_for(board_ref, source.name(), &tools_path(shared))
+                .map(|entry| entry.value)
+                .unwrap_or(QuestionsDefault::Notes);
+            let caps = source
+                .declared()
+                .map(|d| questions_caps(&d))
+                .unwrap_or_default();
+            // For `items`, the agent already created the linked `qu-` item; mark it kept so run end does not create
+            // a duplicate. For `notes`, wait until answered or run end. For `none`, run end deletes it.
+            if effective_questions_keep(source.name(), configured, caps).0 == QuestionsKeep::Items {
+                let _ = shared.store.mark_question_kept(seq, now_ms);
+            }
+        }
+    } else if apply.op == "resolve"
+        && let Some(item_id) = &apply.id
+    {
+        let q_id = format!("follow-up:{}:{item_id}", source.name());
+        let Ok(Some(seq)) = shared.store.open_question_seq(&q_id) else {
+            return;
+        };
+        let answer = apply
+            .args
+            .get("choice")
+            .or_else(|| apply.args.get("text"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if answer.is_empty() {
+            return;
+        }
+        let answered_by = match session.actor().kind {
+            ActorKind::Person => "person",
+            ActorKind::Workflow => "workflow",
+            ActorKind::Agent => "agent",
+        };
+        let now_ms = shared.clocks.read(Clock::Wall).nanos / 1_000_000;
+        if shared
+            .store
+            .record_question_answered_seq(seq, answer, answered_by, now_ms)
+            .is_ok()
+        {
+            shared.file_runs.export_question_seq(&shared.phases, seq);
+        }
+    }
 }
 
 /// The create rule for a run's agent (ts-0139-wq; 0.10, Follow-ups): a `create` on the planning source by the agent of
