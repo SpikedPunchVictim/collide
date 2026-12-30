@@ -1,7 +1,7 @@
 ---
 id: ts-0436-wa
 kind: task
-status: ready
+status: active
 title: "Sort features into sections, with Undo"
 owners: []
 links:
