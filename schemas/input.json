@@ -13154,6 +13154,13 @@
             "null"
           ]
         },
+        "config_edits": {
+          "description": "Agent tool config paths edited in this run's range (0.3); integrate waits for an acknowledgement.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "ended_ms": {
           "format": "uint64",
           "minimum": 0,

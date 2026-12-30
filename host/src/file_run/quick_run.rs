@@ -957,6 +957,7 @@ impl FileRuns {
         }
         // Before the Review item, so a client that finds the item finds the span.
         self.record_head(&run, &phase, &live.workspace, super::Head::End);
+        self.record_config_edits(live, &quick);
         let (to, title) = match (to, committed) {
             (RunState::Ended { outcome }, Ok(())) => (
                 RunState::Ended { outcome },
@@ -970,6 +971,12 @@ impl FileRuns {
             (RunState::Stopped {}, _) => (RunState::Stopped {}, self.stopped_title(&run, &phase)),
             (other, _) => (other, failed_title(self.failure_of(&run, &phase))),
         };
+        if matches!(to, RunState::Ended { .. })
+            && !live.ctx.config_edits.is_empty()
+            && live.ctx.config_ack_files != live.ctx.config_edits
+        {
+            self.push_config_ack(live, &quick, &live.ctx.config_edits);
+        }
         let end_outcome = match &to {
             RunState::Ended { outcome } => Some(outcome.as_str()),
             _ => None,

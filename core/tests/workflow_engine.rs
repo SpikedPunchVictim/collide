@@ -10,17 +10,20 @@
 
 mod common;
 
-use collide_core::adapter::{AgentAdapter, PhaseFailure, PhaseOutcome};
+use collide_core::adapter::{AgentAdapter, ConfigPath, ConfigRoot, PhaseFailure, PhaseOutcome};
 use collide_core::domain::{
     AskHumanCause, CachedTask, PhaseInstance, PhaseRun, Provenance, TrustLevel,
 };
 use collide_core::engine::{
     Advance, Engine, EngineError, FanoutJoin, PhaseEnded, ReadOnlyViolation, RunRequest,
-    WorkspaceSnapshot, check_read_only, eval_when_with_diff, eval_workflow_when,
+    WorkspaceSnapshot, changed_config_paths, check_protected_paths, check_read_only,
+    eval_when_with_diff, eval_workflow_when, matching_point_bindings, path_glob_matches,
+    protected_phase_end_globs,
 };
 use collide_core::item::Category;
 use collide_core::non_empty::NonEmpty;
 use collide_core::pack::{HookEntry, PackManifest};
+use collide_core::points::Point;
 use collide_core::ports::{ProviderError, TaskProvider};
 use collide_core::provider::{
     ApplyParams, ApplyResult, GetParams, GetResult, InitializeParams, InitializeResult, ListParams,
@@ -631,6 +634,145 @@ fn read_only_check_allows_phase_dir_and_catches_head_and_file_edits() {
             paths: vec!["new.txt".into(), "src/lib.rs".into()]
         })
     );
+}
+
+#[test]
+fn path_glob_matches_supports_star_question_and_globstar() {
+    assert!(path_glob_matches(".claude/**", ".claude/settings.json"));
+    assert!(path_glob_matches(".claude/**", ".claude/a/b/c.json"));
+    assert!(!path_glob_matches(".claude/**", ".claudefoo/settings.json"));
+    assert!(path_glob_matches("CLAUDE.md", "CLAUDE.md"));
+    assert!(!path_glob_matches("CLAUDE.md", "sub/CLAUDE.md"));
+    assert!(path_glob_matches("src/**/*.rs", "src/lib.rs"));
+    assert!(path_glob_matches("src/**/*.rs", "src/a/b/c.rs"));
+    assert!(!path_glob_matches("src/**/*.rs", "src/a/b.txt"));
+    assert!(path_glob_matches("protected/*", "protected/secret.txt"));
+    assert!(!path_glob_matches("protected/*", "protected/sub/secret.txt"));
+    assert!(path_glob_matches("**/lock.json", "lock.json"));
+    assert!(path_glob_matches("**/lock.json", "a/b/lock.json"));
+    assert!(path_glob_matches("file?.txt", "file1.txt"));
+    assert!(!path_glob_matches("file?.txt", "file12.txt"));
+}
+
+#[test]
+fn protected_paths_check_allows_head_and_unrelated_edits_and_catches_matches() {
+    let before = WorkspaceSnapshot {
+        head: "abc123".into(),
+        files: BTreeMap::from([
+            ("src/lib.rs".into(), "h1".into()),
+            ("protected/a.txt".into(), "p1".into()),
+            ("protected/del.txt".into(), "p2".into()),
+        ]),
+    };
+    let globs = vec!["protected/**".to_string(), "docs/arch.md".to_string()];
+
+    // Clean: HEAD moved, unrelated file changed, file inside phase_dir changed.
+    let mut clean = before.clone();
+    clean.head = "def456".into();
+    clean.files.insert("src/lib.rs".into(), "h2".into());
+    clean.files.insert(".phase/notes.md".into(), "n1".into());
+    assert_eq!(check_protected_paths(&before, &clean, ".phase", &globs), Ok(()));
+
+    // Violation: modified, deleted, and newly added protected files.
+    let mut dirty = clean;
+    dirty.files.insert("protected/a.txt".into(), "p9".into());
+    dirty.files.remove("protected/del.txt");
+    dirty.files.insert("docs/arch.md".into(), "d1".into());
+    assert_eq!(
+        check_protected_paths(&before, &dirty, ".phase", &globs),
+        Err(vec![
+            "docs/arch.md".to_string(),
+            "protected/a.txt".to_string(),
+            "protected/del.txt".to_string(),
+        ])
+    );
+
+    // `protected_phase_end_globs` only includes `at: phase-end`, not review-only lists.
+    let at_end: PackManifest = collide_core::yaml::load_yaml(
+        br#"
+apiVersion: collide/v0
+name: end
+version: 1.0.0
+protectedPaths: { paths: ["protected/**"], at: phase-end }
+"#,
+        "end.yaml",
+    )
+    .unwrap();
+    let review_only: PackManifest = collide_core::yaml::load_yaml(
+        br#"
+apiVersion: collide/v0
+name: rev
+version: 1.0.0
+protectedPaths: ["flagged/**"]
+"#,
+        "rev.yaml",
+    )
+    .unwrap();
+    let packs = BTreeMap::from([("end".into(), at_end), ("rev".into(), review_only)]);
+    assert_eq!(protected_phase_end_globs(&packs), vec!["protected/**"]);
+}
+
+#[test]
+fn changed_config_paths_matches_repo_patterns_only() {
+    let config = vec![
+        ConfigPath {
+            root: ConfigRoot::Repo,
+            pattern: ".claude/**".into(),
+        },
+        ConfigPath {
+            root: ConfigRoot::Repo,
+            pattern: "CLAUDE.md".into(),
+        },
+        ConfigPath {
+            root: ConfigRoot::Repo,
+            pattern: ".mcp.json".into(),
+        },
+        ConfigPath {
+            root: ConfigRoot::Home,
+            pattern: ".claude/projects/**".into(),
+        },
+    ];
+    let clean = vec!["src/lib.rs".to_string(), "README.md".to_string()];
+    assert!(changed_config_paths(&clean, &config).is_empty());
+
+    let dirty = vec![
+        "src/lib.rs".to_string(),
+        ".claude/settings.json".to_string(),
+        "CLAUDE.md".to_string(),
+        "sub/CLAUDE.md".to_string(),
+    ];
+    assert_eq!(
+        changed_config_paths(&dirty, &config),
+        vec![".claude/settings.json".to_string(), "CLAUDE.md".to_string()]
+    );
+}
+
+#[test]
+fn matching_point_bindings_matches_phase_points_with_and_without_match() {
+    let manifest: PackManifest = collide_core::yaml::load_yaml(
+        br#"
+apiVersion: collide/v0
+name: mine
+version: 1.0.0
+gates:
+  pre: { script: pre.js }
+bindings:
+  - { point: phase.before_start, match: [make], gate: pre }
+  - { point: phase.after_end, script: post.js }
+"#,
+        "pack.yaml",
+    )
+    .unwrap();
+    let packs = BTreeMap::from([("mine".into(), manifest)]);
+
+    let pre_make = matching_point_bindings(&packs, Point::PhaseBeforeStart, Some("make"));
+    assert_eq!(pre_make.len(), 1);
+    assert_eq!(pre_make[0].3, "pre");
+    assert!(matching_point_bindings(&packs, Point::PhaseBeforeStart, Some("verify")).is_empty());
+
+    let post_any = matching_point_bindings(&packs, Point::PhaseAfterEnd, Some("verify"));
+    assert_eq!(post_any.len(), 1);
+    assert_eq!(post_any[0].3, "post.js");
 }
 
 #[test]

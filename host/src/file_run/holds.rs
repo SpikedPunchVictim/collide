@@ -9,25 +9,37 @@
 //!   gate again, Proceed counts it as passed, Stop ends the run. Any other verdict than `ok` fails the run.
 
 use super::next_phase::NextStep;
+use super::quick_run::QuickRun;
 use super::{BudgetWait, FileRuns, Live, RunContext, locked, new_uuid};
+use crate::adapters::acp::{
+    AcpAdapter,
+    antigravity::{antigravity_profile, is_antigravity},
+};
+use crate::adapters::claude::ClaudeAdapter;
 use crate::hooks::HookExecutor;
+use crate::instruction_warning::changed_agent_config_files;
 use crate::metrics_store::WaitKind;
 use crate::phases::Phases;
 use crate::phases::read_identity;
 use crate::stop::{Root, StopReport, Survivor, SurvivorKind};
-use collide_core::adapter::PhaseOutcome;
+use collide_core::adapter::{AgentAdapter, ConfigPath, PhaseOutcome};
 use collide_core::agent::Money;
-use collide_core::engine::{PhaseEnded, advance};
+use collide_core::engine::{
+    PhaseEnded, advance, hook_task_of, matching_point_bindings, protected_phase_end_globs,
+};
 use collide_core::events::{BudgetScope, EventBody};
 use collide_core::hook::WorkspaceKind;
 use collide_core::hook::{
     HookInput, HookKind, HookPhase, HookResult, HookState, HookStatus, HookWorkspace,
 };
 use collide_core::owner::{AnswerKind, QueueItem, QueueKind};
+use collide_core::pack::{PackManifest, Role};
+use collide_core::points::Point;
 use collide_core::ports::HookRequest;
 use collide_core::state::{PauseCause, RunState};
 use collide_core::workflow::{ASK_HUMAN, HumanPhase, Phase, Target, Then, Workflow};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -531,6 +543,13 @@ impl FileRuns {
                 }
             }
             Ok(NextStep::EndRun(outcome)) => self.end_held_state(phases, live, outcome, true),
+            Ok(NextStep::FailPhase(message)) => {
+                let run = live.ctx.run.clone();
+                let phase = live.ctx.phase_id();
+                self.log(&format!("run {run}: phase `{phase}` failed: {message}"));
+                self.record_phase_failure(&run, &phase, &message);
+                self.end_held_state(phases, live, Some(RunState::Failed {}), false);
+            }
             Err(message) => {
                 self.log(&format!(
                     "run {}: it goes to its review: {message}",
@@ -587,7 +606,7 @@ impl FileRuns {
         std::thread::spawn(move || {
             let base = (runs.config.base_env)(runs.config.capture_wait);
             loop {
-                let (executor, request, index, request_run) = {
+                let (executor, request, index, request_run, phase_id) = {
                     let mut live = locked(&own);
                     if live.ctx.run_state != (RunState::Running {}) {
                         return;
@@ -604,13 +623,14 @@ impl FileRuns {
                     match runs.gate_request(&live, index) {
                         Ok(Some((executor, request))) => {
                             let run = live.ctx.run.clone();
+                            let phase_id = live.ctx.phase_id();
                             let mut env = base.vars.clone();
                             // What a stop finds the gate and its descendants by.
                             env.insert(crate::stop::RUN_MARKER.to_string(), run.clone());
                             // Under the run's lock, so a stop sees every gate that is about to start.
                             let folder = executor.run_dir.clone();
                             locked(&runs.gates_running).insert(run.clone(), folder);
-                            (executor.with_base_env(env), request, index, run)
+                            (executor.with_base_env(env), request, index, run, phase_id)
                         }
                         Ok(None) => {
                             live.ctx.gate_next = None;
@@ -619,7 +639,10 @@ impl FileRuns {
                             return;
                         }
                         Err(message) => {
-                            runs.log(&format!("run {}: {message}", live.ctx.run));
+                            let run = live.ctx.run.clone();
+                            let phase_id = live.ctx.phase_id();
+                            runs.log(&format!("run {run}: {message}"));
+                            runs.record_phase_failure(&run, &phase_id, &message);
                             runs.end_held(&phases, &mut live, false);
                             return;
                         }
@@ -633,13 +656,28 @@ impl FileRuns {
                 {
                     return;
                 }
-                let gate = &request.input.hook;
+                let pack = request.input.pack.clone();
+                let gate = request.input.hook.clone();
                 let result = result.map(|(result, _)| result);
                 match result {
                     Ok(HookResult {
                         status: HookStatus::Ok,
+                        message,
                         ..
                     }) => {
+                        runs.append(
+                            &phases,
+                            &request_run,
+                            EventBody::GateVerdict {
+                                pack,
+                                gate,
+                                status: HookStatus::Ok,
+                                run: Some(request_run.clone()),
+                                phase: Some(phase_id),
+                                point: None,
+                                message,
+                            },
+                        );
                         live.ctx.gate_next = Some(index + 1);
                         runs.sync(&mut live);
                     }
@@ -648,19 +686,44 @@ impl FileRuns {
                         message,
                         ..
                     }) => {
-                        runs.hold_unverified(&phases, &mut live, gate, &message);
+                        runs.append(
+                            &phases,
+                            &request_run,
+                            EventBody::GateVerdict {
+                                pack,
+                                gate: gate.clone(),
+                                status: HookStatus::Unverified,
+                                run: Some(request_run.clone()),
+                                phase: Some(phase_id),
+                                point: None,
+                                message: message.clone(),
+                            },
+                        );
+                        runs.hold_unverified(&phases, &mut live, &gate, &message);
                         runs.sync(&mut live);
                         return;
                     }
                     other => {
-                        let why = match other {
-                            Ok(result) => result.message,
-                            Err(error) => error.to_string(),
+                        let (status, why) = match other {
+                            Ok(result) => (result.status, result.message),
+                            Err(error) => (HookStatus::Error, error.to_string()),
                         };
-                        runs.log(&format!(
-                            "run {}: gate `{gate}` failed: {why}",
-                            live.ctx.run
-                        ));
+                        runs.append(
+                            &phases,
+                            &request_run,
+                            EventBody::GateVerdict {
+                                pack,
+                                gate: gate.clone(),
+                                status,
+                                run: Some(request_run.clone()),
+                                phase: Some(phase_id.clone()),
+                                point: None,
+                                message: why.clone(),
+                            },
+                        );
+                        let failure = format!("gate `{gate}` failed: {why}");
+                        runs.log(&format!("run {request_run}: {failure}"));
+                        runs.record_phase_failure(&request_run, &phase_id, &failure);
                         runs.end_held(&phases, &mut live, false);
                         return;
                     }
@@ -680,12 +743,12 @@ impl FileRuns {
         let Some(name) = gates_of(quick.table.as_ref(), phase).get(index) else {
             return Ok(None);
         };
-        let pack = quick
+        let workflow_pack = quick
             .workflow
             .split_once('/')
             .map_or("collide", |(pack, _)| pack);
+        let (pack, local) = name.split_once('/').unwrap_or((workflow_pack, name));
         let (manifest, pack_dir) = self.read_pack_files(&quick.board, &live.ctx.repo, pack)?;
-        let local = name.rsplit('/').next().unwrap_or(name);
         let entry = manifest
             .gates
             .get(local)
@@ -694,13 +757,19 @@ impl FileRuns {
             .workspace
             .location()
             .ok_or("the run has no worktree for its gates")?;
+        let tasks = self
+            .task_now(&quick.board, &quick.task)
+            .ok()
+            .map(|task| hook_task_of(&task))
+            .into_iter()
+            .collect();
         let phase_id = live.ctx.phase_id();
         let phase_dir = self.config.runs_dir.join(&live.ctx.run).join(&phase_id);
         let request = HookRequest {
             kind: HookKind::Gate,
             entry: entry.clone(),
             input: HookInput {
-                protocol: 1,
+                protocol: collide_core::hook::HOOK_PROTOCOL,
                 hook: local.to_string(),
                 pack: pack.to_string(),
                 workflow: Some(quick.workflow.clone()),
@@ -708,10 +777,9 @@ impl FileRuns {
                 line: quick.base_branch.clone(),
                 experiment: None,
                 run: Some(live.ctx.run.clone()),
-                launch: BTreeMap::new(),
+                launch: quick.launch.clone(),
                 config: BTreeMap::new(),
-                // chisle: no task records yet; ts-0368-qu fills them.
-                tasks: Vec::new(),
+                tasks,
                 phase: Some(HookPhase {
                     name: phase.clone(),
                     kind: "agent".to_string(),
@@ -830,6 +898,280 @@ impl FileRuns {
                 self.start_gates(phases, own);
             }
         }
+    }
+
+    /// Loads every pack available for `quick.board`, ensuring the workflow's own pack is present.
+    pub(super) fn loaded_packs_with_dirs(
+        &self,
+        quick: &QuickRun,
+        repo: &str,
+    ) -> (BTreeMap<String, PackManifest>, BTreeMap<String, PathBuf>) {
+        let mut manifests = BTreeMap::new();
+        let mut dirs = BTreeMap::new();
+        if let Some(ops) = self.task_ops.get()
+            && let Ok(loaded) = ops.loaded_packs(&quick.board, repo)
+        {
+            for (name, manifest, dir) in loaded {
+                manifests.insert(name.clone(), manifest);
+                dirs.insert(name, dir);
+            }
+        }
+        let workflow_pack = quick
+            .workflow
+            .split_once('/')
+            .map_or("collide", |(pack, _)| pack);
+        if !manifests.contains_key(workflow_pack)
+            && let Ok((manifest, dir)) = self.read_pack_files(&quick.board, repo, workflow_pack)
+        {
+            manifests.insert(workflow_pack.to_string(), manifest);
+            dirs.insert(workflow_pack.to_string(), dir);
+        }
+        (manifests, dirs)
+    }
+
+    /// All `protectedPaths` globs declared with `at: phase-end` across the run's loaded packs.
+    pub(super) fn protected_at_phase_end_globs(&self, quick: &QuickRun, repo: &str) -> Vec<String> {
+        let (manifests, _) = self.loaded_packs_with_dirs(quick, repo);
+        protected_phase_end_globs(&manifests)
+    }
+
+    /// Fires every binding attached to a phase point (`phase.before_start` or `phase.after_end`) in order, recording a
+    /// `gate.verdict` event for each invocation and stopping on refusal/failure/error/unverified.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run_phase_point(
+        &self,
+        phases: &Phases,
+        run: &str,
+        quick: &QuickRun,
+        repo: &str,
+        location: &HookWorkspace,
+        point: Point,
+        phase_name: &str,
+        phase_id: &str,
+        round: u32,
+    ) -> Result<(), String> {
+        let (manifests, pack_dirs) = self.loaded_packs_with_dirs(quick, repo);
+        let bindings = matching_point_bindings(&manifests, point, Some(phase_name));
+        if bindings.is_empty() {
+            return Ok(());
+        }
+        let Some(base) = (self.config.base_env)(self.config.capture_wait) else {
+            return Err(format!(
+                "{} handler could not start: the base environment was not captured in time",
+                point.name()
+            ));
+        };
+        let tasks: Vec<_> = self
+            .task_now(&quick.board, &quick.task)
+            .ok()
+            .map(|task| hook_task_of(&task))
+            .into_iter()
+            .collect();
+        let run_dir = self.config.runs_dir.join(run);
+        let phase_dir = run_dir.join(phase_id);
+        let mut point_state: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+        for (pack_name, binding, mut entry, handler_name) in bindings {
+            if binding.timeout.is_some() {
+                entry.timeout = binding.timeout;
+            }
+            let input = HookInput {
+                protocol: collide_core::hook::HOOK_PROTOCOL,
+                hook: handler_name.clone(),
+                pack: pack_name.to_string(),
+                workflow: Some(quick.workflow.clone()),
+                board: quick.board.clone(),
+                line: quick.base_branch.clone(),
+                experiment: None,
+                run: Some(run.to_string()),
+                launch: quick.launch.clone(),
+                config: BTreeMap::new(),
+                tasks: tasks.clone(),
+                phase: Some(HookPhase {
+                    name: phase_name.to_string(),
+                    kind: "agent".to_string(),
+                    round,
+                    dir: phase_dir.to_string_lossy().into_owned(),
+                }),
+                workspace: Some(location.clone()),
+                history: Vec::new(),
+                state: HookState {
+                    run: BTreeMap::new(),
+                    workspace: BTreeMap::new(),
+                    point: point_state.clone(),
+                },
+                change: None,
+                latest_run: None,
+            };
+            let request = HookRequest {
+                kind: HookKind::Point,
+                entry,
+                input,
+            };
+            let mut env = base.vars.clone();
+            env.insert(crate::stop::RUN_MARKER.to_string(), run.to_string());
+            let id = new_uuid().map_err(|error| format!("naming the hook's folder: {error}"))?;
+            // Keep point hook scratch dirs under `<run>/points/<phase>/<id>` so `phase.before_start` does not
+            // pre-create `<run>/<phase>` before `Phases::start_phase_with` initializes it.
+            let mut executor = HookExecutor::new(run_dir.join("points").join(phase_id).join(id))
+                .with_line_root(repo)
+                .with_base_env(env);
+            if let Some(dir) = pack_dirs.get(pack_name) {
+                executor = executor.with_pack_dir(dir);
+            }
+            let (status, message, outputs) = match executor.run_with_report(&request) {
+                Ok((result, _)) => (result.status, result.message, result.outputs),
+                Err(error) => (HookStatus::Error, error.to_string(), BTreeMap::new()),
+            };
+            self.append(
+                phases,
+                run,
+                EventBody::GateVerdict {
+                    pack: pack_name.to_string(),
+                    gate: handler_name.clone(),
+                    status,
+                    run: Some(run.to_string()),
+                    phase: Some(phase_id.to_string()),
+                    point: Some(point),
+                    message: message.clone(),
+                },
+            );
+            if matches!(
+                status,
+                HookStatus::Refused | HookStatus::Fail | HookStatus::Error | HookStatus::Unverified
+            ) {
+                return Err(if message.is_empty() {
+                    format!(
+                        "{} refused by `{pack_name}/{handler_name}` ({status:?})",
+                        point.name()
+                    )
+                } else {
+                    format!(
+                        "{} refused by `{pack_name}/{handler_name}`: {message}",
+                        point.name()
+                    )
+                });
+            }
+            for (k, v) in outputs {
+                point_state.insert(k, v);
+            }
+        }
+        Ok(())
+    }
+
+    /// The agent tool's config paths for a phase role (0.3).
+    pub(super) fn adapter_config_paths(&self, role: &Role) -> Vec<ConfigPath> {
+        if is_antigravity(&role.agent) {
+            AcpAdapter::new(antigravity_profile()).config_paths()
+        } else {
+            ClaudeAdapter.config_paths()
+        }
+    }
+
+    /// Repo-relative agent tool config paths edited across `live`'s range (`base_commit`..working tree), unioned with
+    /// any previously recorded `config_edits`.
+    pub(super) fn run_config_edits(&self, live: &Live, quick: &QuickRun) -> Vec<String> {
+        let mut edits: BTreeSet<String> = live.ctx.config_edits.iter().cloned().collect();
+        let Some(location) = live.workspace.location() else {
+            return edits.into_iter().collect();
+        };
+        let mut paths = self.adapter_config_paths(&live.ctx.role());
+        if let Some(table) = quick.table.as_ref() {
+            let (manifests, _) = self.loaded_packs_with_dirs(quick, &live.ctx.repo);
+            for (_, phase) in table.phases.iter() {
+                if let Phase::Agent(agent) = phase {
+                    let (pack_name, local_role) = agent
+                        .role
+                        .split_once('/')
+                        .unwrap_or(("collide", agent.role.as_str()));
+                    if let Some(role) = manifests
+                        .get(pack_name)
+                        .and_then(|manifest| manifest.roles.get(local_role))
+                    {
+                        for cp in self.adapter_config_paths(role) {
+                            if !paths.contains(&cp) {
+                                paths.push(cp);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        match changed_agent_config_files(
+            &self.config.git_env,
+            Path::new(&location.path),
+            Path::new(&location.git_dir),
+            &quick.base_commit,
+            &paths,
+        ) {
+            Ok(found) => {
+                edits.extend(found);
+            }
+            Err(error) => {
+                self.log(&format!(
+                    "run {}: could not check agent config edits: {error}",
+                    live.ctx.run
+                ));
+            }
+        }
+        edits.into_iter().collect()
+    }
+
+    /// Refreshes `live.ctx.config_edits` without holding the run.
+    pub(super) fn record_config_edits(&self, live: &mut Live, quick: &QuickRun) {
+        let edits = self.run_config_edits(live, quick);
+        if edits != live.ctx.config_edits {
+            live.ctx.config_edits = edits;
+            self.sync(live);
+        }
+    }
+
+    /// Pushes (or replaces) the `QueueKind::Acknowledge` item for a run whose range edits agent config paths.
+    pub(super) fn push_config_ack(&self, live: &Live, quick: &QuickRun, files: &[String]) {
+        let run = &live.ctx.run;
+        self.config.queue.push(QueueItem {
+            id: format!("{run}-config-ack"),
+            kind: QueueKind::Acknowledge,
+            run: Some(run.clone()),
+            phase: None,
+            task: Some(quick.task.clone()),
+            since_ms: self.now_ms(),
+            title: format!(
+                "The run edits agent config ({}); acknowledge before integrating",
+                files.join(", ")
+            ),
+            permission: None,
+            untrusted_input: false,
+            host: None,
+            cache: None,
+            reset_ms: None,
+            show: Vec::new(),
+            tokens: Vec::new(),
+            answers: vec![AnswerKind::Acknowledge, AnswerKind::Dismiss],
+            source: None,
+            detail: Some(files.join("\n")),
+            status: None,
+        });
+    }
+
+    /// Records the person's acknowledgement of the flagged agent config files so integrate can proceed.
+    pub(super) fn acknowledge_config(&self, item: QueueItem) -> Result<(), String> {
+        let run = item
+            .run
+            .clone()
+            .ok_or_else(|| "acknowledge item has no run".to_string())?;
+        let Some(own) = self.live_of(&run) else {
+            let message = format!("run {run} is not live");
+            self.config.queue.restore(item);
+            return Err(message);
+        };
+        let mut live = locked(&own);
+        let files: Vec<String> = match item.detail.as_deref() {
+            Some(detail) if !detail.is_empty() => detail.lines().map(str::to_string).collect(),
+            _ => live.ctx.config_edits.clone(),
+        };
+        live.ctx.config_ack_files = files;
+        self.sync(&mut live);
+        Ok(())
     }
 }
 

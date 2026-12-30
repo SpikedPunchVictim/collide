@@ -416,6 +416,9 @@ pub struct RunSummary {
     /// What the run did that the person should look at, oldest first. Empty for most runs.
     #[serde(default)]
     pub warnings: Vec<RunWarning>,
+    /// Agent tool config paths edited in this run's range (0.3); integrate waits for an acknowledgement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_edits: Vec<String>,
 }
 
 /// Which runs `run.list` returns.

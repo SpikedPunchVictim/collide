@@ -114,6 +114,7 @@ pub fn summarize(
         last_output_ms: None,
         phases: summaries,
         warnings: Vec::new(),
+        config_edits: Vec::new(),
     };
     (summary, rounds)
 }

@@ -408,6 +408,18 @@ struct RunContext {
     read_only_head: Option<String>,
     #[serde(default)]
     read_only_status: Option<String>,
+    /// Full workspace snapshot captured before launching a `readOnly: true` phase (0.7, 0.9).
+    #[serde(default)]
+    read_only_snapshot: Option<collide_core::engine::WorkspaceSnapshot>,
+    /// Snapshot captured before launching a phase when any loaded pack has `protectedPaths` with `at: phase-end`.
+    #[serde(default)]
+    protected_snapshot: Option<collide_core::engine::WorkspaceSnapshot>,
+    /// Repo-relative agent tool config paths edited in this run's range (0.3).
+    #[serde(default)]
+    config_edits: Vec<String>,
+    /// Exact sorted list of agent tool config paths the person has acknowledged for integrate.
+    #[serde(default)]
+    config_ack_files: Vec<String>,
     /// Pending `ask_human` decision token when paused by the review loop.
     #[serde(default)]
     ask_token: Option<String>,
@@ -611,6 +623,10 @@ impl RunContext {
             last_adjudicate_phase_id: None,
             read_only_head: None,
             read_only_status: None,
+            read_only_snapshot: None,
+            protected_snapshot: None,
+            config_edits: Vec::new(),
+            config_ack_files: Vec::new(),
             ask_token: None,
             ask_phase: None,
             report_dir_override: None,
@@ -721,6 +737,10 @@ impl RunContext {
             last_adjudicate_phase_id: None,
             read_only_head: None,
             read_only_status: None,
+            read_only_snapshot: None,
+            protected_snapshot: None,
+            config_edits: Vec::new(),
+            config_ack_files: Vec::new(),
             ask_token: None,
             ask_phase: None,
             report_dir_override: None,
@@ -1272,6 +1292,10 @@ impl FileRuns {
                 last_adjudicate_phase_id: None,
                 read_only_head: None,
                 read_only_status: None,
+                read_only_snapshot: None,
+                protected_snapshot: None,
+                config_edits: Vec::new(),
+                config_ack_files: Vec::new(),
                 ask_token: None,
                 ask_phase: None,
                 report_dir_override: None,
@@ -2119,15 +2143,58 @@ impl FileRuns {
             .as_deref()
             .unwrap_or(BUILDER_DEFINITION);
         if ctx.role().read_only {
-            let (head, status) = next_phase::capture_read_only_baseline(
+            let worktree_path = Path::new(&location.path);
+            let git_dir_path = Path::new(&location.git_dir);
+            match next_phase::capture_workspace_snapshot(
                 &self.config.git_env,
-                Path::new(&location.path),
-            );
-            ctx.read_only_head = head;
-            ctx.read_only_status = status;
+                worktree_path,
+                git_dir_path,
+            ) {
+                Ok(snapshot) => {
+                    ctx.read_only_head = Some(snapshot.head.clone());
+                    ctx.read_only_status = None;
+                    ctx.read_only_snapshot = Some(snapshot);
+                }
+                Err(error) => {
+                    self.log(&format!(
+                        "run {run}: failed to capture read-only snapshot: {error}"
+                    ));
+                    let (head, status) =
+                        next_phase::capture_read_only_baseline(&self.config.git_env, worktree_path);
+                    ctx.read_only_head = head;
+                    ctx.read_only_status = status;
+                    ctx.read_only_snapshot = None;
+                }
+            }
         } else {
             ctx.read_only_head = None;
             ctx.read_only_status = None;
+            ctx.read_only_snapshot = None;
+        }
+        let protected_globs = ctx
+            .quick
+            .as_ref()
+            .map(|quick| self.protected_at_phase_end_globs(quick, &ctx.repo))
+            .unwrap_or_default();
+        if protected_globs.is_empty() {
+            ctx.protected_snapshot = None;
+        } else if let Some(snapshot) = ctx.read_only_snapshot.clone() {
+            ctx.protected_snapshot = Some(snapshot);
+        } else {
+            match next_phase::capture_filtered_snapshot(
+                &self.config.git_env,
+                Path::new(&location.path),
+                Path::new(&location.git_dir),
+                &protected_globs,
+            ) {
+                Ok(snapshot) => ctx.protected_snapshot = Some(snapshot),
+                Err(error) => {
+                    self.log(&format!(
+                        "run {run}: failed to capture protected-paths snapshot: {error}"
+                    ));
+                    ctx.protected_snapshot = None;
+                }
+            }
         }
         let is_agy = is_antigravity(&ctx.role().agent);
         let phase_dir = run_dir.join(ctx.phase_id());
@@ -2467,6 +2534,26 @@ impl FileRuns {
             budget_left,
             cache.as_deref(),
         )?;
+        if ctx.attempt == 0
+            && let Some(quick) = ctx.quick.as_ref()
+        {
+            let round = ctx.rounds.get(&ctx.phase).copied().unwrap_or(1);
+            let phase_id = ctx.phase_id();
+            if let Err(message) = self.run_phase_point(
+                phases,
+                run,
+                quick,
+                &ctx.repo,
+                &location,
+                collide_core::points::Point::PhaseBeforeStart,
+                &ctx.phase,
+                &phase_id,
+                round,
+            ) {
+                self.record_phase_failure(run, &phase_id, &message);
+                return Err(problem(message).into());
+            }
+        }
         self.warn_of_changed_instructions(
             run,
             ctx,
@@ -2807,6 +2894,13 @@ impl FileRuns {
         self.forget_context(&live);
     }
 
+    /// The agent tool config files edited in `run`'s range (0.3), or empty when none were.
+    pub fn config_edits(&self, run: &str) -> Vec<String> {
+        self.live_of(run)
+            .map(|live| locked(&live).ctx.config_edits.clone())
+            .unwrap_or_default()
+    }
+
     /// The guard mode the run was started with and its source, for a run the daemon holds a context of that has them.
     pub fn guard_of(&self, run: &str) -> Option<GuardChoice> {
         let live = self.live_of(run)?;
@@ -3103,9 +3197,8 @@ impl FileRuns {
         }
     }
 
-    /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
-    /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
-    fn record_budget_failure(&self, run: &str, phase: &str) {
+    /// Keeps `message` as the phase's failure in the store so the run's record and Review item name the cause.
+    pub(super) fn record_phase_failure(&self, run: &str, phase: &str, message: &str) {
         let store = &self.config.store;
         let mut record = match store.phase_record(run, phase) {
             Ok(found) => found.unwrap_or_default(),
@@ -3116,12 +3209,18 @@ impl FileRuns {
                 return;
             }
         };
-        record.failure = Some(failure_text(&PhaseFailure::Budget));
+        record.failure = Some(message.to_string());
         if let Err(error) = store.set_phase_record(run, phase, &record) {
             self.log(&format!(
-                "run {run}: its budget stop was not recorded: {error}"
+                "run {run}: its phase failure was not recorded: {error}"
             ));
         }
+    }
+
+    /// Keeps `budget` as the phase's failure, as a phase that failed on its budget has it, so the run's record says why
+    /// it stopped. A pause is not a failure and records none, and a run that stops after its budget is not a pause.
+    fn record_budget_failure(&self, run: &str, phase: &str) {
+        self.record_phase_failure(run, phase, &failure_text(&PhaseFailure::Budget));
     }
 
     fn append(&self, phases: &Phases, run: &str, body: EventBody) {
@@ -3571,6 +3670,13 @@ impl FileRuns {
                 }
                 None => Err(format!("item {item_id:?} was answered already")),
             },
+            QueueAnswer::Acknowledge {} => match self.config.queue.take(item_id) {
+                None => Err(format!("item {item_id:?} was answered already")),
+                Some(taken) if taken.kind == QueueKind::Acknowledge => {
+                    self.acknowledge_config(taken)
+                }
+                Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
+            },
             QueueAnswer::Accept {} => return Ok(self.accept(phases, item_id)),
             QueueAnswer::Reprompt {
                 prompt,
@@ -3580,7 +3686,6 @@ impl FileRuns {
                 return Ok(self.reprompt(phases, item_id, prompt, *budget_usd, *presence));
             }
             QueueAnswer::Discard {} => return Ok(self.discard(phases, item_id)),
-            _ => Err(format!("an item of this kind does not take {kind:?} yet")),
         };
         match outcome {
             Ok(()) => Ok(QueueAnswerResult::Done {}),

@@ -125,6 +125,17 @@ impl FileRuns {
         let refs = Refs::of(&live, &quick);
 
         self.check_branch_unmoved(&live, &run)?;
+        let config_edits = self.run_config_edits(&live, &quick);
+        if !config_edits.is_empty() && live.ctx.config_ack_files != config_edits {
+            live.ctx.config_edits = config_edits.clone();
+            self.sync(&mut live);
+            self.push_config_ack(&live, &quick, &config_edits);
+            return Err(format!(
+                "This run edits the agent tool's config ({}). Acknowledge it in the Queue before accepting. \
+                 Nothing was merged.",
+                config_edits.join(", ")
+            ));
+        }
         let already = self.check_merge(&git, &checkout, &live, &quick, &refs)?;
         live.workspace
             .refuse_dirty()
