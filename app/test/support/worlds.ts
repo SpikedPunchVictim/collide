@@ -861,6 +861,7 @@ export function noBoards(): World {
 /** A finished run with a handoff note, follow-ups, a hostile task title, and an echoing Desk terminal (ts-0462-ap). */
 export function discussWorld(): World {
   const world = followUpsWorld() as TasksWorld
+  world.boards = [...world.boards, board('b-beta', '/work/beta', 'develop')]
   world.sources = [PLAN]
   world.listing = world.listing.map((each) =>
     each.key === 'plan:ts-0301-bb'

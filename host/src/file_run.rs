@@ -3099,7 +3099,6 @@ impl FileRuns {
             self.record_head(run, &live.ctx.phase_id(), &live.workspace, Head::End);
         }
         let to = self.finish_quick(phases, &mut live, to);
-        self.write_handoff_note(run, &live.ctx, &to);
         self.record_run_state(phases, &mut live, to);
         self.sync(&mut live);
         self.forget_context(&live);
@@ -3963,12 +3962,21 @@ impl FileRuns {
     /// Records the run's move to `to`, from the state the context holds, and keeps `to` in the context.
     fn record_run_state(&self, phases: &Phases, live: &mut Live, to: RunState) {
         let run = live.ctx.run.clone();
-        if matches!(
+        let is_final = matches!(
             to,
             RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
-        ) && let Some(quick) = &live.ctx.quick
-        {
-            self.release_claim(&quick.board, &quick.task, &run);
+        );
+        if is_final {
+            let was_final = matches!(
+                live.ctx.run_state,
+                RunState::Ended { .. } | RunState::Failed {} | RunState::Stopped {}
+            );
+            if !was_final {
+                self.write_handoff_note(&run, &live.ctx, &to);
+            }
+            if let Some(quick) = &live.ctx.quick {
+                self.release_claim(&quick.board, &quick.task, &run);
+            }
         }
         let from = std::mem::replace(&mut live.ctx.run_state, to.clone());
         if let Err(error) = self.record_run(phases, &run, Some(from), to) {

@@ -332,6 +332,13 @@ fn a_cache_that_cannot_be_made_fails_the_waiting_run_into_its_review_and_leaves_
     assert_eq!(task(&mut fx, &board, &key).state.category, Category::Review);
     let record = record_of(&mut fx, &run);
     assert_eq!(record.failure.as_deref(), Some("start"));
+    let handoff = record
+        .handoff_note_path
+        .expect("fail_after_answer writes handoff.md");
+    assert!(
+        std::path::Path::new(&handoff).is_file(),
+        "missing handoff note at {handoff}"
+    );
     let words = record.failure_evidence.unwrap_or_default();
     assert!(
         words.contains("toolchain cache"),

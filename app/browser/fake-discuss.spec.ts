@@ -2,7 +2,7 @@
 // Checks that each puts only ids (and the run's handoff note path) into the Desk's input, holds no task text, and sends
 // nothing (no CR/LF or escape sequence in any `run.terminal_input` call).
 import { expect, test } from './support/fixtures.ts'
-import { showOverview } from './support/pages.ts'
+import { chooseBoard, showOverview } from './support/pages.ts'
 
 async function terminalInputs(page: import('@playwright/test').Page): Promise<string[]> {
   return page.evaluate(() =>
@@ -60,4 +60,43 @@ test('Discuss puts unsent id-only lines into the Desk on a finished run, a follo
     expect(sent).not.toContain('rm -rf')
     expect(sent).not.toContain('SECRET_HOSTILE_TASK_TEXT')
   }
+})
+
+test('switching boards after desk.open fails does not deliver the pending Discuss line to the next board', async ({
+  openFake,
+}) => {
+  const page = await openFake('run-discuss')
+  await page.evaluate(() => window.collideFake.fail('desk.open', 'boom'))
+  await showOverview(page)
+
+  await page.getByRole('button', { name: 'Discuss', exact: true }).click()
+  const dock = page.getByRole('complementary', { name: 'Dock' })
+  await expect(dock.getByText('The Desk did not open.')).toBeVisible()
+  expect(await terminalInputs(page)).toEqual([])
+
+  await page.evaluate(() => window.collideFake.fail('desk.open', null))
+  await chooseBoard(page, /beta/)
+  await expect(page.getByRole('region', { name: 'The Desk' })).toBeVisible()
+  await page.waitForTimeout(100)
+  expect(await terminalInputs(page)).toEqual([])
+})
+
+test('closing the Desk dock after desk.open fails drops the pending Discuss line', async ({ openFake }) => {
+  const page = await openFake('run-discuss')
+  await page.evaluate(() => window.collideFake.fail('desk.open', 'boom'))
+  await showOverview(page)
+
+  await page.getByRole('button', { name: 'Discuss', exact: true }).click()
+  const dock = page.getByRole('complementary', { name: 'Dock' })
+  await expect(dock.getByText('The Desk did not open.')).toBeVisible()
+  expect(await terminalInputs(page)).toEqual([])
+
+  await dock.getByRole('button', { name: 'Close the dock' }).click()
+  await expect(dock).toBeHidden()
+
+  await page.evaluate(() => window.collideFake.fail('desk.open', null))
+  await page.getByRole('button', { name: 'The Desk' }).click()
+  await expect(page.getByRole('region', { name: 'The Desk' })).toBeVisible()
+  await page.waitForTimeout(100)
+  expect(await terminalInputs(page)).toEqual([])
 })
