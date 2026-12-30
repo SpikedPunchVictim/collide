@@ -67,6 +67,9 @@ pub struct NotificationConfig {
     pub enabled: bool,
     /// Whether to deliver OS-native desktop notifications when `enabled` is true.
     pub os_native: bool,
+    /// Whether task titles may appear in notification and menu-bar text. Off by default (0.9, 0.11).
+    #[serde(default)]
+    pub show_task_titles: bool,
     /// Event kinds that trigger notifications.
     pub events: BTreeSet<NotificationEventKind>,
     /// Optional outbound JSON webhook.
@@ -79,6 +82,7 @@ impl Default for NotificationConfig {
         Self {
             enabled: false,
             os_native: true,
+            show_task_titles: false,
             events: NotificationEventKind::ALL.into_iter().collect(),
             webhook: None,
         }
@@ -350,6 +354,7 @@ mod tests {
     fn disabled_by_default_and_completely_silent_when_off() {
         let cfg = NotificationConfig::default();
         assert!(!cfg.enabled);
+        assert!(!cfg.show_task_titles);
         let mock = Arc::new(MockNotifier::new());
         let dispatcher = NotificationDispatcher::new(cfg, mock.clone(), None, Arc::new(|_| {}));
 
@@ -432,6 +437,7 @@ mod tests {
                 secret_header: Some("X-Collide-Secret".to_string()),
                 secret_value: Some("top-secret".to_string()),
             }),
+            ..Default::default()
         };
         let mock = Arc::new(MockNotifier::new());
         let wh = Arc::new(FailingWebhook {

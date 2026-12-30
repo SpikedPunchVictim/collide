@@ -7,7 +7,7 @@ const listen = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 vi.mock('@tauri-apps/api/event', () => ({ listen }))
 
-import { CONNECTION_EVENT, OwnerError } from '../src/owner/client.ts'
+import { CONNECTION_EVENT, OPEN_ITEM_EVENT, OwnerError } from '../src/owner/client.ts'
 import { EVENT_CHANNEL, RPC_COMMAND, createTauriOwner } from '../src/owner/tauri.ts'
 
 beforeEach(() => {
@@ -51,4 +51,6 @@ test('the channel name is the one the shell emits on', () => {
 test('the shell\'s notice of the connection has the name the shell emits', () => {
   const shell = readFileSync(join(import.meta.dirname, '..', 'src-tauri', 'src', 'shell.rs'), 'utf8')
   expect(shell).toContain(`pub const CONNECTION_EVENT: &str = "${CONNECTION_EVENT}";`)
+  const tray = readFileSync(join(import.meta.dirname, '..', 'src-tauri', 'src', 'tray.rs'), 'utf8')
+  expect(tray).toContain(`pub const OPEN_ITEM_EVENT: &str = "${OPEN_ITEM_EVENT}";`)
 })

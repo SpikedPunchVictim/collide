@@ -91,6 +91,9 @@ export interface OverviewPageProps {
   /** Request to open a specific run from outside the page (e.g., command palette, ts-0431-nc). */
   readonly openRunRequest?: { readonly id: string; readonly n: number } | null
   readonly onOpenRunRequestTaken?: () => void
+  /** Request to open a specific Queue item (including runless items) from outside the page (ts-0415-he). */
+  readonly openItemRequest?: { readonly id: string; readonly n: number } | null
+  readonly onOpenItemRequestTaken?: () => void
   /** The delay before the loading bars show; a test passes 0 to draw them at once. */
   readonly loadingDelayMs?: number
 }
@@ -114,6 +117,8 @@ export function OverviewPage(props: OverviewPageProps) {
     waitingSignal = 0,
     openRunRequest = null,
     onOpenRunRequestTaken,
+    openItemRequest = null,
+    onOpenItemRequestTaken,
     loadingDelayMs,
   } = props
   const { run } = state
@@ -282,6 +287,37 @@ export function OverviewPage(props: OverviewPageProps) {
     if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
     setFull(false)
     pickRun(openRunRequest.id)
+  })
+
+  // An explicit Queue item request (e.g. clicking a runless item in the tray) clears obscuring state and selects
+  // that specific item — both on reopen mount (once items load) and when Overview is already mounted.
+  const takenItemReq = useRef<number | null>(null)
+  useEffect(() => {
+    if (openItemRequest == null || takenItemReq.current === openItemRequest.n) return
+    const target = state.items.find((each) => each.id === openItemRequest.id)
+    if (target === undefined) {
+      if (state.loading || state.readAt === null) return
+      takenItemReq.current = openItemRequest.n
+      arrived.current = true
+      onOpenItemRequestTaken?.()
+      return
+    }
+    takenItemReq.current = openItemRequest.n
+    arrived.current = true
+    onOpenItemRequestTaken?.()
+    setWaitingNote(null)
+    if (target.run != null && !listed.has(target.run)) onFilter('all')
+    dispatchLines({ type: 'reveal_item', id: target.id })
+    const holds = sections.find(
+      (each) => each.items.some((one) => one.id === target.id) || each.runs.some((one) => one.run.id === target.run),
+    )
+    if (holds !== undefined && folded.has(holds.id)) fold(holds.id)
+    setFull(false)
+    pickItem(target)
+    requestAnimationFrame(() => {
+      const btn = rows.current?.querySelector<HTMLElement>('[data-row="open"] button')
+      btn?.focus()
+    })
   })
 
   // The page opens on the run the person chose while it goes or waits, else on what has waited longest.

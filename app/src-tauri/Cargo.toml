@@ -11,7 +11,7 @@ collide-core = { path = "../../core" }
 collide-host = { path = "../../host" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 
 # The window image of `drive.screenshot` (ts-0225-sz): WebKit's own snapshot of the webview, turned into PNG bytes.

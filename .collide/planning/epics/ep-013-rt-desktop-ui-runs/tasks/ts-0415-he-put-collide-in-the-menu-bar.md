@@ -27,3 +27,4 @@ caller (read in the code, 2026-12-23).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
+- Merged from `run-1798654029809-855` (`49d7ac89`, `c1` and `c3` `met`). Kept `active` because `c2` post-close `phys_footprint` could not be measured headlessly (System Events error `-1743`). Open-window `/usr/bin/footprint` measurement (+45s): 106.1 MiB total (`collide-app` 30.1, WebKit GPU 14.5, Networking 6.4, WebContent 55.1); non-WebContent subtotal **51.0 MiB** (under 80 MiB). Carry: confirm WebContent exits and record post-close +5s/+35s footprint interactively.

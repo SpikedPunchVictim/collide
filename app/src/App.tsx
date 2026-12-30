@@ -49,7 +49,7 @@ import { TABS, type TabId } from './frame/tabs.ts'
 import { shownGuard } from './loop/guard.ts'
 import { ExternalLinks } from './markdown/ExternalLinks.tsx'
 import { useLoop } from './loop/useLoop.ts'
-import { type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
+import { OPEN_ITEM_EVENT, type OwnerClient, createTauriOwner, toOwnerError } from './owner/index.ts'
 import { Peek } from './peek/Peek.tsx'
 import { LaunchDialog, type LaunchTaskTarget } from './runs/LaunchDialog.tsx'
 import { CommsPage } from './comms/CommsPage.tsx'
@@ -84,6 +84,7 @@ import type { PlanTarget } from './planning/session.ts'
 import { SORT_REQUEST } from './planning/sort.ts'
 import { PlanningPage } from './planning/PlanningPage.tsx'
 import { AddPackWindow } from './settings/AddPackWindow.tsx'
+import { resetShellNotificationPrefs } from './settings/NotificationsTab.tsx'
 import { SettingsPage, type SettingsTabId } from './settings/SettingsPage.tsx'
 
 // The window is the board's frame (Stage 6a): the top bar and the tabs. One loop serves the Overview and its count,
@@ -377,6 +378,8 @@ function Window({
   const [openTaskRequest, setOpenTaskRequest] = useState<{ key: string; n: number } | null>(null)
   const nextRunReq = useRef(0)
   const [openRunRequest, setOpenRunRequest] = useState<{ id: string; n: number } | null>(null)
+  const nextItemReq = useRef(0)
+  const [openItemRequest, setOpenItemRequest] = useState<{ id: string; n: number } | null>(null)
   const nextFiltersReq = useRef(0)
   const [openFiltersRequest, setOpenFiltersRequest] = useState<number | null>(null)
   const DRAWER_CLOSE_SELECTOR =
@@ -497,12 +500,59 @@ function Window({
     setTab('tasks')
     setOpenTaskRequest((now) => ({ key, n: (now?.n ?? 0) + 1 }))
   }
-  const onPaletteOpenRun = (runId: string) => {
+  const onPaletteOpenRun = useCallback((runId: string) => {
     setSettingsOpen(false)
     setRunFilter('all')
+    setOpenItemRequest(null)
     setOpenRunRequest({ id: runId, n: ++nextRunReq.current })
-    showOverview()
-  }
+    setTab(tabOfAction('show-overview') ?? 'overview')
+  }, [])
+  const onOpenItem = useCallback((itemId: string) => {
+    setSettingsOpen(false)
+    setRunFilter('all')
+    setOpenRunRequest(null)
+    setOpenItemRequest({ id: itemId, n: ++nextItemReq.current })
+    setTab(tabOfAction('show-overview') ?? 'overview')
+  }, [])
+  // Tray icon reopen support (ts-0415-he): handle hash params when reopening a destroyed window, and live
+  // `shell.open_item` events when the main window is already open.
+  useEffect(() => {
+    const applyTarget = (item: string | null | undefined, run: string | null | undefined) => {
+      if (run != null && run !== '') {
+        onPaletteOpenRun(run)
+      } else if (item != null && item !== '') {
+        onOpenItem(item)
+      }
+    }
+    const keys = new URLSearchParams(currentHash().replace(/^#/, ''))
+    const hashItem = keys.get('open_item')
+    const hashRun = keys.get('open_run')
+    if (hashItem !== null || hashRun !== null) {
+      applyTarget(hashItem, hashRun)
+      keys.delete('open_item')
+      keys.delete('open_run')
+      const rest = keys.toString()
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}${rest === '' ? '' : `#${rest}`}`,
+      )
+    }
+    let active = true
+    let unsubscribe: (() => void) | null = null
+    void owner.subscribe((event) => {
+      if (event.method === OPEN_ITEM_EVENT) {
+        applyTarget(event.params.item, event.params.run)
+      }
+    }).then((fn) => {
+      if (active) unsubscribe = fn
+      else fn()
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [owner, onPaletteOpenRun, onOpenItem])
   const [locating, setLocating] = useState(false)
   const [removing, setRemoving] = useState(false)
   const pickFolder = shell ? async () => (await owner.rpc('shell.pick_folder')).path : null
@@ -591,12 +641,13 @@ function Window({
   const reset = async (): Promise<string | null> => {
     try {
       const { folder } = await owner.rpc('config.reset', state.boardId === null ? {} : { board: state.boardId })
-      // The files are moved. The stored state is cleared next, then the window starts normally and names the folder.
+      // The files are moved. The stored state and shell notifications are cleared next, then the window starts normally.
       try {
         clearStoredState(window.localStorage)
       } catch {
         // Storage that cannot be used has no state of ours to clear.
       }
+      await resetShellNotificationPrefs(owner)
       return (await startNormally(folder)) ?? null
     } catch (failure) {
       return toOwnerError(failure).message
@@ -757,6 +808,8 @@ function Window({
               waitingSignal={waitingSignal}
               openRunRequest={openRunRequest}
               onOpenRunRequestTaken={() => setOpenRunRequest(null)}
+              openItemRequest={openItemRequest}
+              onOpenItemRequestTaken={() => setOpenItemRequest(null)}
               drawer={drawerOfRun}
             />
           }

@@ -33,8 +33,17 @@ export const CONNECTION_EVENT = 'shell.connection'
  */
 export type ConnectionEvent = { method: typeof CONNECTION_EVENT; params: { state: 'lost' | 'back' } }
 
+/** The shell's notice that the tray asked the window to open a Queue item or run. `app/src-tauri/src/tray.rs` has the same name. */
+export const OPEN_ITEM_EVENT = 'shell.open_item'
+
+/** What the tray sends when the person clicks a Queue item while the main window is already open. */
+export type OpenItemEvent = {
+  method: typeof OPEN_ITEM_EVENT
+  params: { item?: string | null; run?: string | null }
+}
+
 /** What arrives on the event channel: the daemon's notices, an ask's, and the shell's own notices. */
-export type ChannelEvent = OwnerNoticeOutput | AskNoticeOutput | UiToolsRequestEvent | ConnectionEvent
+export type ChannelEvent = OwnerNoticeOutput | AskNoticeOutput | UiToolsRequestEvent | ConnectionEvent | OpenItemEvent
 
 export type Unsubscribe = () => void
 

@@ -88,6 +88,22 @@ let nextPick: string | null = null
 world.owner.handle('shell.pick_folder', () => ({ path: nextPick }))
 // The shell's mode, as the fake answers it (ts-0215-gt), and the owner's reset, which moves nothing and names a folder.
 world.owner.handle('shell.set_defaults', () => ({}))
+let fakeNotifications = {
+  enabled: false,
+  os_native: true,
+  show_task_titles: false,
+  events: ['needs_human_input', 'cache_expiring', 'budget_cap_hit', 'ready_to_review', 'run_failed'],
+}
+world.owner.handle('shell.get_notifications', () => fakeNotifications)
+world.owner.handle('shell.set_notifications', (params) => {
+  fakeNotifications = {
+    enabled: params.enabled,
+    os_native: params.os_native,
+    show_task_titles: params.show_task_titles,
+    events: [...params.events],
+  }
+  return {}
+})
 world.owner.handle('config.reset', () => ({
   folder: '/fake/.config/collide/set-aside/2026-11-26-101507',
   moved: ['config.yaml', 'packs.yaml', 'packs.lock'],

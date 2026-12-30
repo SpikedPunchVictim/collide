@@ -18,7 +18,12 @@ import { AppearanceChoice } from './AppearanceChoice.tsx'
 import { DaemonLogTab } from './DaemonLogTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { HostsTab } from './HostsTab.tsx'
-import { NotificationsTab } from './NotificationsTab.tsx'
+import {
+  NotificationsTab,
+  type NotificationPrefs,
+  loadShellNotificationPrefs,
+  saveShellNotificationPrefs,
+} from './NotificationsTab.tsx'
 import { PacksTab } from './PacksTab.tsx'
 import { PowerTab } from './PowerTab.tsx'
 import { SecretWindow } from './SecretWindow.tsx'
@@ -76,6 +81,17 @@ export function SettingsPage({
   const [packs, setPacks] = useState<Read<readonly Pack[]>>(LOADING)
   const [secret, setSecret] = useState<SecretRow | null>(null)
   const [adding, setAdding] = useState(false)
+  const [shellNotifications, setShellNotifications] = useState<NotificationPrefs | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void loadShellNotificationPrefs(owner).then((loaded) => {
+      if (active && loaded !== null) setShellNotifications(loaded)
+    })
+    return () => {
+      active = false
+    }
+  }, [owner])
 
   // Sent here from another place, the person is at the page's head: the box that sent them has shut.
   const heading = useRef<HTMLHeadingElement>(null)
@@ -118,6 +134,15 @@ export function SettingsPage({
     void load()
     return null
   }
+
+  // Only METHOD_NOT_FOUND (non-shell previews/tests) is tolerated; other failures propagate so the tab never shows Saved.
+  const saveNotifications = useCallback(
+    async (prefs: NotificationPrefs) => {
+      await saveShellNotificationPrefs(owner, prefs)
+      setShellNotifications(prefs)
+    },
+    [owner],
+  )
 
   return (
     <>
@@ -173,7 +198,11 @@ export function SettingsPage({
               <AgentsTab owner={owner} boardId={boardId} onChanged={() => void load()} />
             </TabsContent>
             <TabsContent value="notifications">
-              <NotificationsTab />
+              <NotificationsTab
+                initialPrefs={shellNotifications ?? undefined}
+                shellPrefs={shellNotifications}
+                onChange={saveNotifications}
+              />
             </TabsContent>
             <TabsContent value="power">
               <Reading what={listing} name="the settings" retry={load} delayMs={loadingDelayMs}>

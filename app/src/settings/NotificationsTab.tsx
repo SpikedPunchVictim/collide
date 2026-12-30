@@ -1,8 +1,9 @@
 // Optional notifications settings tab (ts-0332-mz): strictly opt-in master toggle (OFF by default), cross-OS native
 // desktop notification toggle (macOS first, Linux/Windows ready), per-event triggers, and optional outbound webhook.
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { METHOD_NOT_FOUND, type OwnerClient, toOwnerError } from '../owner/index.ts'
 
 export type NotificationEventKey =
   | 'needs_human_input'
@@ -46,6 +47,7 @@ export const NOTIFICATION_EVENTS: readonly {
 export interface NotificationPrefs {
   readonly enabled: boolean
   readonly osNative: boolean
+  readonly showTaskTitles: boolean
   readonly events: Readonly<Record<NotificationEventKey, boolean>>
   readonly webhookUrl: string
   readonly webhookHeader: string
@@ -55,6 +57,7 @@ export function defaultNotificationPrefs(): NotificationPrefs {
   return {
     enabled: false,
     osNative: true,
+    showTaskTitles: false,
     events: {
       needs_human_input: true,
       cache_expiring: true,
@@ -80,6 +83,7 @@ export function readNotificationPrefs(storage?: Pick<Storage, 'getItem'> | null)
     return {
       enabled: parsed.enabled === true,
       osNative: parsed.osNative !== false,
+      showTaskTitles: parsed.showTaskTitles === true,
       events: { ...base.events, ...(parsed.events ?? {}) },
       webhookUrl: typeof parsed.webhookUrl === 'string' ? parsed.webhookUrl : '',
       webhookHeader: typeof parsed.webhookHeader === 'string' ? parsed.webhookHeader : base.webhookHeader,
@@ -116,23 +120,170 @@ export function validateWebhookUrl(url: string): string | null {
   }
 }
 
-export interface NotificationsTabProps {
-  readonly initialPrefs?: NotificationPrefs
-  readonly onChange?: (prefs: NotificationPrefs) => void
+export interface ShellNotificationPrefs {
+  readonly enabled: boolean
+  readonly os_native: boolean
+  readonly show_task_titles: boolean
+  readonly events: readonly string[]
 }
 
-export function NotificationsTab({ initialPrefs, onChange }: NotificationsTabProps) {
-  const [prefs, setPrefs] = useState<NotificationPrefs>(() => initialPrefs ?? readNotificationPrefs())
+export function mergeShellNotificationPrefs(
+  shell: ShellNotificationPrefs,
+  base: NotificationPrefs = defaultNotificationPrefs(),
+): NotificationPrefs {
+  const eventSet = new Set(shell.events)
+  return {
+    ...base,
+    enabled: shell.enabled === true,
+    osNative: shell.os_native !== false,
+    showTaskTitles: shell.show_task_titles === true,
+    events: {
+      needs_human_input: eventSet.has('needs_human_input'),
+      cache_expiring: eventSet.has('cache_expiring'),
+      budget_cap_hit: eventSet.has('budget_cap_hit'),
+      ready_to_review: eventSet.has('ready_to_review'),
+      run_failed: eventSet.has('run_failed'),
+    },
+  }
+}
+
+export function toShellNotificationParams(prefs: NotificationPrefs): ShellNotificationPrefs {
+  return {
+    enabled: prefs.enabled,
+    os_native: prefs.osNative,
+    show_task_titles: prefs.showTaskTitles,
+    events: NOTIFICATION_EVENTS.filter((ev) => prefs.events[ev.key]).map((ev) => ev.key),
+  }
+}
+
+/** Reads notification preferences from the shell when available; returns `null` for non-shell previews/tests. */
+export async function loadShellNotificationPrefs(
+  owner: Pick<OwnerClient, 'rpc'>,
+  storage?: Pick<Storage, 'getItem'> | null,
+): Promise<NotificationPrefs | null> {
+  try {
+    const shell = await owner.rpc('shell.get_notifications')
+    return mergeShellNotificationPrefs(shell, readNotificationPrefs(storage))
+  } catch {
+    return null
+  }
+}
+
+/** Resets the shell's persisted notification preferences to disabled defaults (with task titles off). */
+export async function resetShellNotificationPrefs(owner: Pick<OwnerClient, 'rpc'>): Promise<void> {
+  try {
+    await owner.rpc('shell.set_notifications', toShellNotificationParams(defaultNotificationPrefs()))
+  } catch {
+    // Non-shell owners (browser preview, unit tests) do not expose a tray notifier.
+  }
+}
+
+/** Writes notification preferences to the shell; ignores only `METHOD_NOT_FOUND` for non-shell owners. */
+export async function saveShellNotificationPrefs(
+  owner: Pick<OwnerClient, 'rpc'>,
+  prefs: NotificationPrefs,
+): Promise<void> {
+  try {
+    await owner.rpc('shell.set_notifications', toShellNotificationParams(prefs))
+  } catch (failure) {
+    const err = toOwnerError(failure)
+    if (err.code === METHOD_NOT_FOUND) return
+    throw err
+  }
+}
+
+export interface NotificationChangeHandlers {
+  readonly onPending?: (next: NotificationPrefs) => void
+  readonly onSuccess: (next: NotificationPrefs) => void
+  readonly onFailure: (message: string) => void
+}
+
+/**
+ * Runs `onChange` synchronously when it returns `void` and awaits it when it returns a Promise, calling `onSuccess`
+ * only after persistence succeeds and `onFailure` on rejection or throw.
+ */
+export function runNotificationChange(
+  next: NotificationPrefs,
+  onChange: ((prefs: NotificationPrefs) => void | Promise<void>) | undefined,
+  handlers: NotificationChangeHandlers,
+  isCurrent: () => boolean = () => true,
+): void | Promise<void> {
+  let result: void | Promise<void>
+  try {
+    result = onChange?.(next)
+  } catch (failure) {
+    if (isCurrent()) handlers.onFailure(toOwnerError(failure).message)
+    return
+  }
+
+  if (result !== undefined && typeof (result as PromiseLike<void>).then === 'function') {
+    handlers.onPending?.(next)
+    return Promise.resolve(result).then(
+      () => {
+        if (isCurrent()) handlers.onSuccess(next)
+      },
+      (failure: unknown) => {
+        if (isCurrent()) handlers.onFailure(toOwnerError(failure).message)
+      },
+    )
+  }
+
+  if (isCurrent()) handlers.onSuccess(next)
+}
+
+export interface NotificationsTabProps {
+  readonly initialPrefs?: NotificationPrefs
+  /** Hydrated state read from the shell; overrides localStorage for shell-owned fields until the person edits. */
+  readonly shellPrefs?: NotificationPrefs | null
+  readonly onChange?: (prefs: NotificationPrefs) => void | Promise<void>
+}
+
+export function NotificationsTab({ initialPrefs, shellPrefs = null, onChange }: NotificationsTabProps) {
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => initialPrefs ?? shellPrefs ?? readNotificationPrefs())
   const [savedNote, setSavedNote] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const edited = useRef(false)
+  const saveSeq = useRef(0)
   const webhookUrlId = useId()
   const webhookHeaderId = useId()
   const urlProblem = validateWebhookUrl(prefs.webhookUrl)
 
+  useEffect(() => {
+    if (shellPrefs === null || edited.current) return
+    setPrefs((prev) => ({
+      ...shellPrefs,
+      webhookUrl: prev.webhookUrl,
+      webhookHeader: prev.webhookHeader,
+    }))
+  }, [shellPrefs])
+
   const apply = (next: NotificationPrefs) => {
-    setPrefs(next)
-    writeNotificationPrefs(next)
-    onChange?.(next)
-    setSavedNote('Saved.')
+    const prev = prefs
+    const seq = ++saveSeq.current
+    setSaveError(null)
+    setSavedNote(null)
+    void runNotificationChange(
+      next,
+      onChange,
+      {
+        onPending: (pending) => {
+          setPrefs(pending)
+        },
+        onSuccess: (saved) => {
+          edited.current = true
+          setPrefs(saved)
+          writeNotificationPrefs(saved)
+          setSaveError(null)
+          setSavedNote('Saved.')
+        },
+        onFailure: (message) => {
+          setPrefs(prev)
+          setSavedNote(null)
+          setSaveError(message)
+        },
+      },
+      () => seq === saveSeq.current,
+    )
   }
 
   return (
@@ -163,6 +314,21 @@ export function NotificationsTab({ initialPrefs, onChange }: NotificationsTabPro
             onChange={(e) => apply({ ...prefs, osNative: e.target.checked })}
           />
           <span>Native desktop notifications (OS notification center)</span>
+        </label>
+
+        <label className="flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={prefs.showTaskTitles}
+            onChange={(e) => apply({ ...prefs, showTaskTitles: e.target.checked })}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="block font-medium">Show task titles in notifications and the menu bar</span>
+            <span className="block text-xs text-muted-foreground">
+              Off by default. Task titles can come from outside authors and notifications appear on the lock screen.
+            </span>
+          </span>
         </label>
 
         <fieldset aria-label="Notification triggers" className="flex flex-col gap-2 rounded-md border p-3">
@@ -234,6 +400,11 @@ export function NotificationsTab({ initialPrefs, onChange }: NotificationsTabPro
           </div>
         </div>
       </div>
+      {saveError === null ? null : (
+        <p role="alert" className="whitespace-pre-wrap text-xs text-destructive">
+          {saveError}
+        </p>
+      )}
     </div>
   )
 }
