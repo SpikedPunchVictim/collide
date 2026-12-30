@@ -1144,28 +1144,149 @@ impl FileRuns {
         }
     }
 
-    fn record_question_answer(
+    fn save_question_answer(
         &self,
-        seq: Option<i64>,
         id: &str,
         answer: &str,
         answered_by: &str,
-    ) {
+    ) -> Option<i64> {
+        let seq = self.open_question_seq(id)?;
         let now_ms = self.now_ms();
-        let res = match seq {
-            Some(seq) => self
-                .config
-                .store
-                .record_question_answered_seq(seq, answer, answered_by, now_ms),
-            None => self
-                .config
-                .store
-                .record_question_answered(id, answer, answered_by, now_ms),
-        };
-        if let Err(error) = res {
+        match self
+            .config
+            .store
+            .answer_question_seq(seq, answer, answered_by, now_ms)
+        {
+            Ok(true) => Some(seq),
+            Ok(false) => None,
+            Err(error) => {
+                self.log(&format!(
+                    "question {id}: its answer was not stored: {error}"
+                ));
+                None
+            }
+        }
+    }
+
+    fn clear_question_answer(&self, seq: i64, id: &str) {
+        if let Err(error) = self.config.store.clear_question_answer_seq(seq) {
             self.log(&format!(
-                "question {id}: its answer was not stored: {error}"
+                "question {id}: its answer was not cleared after refusal: {error}"
             ));
+        }
+    }
+
+    /// Exports one stored question row (`seq`) to its task's source when `questions.keep` is `notes` or `items`
+    /// and the row has not already been kept.
+    pub fn export_question_seq(&self, phases: &Phases, seq: i64) {
+        let Some(ops) = self.task_ops.get() else {
+            return;
+        };
+        let (board, question, kept_ms) = match self.config.store.question_by_seq(seq) {
+            Ok(Some(row)) => row,
+            Ok(None) => return,
+            Err(error) => {
+                self.log(&format!("question seq {seq}: could not be read: {error}"));
+                return;
+            }
+        };
+        if kept_ms.is_some() {
+            return;
+        }
+        let board = if board.is_empty() {
+            match self.config.store.run(&question.run) {
+                Ok(Some(run)) => run.board.unwrap_or_default(),
+                _ => String::new(),
+            }
+        } else {
+            board
+        };
+        if board.is_empty() {
+            return;
+        }
+        match ops.keep_question(phases, &board, &question) {
+            Ok(true) => {
+                if let Err(error) = self.config.store.mark_question_kept(seq, self.now_ms()) {
+                    self.log(&format!(
+                        "question {}: kept marker was not stored: {error}",
+                        question.id
+                    ));
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                self.log(&format!(
+                    "question {}: was not kept on source: {error}",
+                    question.id
+                ));
+            }
+        }
+    }
+
+    /// Applies `questions.keep` when `run` finishes: deletes rows for `none`, or exports any unanswered / unkept
+    /// questions for `notes` and `items`.
+    fn finish_run_questions(&self, phases: &Phases, run: &str, quick: Option<&QuickRun>) {
+        let (board, task) = match quick {
+            Some(quick) => (quick.board.clone(), quick.task.clone()),
+            None => match self.config.store.run(run) {
+                Ok(Some(row)) => (
+                    row.board.unwrap_or_default(),
+                    row.tasks
+                        .first()
+                        .map(|t| t.key.clone())
+                        .unwrap_or_default(),
+                ),
+                _ => return,
+            },
+        };
+        if board.is_empty() || task.is_empty() {
+            return;
+        }
+        let Some(ops) = self.task_ops.get() else {
+            return;
+        };
+        match ops.questions_keep(&board, &task) {
+            collide_core::questions::QuestionsKeep::None => {
+                if let Err(error) = self.config.store.delete_run_questions(run) {
+                    self.log(&format!(
+                        "run {run}: questions were not removed for questions.keep=none: {error}"
+                    ));
+                }
+            }
+            collide_core::questions::QuestionsKeep::Local => {}
+            collide_core::questions::QuestionsKeep::Notes
+            | collide_core::questions::QuestionsKeep::Items => {
+                let pending = match self.config.store.unkept_questions_for_run(run) {
+                    Ok(rows) => rows,
+                    Err(error) => {
+                        self.log(&format!(
+                            "run {run}: unkept questions could not be read: {error}"
+                        ));
+                        return;
+                    }
+                };
+                for (seq, question) in pending {
+                    match ops.keep_question(phases, &board, &question) {
+                        Ok(true) => {
+                            if let Err(error) =
+                                self.config.store.mark_question_kept(seq, self.now_ms())
+                            {
+                                self.log(&format!(
+                                    "question {}: kept marker was not stored: {error}",
+                                    question.id
+                                ));
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.log(&format!(
+                                "question {}: was not kept on source at run end: {error}",
+                                question.id
+                            ));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3819,7 +3940,8 @@ impl FileRuns {
             )));
         }
         let refused = |message: String| Ok(QueueAnswerResult::Refused { message });
-        let mut question_answer: Option<(Option<i64>, String, String)> = None;
+        // Saved before transitions that may end the run so `finish_run_questions` sees the answer; cleared on refusal.
+        let mut saved_question: Option<(i64, String)> = None;
         let outcome = match answer {
             QueueAnswer::Permission { reply } => {
                 let (Some(run), Some(phase), Some(request)) =
@@ -3844,8 +3966,9 @@ impl FileRuns {
             QueueAnswer::Proceed {} => match self.config.queue.take(item_id) {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
-                    let seq = self.open_question_seq(&taken.id);
-                    question_answer = Some((seq, taken.id.clone(), "proceed".to_string()));
+                    saved_question = self
+                        .save_question_answer(&taken.id, "proceed", answered_by)
+                        .map(|seq| (seq, taken.id.clone()));
                     self.resume_ask_human(phases, taken, None)
                 }
                 Some(taken) if taken.kind == QueueKind::Unverified => {
@@ -3857,14 +3980,16 @@ impl FileRuns {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) if !taken.tokens.is_empty() => {
                     if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
-                        let seq = self.open_question_seq(&taken.id);
-                        question_answer = Some((seq, taken.id.clone(), text.clone()));
+                        saved_question = self
+                            .save_question_answer(&taken.id, text, answered_by)
+                            .map(|seq| (seq, taken.id.clone()));
                     }
                     self.answer_token(phases, taken, text)
                 }
                 Some(taken) if taken.kind == QueueKind::AskHuman => {
-                    let seq = self.open_question_seq(&taken.id);
-                    question_answer = Some((seq, taken.id.clone(), text.clone()));
+                    saved_question = self
+                        .save_question_answer(&taken.id, text, answered_by)
+                        .map(|seq| (seq, taken.id.clone()));
                     self.resume_ask_human(phases, taken, Some(text.clone()))
                 }
                 Some(_) => Err(format!("an item of this kind does not take {kind:?} yet")),
@@ -3880,12 +4005,13 @@ impl FileRuns {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) => {
                     if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
-                        let seq = self.open_question_seq(&taken.id);
-                        question_answer = Some((
-                            seq,
-                            taken.id.clone(),
-                            format!("raise_cap:{}", amount.amount),
-                        ));
+                        saved_question = self
+                            .save_question_answer(
+                                &taken.id,
+                                &format!("raise_cap:{}", amount.amount),
+                                answered_by,
+                            )
+                            .map(|seq| (seq, taken.id.clone()));
                     }
                     self.raise_budget(phases, taken, amount)
                 }
@@ -3899,8 +4025,9 @@ impl FileRuns {
                 None => Err(format!("item {item_id:?} was answered already")),
                 Some(taken) => {
                     if matches!(taken.kind, QueueKind::AskHuman | QueueKind::HumanPhase) {
-                        let seq = self.open_question_seq(&taken.id);
-                        question_answer = Some((seq, taken.id.clone(), "stop".to_string()));
+                        saved_question = self
+                            .save_question_answer(&taken.id, "stop", answered_by)
+                            .map(|seq| (seq, taken.id.clone()));
                     }
                     let run = taken.run.clone().unwrap_or_default();
                     if let Some(report) = self.stop_unstarted(phases, &run, None) {
@@ -3922,8 +4049,9 @@ impl FileRuns {
                         self.dismiss_unknown(phases, &taken);
                         Ok(())
                     } else if taken.kind == QueueKind::AskHuman {
-                        let seq = self.open_question_seq(&taken.id);
-                        question_answer = Some((seq, taken.id.clone(), "dismiss".to_string()));
+                        saved_question = self
+                            .save_question_answer(&taken.id, "dismiss", answered_by)
+                            .map(|seq| (seq, taken.id.clone()));
                         self.dismiss_ask_human(phases, taken)
                     } else {
                         Ok(())
@@ -3950,12 +4078,17 @@ impl FileRuns {
         };
         match outcome {
             Ok(()) => {
-                if let Some((seq, id, ans)) = question_answer {
-                    self.record_question_answer(seq, &id, &ans, answered_by);
+                if let Some((seq, _)) = saved_question {
+                    self.export_question_seq(phases, seq);
                 }
                 Ok(QueueAnswerResult::Done {})
             }
-            Err(message) => refused(message),
+            Err(message) => {
+                if let Some((seq, id)) = saved_question {
+                    self.clear_question_answer(seq, &id);
+                }
+                refused(message)
+            }
         }
     }
 
@@ -3973,6 +4106,7 @@ impl FileRuns {
             );
             if !was_final {
                 self.write_handoff_note(&run, &live.ctx, &to);
+                self.finish_run_questions(phases, &run, live.ctx.quick.as_ref());
             }
             if let Some(quick) = &live.ctx.quick {
                 self.release_claim(&quick.board, &quick.task, &run);

@@ -232,7 +232,8 @@ export function queueListState(
 
 export function Queue(props: QueueProps) {
   const { open } = props
-  const isCard = (item: QueueItem) => item.kind === 'source_check' || item.kind === 'status_check'
+  const isCard = (item: QueueItem) =>
+    item.kind === 'source_check' || item.kind === 'status_check' || item.kind === 'questions_keep'
   const cards = props.others.filter(isCard)
   const others = props.others.filter((item) => !isCard(item))
   const nothing = open === null && others.length === 0 && cards.length === 0
@@ -287,6 +288,13 @@ function QueueRows(
         </div>
       )}
       {cards.map((item) => {
+        if (item.kind === 'questions_keep') {
+          return (
+            <div key={item.id} className={enter}>
+              <Item {...props} item={item} />
+            </div>
+          )
+        }
         const CheckCard = item.kind === 'status_check' ? StatusCheckCard : SourceCheckCard
         return (
           <div key={item.id} className={enter}>
@@ -344,7 +352,8 @@ export function answersInList(item: QueueItem): boolean {
   return (
     (item.kind === 'permission' && item.permission != null && item.answers.includes('permission')) ||
     (item.kind === 'network_host' && item.host != null && item.answers.includes('host')) ||
-    item.kind === 'ask_human'
+    item.kind === 'ask_human' ||
+    item.kind === 'questions_keep'
   )
 }
 
@@ -404,6 +413,7 @@ function Item(props: QueueProps & { readonly item: QueueItem; readonly listed?: 
   }
   if (item.kind === 'review') return <ReviewItem {...props} />
   if (item.kind === 'ask_human') return <AskHumanItem {...props} />
+  if (item.kind === 'questions_keep') return <QuestionsKeepItem {...props} />
   if (item.kind === 'network_host' && item.host != null && takes('host')) {
     const refusal = props.hostRefusal?.item === item.id ? props.hostRefusal.message : null
     return (
@@ -504,6 +514,40 @@ function AskHumanItem(props: QueueProps & { readonly item: QueueItem; readonly l
             </div>
           </form>
         ) : null}
+        <CardFoot {...props} />
+      </CardContent>
+    </Card>
+  )
+}
+
+function QuestionsKeepItem(props: QueueProps & { readonly item: QueueItem; readonly listed?: boolean }) {
+  const { item, sending, actions } = props
+  const choices = item.tokens ?? []
+  return (
+    <Card className={ASKS}>
+      <CardHeader>
+        <CardTitle>{item.title}</CardTitle>
+        <CardDescription>
+          {[QUEUE_KIND_WORDS[item.kind], item.source].filter((part) => part != null && part !== '').join(' · ')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        {item.detail == null || item.detail === '' ? null : (
+          <p className="text-muted-foreground">{item.detail}</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {choices.map((choice) => (
+            <Button
+              key={choice}
+              size="sm"
+              variant="outline"
+              disabled={sending || actions.answerText === undefined}
+              onClick={() => void actions.answerText?.(item.id, choice)}
+            >
+              {choice}
+            </Button>
+          ))}
+        </div>
         <CardFoot {...props} />
       </CardContent>
     </Card>

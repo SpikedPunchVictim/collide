@@ -661,3 +661,281 @@ fn concurrent_stop_and_token_answer_on_a_waiting_question_apply_one() {
         assert_eq!(phases_ran, ["make", "verify"]);
     }
 }
+
+fn plan_run_with_keep(
+    root: &TempRoot,
+    keep: &str,
+    workflow_name: &str,
+    workflows: &str,
+) -> (Fixture, String, String, String, String, super::common::Bundle) {
+    use collide_core::owner::TaskListParams;
+    use collide_core::owner::TaskListResult;
+    let built = super::common::bundle("holds-qkeep-packs");
+    let setup = Setup {
+        bundle: Some(built.0.clone()),
+        ..node_setup()
+    };
+    let (mut fx, board, _scratch) = quick_in(Fixture::new(
+        &report_with(root, &[write_file("made.txt", "ok\n")]),
+        setup,
+    ));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let node_dir = std::env::split_paths(&path)
+        .find(|dir| collide_host::os::program_in(dir, "node").is_some())
+        .expect("node is on the PATH");
+    #[cfg(unix)]
+    let _ = std::os::unix::fs::symlink(node_dir.join("node"), fx.root.join("bin/node"));
+    #[cfg(not(unix))]
+    let _ = std::fs::copy(node_dir.join("node"), fx.root.join("bin/node"));
+
+    let epic_dir = fx.repo.join(".collide/planning/epics/ep-001-aa-alpha");
+    std::fs::create_dir_all(epic_dir.join("tasks")).unwrap();
+    std::fs::write(
+        epic_dir.join("epic.md"),
+        "---\nid: ep-001-aa\nkind: epic\nstatus: active\ntitle: \"Alpha\"\nowners: []\nlinks: []\n---\n",
+    )
+    .unwrap();
+    let task_rel = ".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0001-aa-first.md";
+    std::fs::write(
+        fx.repo.join(task_rel),
+        "---\nid: ts-0001-aa\nkind: task\nstatus: ready\ntitle: \"First plan task\"\nowners: []\nlinks: []\n---\n\n## Goal\nShip it.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fx.repo.join(".collide/config.yaml"),
+        format!("questions:\n  keep:\n    plan: {keep}\n"),
+    )
+    .unwrap();
+    let pack = fx.repo.join(".collide/packs/mine");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("next.js"),
+        answers_with("{ status: 'ok', outputs: { token: 'unsure' } }"),
+    )
+    .unwrap();
+    own_pack(&fx, workflows);
+    trust_the_line(&mut fx, &board);
+    let key = "plan:ts-0001-aa".to_string();
+    wait_until("plan source indexes task", Duration::from_secs(30), || {
+        let list: TaskListResult = call(
+            &mut fx,
+            "task.list",
+            &TaskListParams {
+                board: board.clone(),
+                view: None,
+                ready: false,
+                kind: None,
+                checkout: None,
+                filter: None,
+                limit: None,
+                cursor: None,
+            },
+        );
+        list.tasks.iter().any(|t| t.key == key)
+    });
+    let params = start_params(&board, &[&key], Some(&format!("mine/{workflow_name}")));
+    let RunStartResult::Started { run } = start(&mut fx, &params) else {
+        panic!("refused: {:?}", start(&mut fx, &params));
+    };
+    (fx, board, key, task_rel.to_string(), run, built)
+}
+
+fn qu_items(fx: &mut Fixture, board: &str) -> Vec<collide_core::provider::Task> {
+    let list: collide_core::owner::TaskListResult = call(
+        fx,
+        "task.list",
+        &collide_core::owner::TaskListParams {
+            board: board.to_string(),
+            view: None,
+            ready: false,
+            kind: None,
+            checkout: None,
+            filter: None,
+            limit: None,
+            cursor: None,
+        },
+    );
+    list.tasks
+        .into_iter()
+        .filter(|t| t.id.starts_with("qu-"))
+        .collect()
+}
+
+fn assert_exported_once(
+    fx: &mut Fixture,
+    board: &str,
+    task_rel: &str,
+    keep: &str,
+    question_text: &str,
+    expected_answer: &str,
+) {
+    if keep == "notes" {
+        let md = std::fs::read_to_string(fx.repo.join(task_rel)).unwrap();
+        let hits = md.matches(question_text).count();
+        assert_eq!(hits, 1, "expected exactly 1 note for {question_text:?}, got {hits}:\n{md}");
+        assert!(md.contains(expected_answer), "expected answer {expected_answer:?} in:\n{md}");
+        assert!(
+            !md.contains("unanswered"),
+            "must not export as unanswered:\n{md}"
+        );
+    } else {
+        let qus = qu_items(fx, board);
+        assert_eq!(qus.len(), 1, "expected exactly 1 qu- item: {qus:?}");
+        assert_eq!(qus[0].state.status, "resolved", "qus: {qus:?}");
+    }
+}
+
+#[test]
+fn human_phase_end_token_exports_once_with_answer_for_notes_and_items() {
+    for keep in ["notes", "items"] {
+        let root = TempRoot::new();
+        let (mut fx, board, key, task_rel, run, _built) =
+            plan_run_with_keep(&root, keep, "approve", APPROVE);
+        let item = wait_item(&mut fx, &run, QueueKind::HumanPhase);
+
+        // Invalid token is refused and must not leave a bogus answer stored.
+        let refused = answer(&mut fx, &item, token("maybe"));
+        assert!(matches!(refused, QueueAnswerResult::Refused { .. }), "{refused:?}");
+        let mid = task_get(&mut fx, &board, &key);
+        assert_eq!(mid.questions.len(), 1);
+        assert_eq!(mid.questions[0].answer, None, "refused answer must be cleared");
+
+        // Reject routes directly to `{ end: rejected }`.
+        assert_eq!(
+            answer(&mut fx, &item, token("reject")),
+            QueueAnswerResult::Done {}
+        );
+        wait_end(&mut fx, &run);
+        assert_exported_once(&mut fx, &board, &task_rel, keep, "Is it right?", "reject");
+    }
+}
+
+#[test]
+fn stop_on_human_phase_exports_once_with_stop_answer_for_notes_and_items() {
+    for keep in ["notes", "items"] {
+        let root = TempRoot::new();
+        let (mut fx, board, _key, task_rel, run, _built) =
+            plan_run_with_keep(&root, keep, "approve", APPROVE);
+        let item = wait_item(&mut fx, &run, QueueKind::HumanPhase);
+        assert_eq!(
+            answer(&mut fx, &item, QueueAnswer::Stop {}),
+            QueueAnswerResult::Done {}
+        );
+        wait_until("run stops", Duration::from_secs(30), || {
+            matches!(run_get(&mut fx, &run).summary.state, RunState::Stopped {})
+        });
+        assert_exported_once(&mut fx, &board, &task_rel, keep, "Is it right?", "stop");
+    }
+}
+
+#[test]
+fn dismiss_ask_acceptance_exports_once_with_dismiss_answer_for_notes_and_items() {
+    const REV: &str = "  rev_accept:
+    phases:
+      review: { role: reviewer, prompt: review, outputs: [findings.md], required_sections: [verdict] }
+      fix: { role: collide/builder, prompt: fix }
+      acceptance: { role: collide/builder, prompt: acceptance }
+roles:
+  reviewer:
+    agent: claude
+    definition: agents/reviewer.md
+    model: fast
+";
+    for keep in ["notes", "items"] {
+        let root = TempRoot::new();
+        let built = super::common::bundle("holds-qkeep-dismiss-packs");
+        let setup = Setup {
+            bundle: Some(built.0.clone()),
+            ..node_setup()
+        };
+        let (mut fx, board, _scratch) = quick_in(Fixture::new(
+            &report_with(&root, &[write_file("made.txt", "ok\n")]),
+            setup,
+        ));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let node_dir = std::env::split_paths(&path)
+            .find(|dir| collide_host::os::program_in(dir, "node").is_some())
+            .expect("node is on the PATH");
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(node_dir.join("node"), fx.root.join("bin/node"));
+        #[cfg(not(unix))]
+        let _ = std::fs::copy(node_dir.join("node"), fx.root.join("bin/node"));
+
+        let epic_dir = fx.repo.join(".collide/planning/epics/ep-001-aa-alpha");
+        std::fs::create_dir_all(epic_dir.join("tasks")).unwrap();
+        std::fs::write(
+            epic_dir.join("epic.md"),
+            "---\nid: ep-001-aa\nkind: epic\nstatus: active\ntitle: \"Alpha\"\nowners: []\nlinks: []\n---\n",
+        )
+        .unwrap();
+        let task_rel = ".collide/planning/epics/ep-001-aa-alpha/tasks/ts-0001-aa-first.md";
+        std::fs::write(
+            fx.repo.join(task_rel),
+            "---\nid: ts-0001-aa\nkind: task\nstatus: ready\ntitle: \"First plan task\"\nowners: []\nlinks: []\n---\n\n## Goal\nShip it.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            fx.repo.join(".collide/config.yaml"),
+            format!("questions:\n  keep:\n    plan: {keep}\n"),
+        )
+        .unwrap();
+        let agents = fx.repo.join(".collide/packs/mine/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        std::fs::write(
+            agents.join("reviewer.md"),
+            "---\nname: reviewer\ndescription: test role\n---\nFollow instructions.\n",
+        )
+        .unwrap();
+        own_pack(&fx, REV);
+        trust_the_line(&mut fx, &board);
+        let key = "plan:ts-0001-aa".to_string();
+        wait_until("plan source indexes task", Duration::from_secs(30), || {
+            let list: collide_core::owner::TaskListResult = call(
+                &mut fx,
+                "task.list",
+                &collide_core::owner::TaskListParams {
+                    board: board.clone(),
+                    view: None,
+                    ready: false,
+                    kind: None,
+                    checkout: None,
+                    filter: None,
+                    limit: None,
+                    cursor: None,
+                },
+            );
+            list.tasks.iter().any(|t| t.key == key)
+        });
+        let params = start_params(&board, &[&key], Some("mine/rev_accept"));
+        let RunStartResult::Started { run } = start(&mut fx, &params) else {
+            panic!("refused: {:?}", start(&mut fx, &params));
+        };
+
+        let _item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+        fx.stop_daemon();
+        let store = collide_host::store::Store::open(&fx.paths().store_dir).unwrap();
+        let contexts = store.run_contexts().unwrap();
+        let (_, ctx_json) = contexts.iter().find(|(of, _)| of == &run).unwrap();
+        let mut ctx: serde_json::Value = serde_json::from_str(ctx_json).unwrap();
+        ctx["ask_token"] = json!("ask_acceptance");
+        store.set_run_context(&run, &ctx.to_string()).unwrap();
+        drop(store);
+        fx.start_daemon_with(Setup {
+            bundle: Some(built.0.clone()),
+            ..node_setup()
+        });
+
+        let item = wait_item(&mut fx, &run, QueueKind::AskHuman);
+        assert_eq!(
+            answer(&mut fx, &item, QueueAnswer::Dismiss {}),
+            QueueAnswerResult::Done {}
+        );
+        wait_until("run ends closed", Duration::from_secs(30), || {
+            matches!(
+                run_get(&mut fx, &run).summary.state,
+                RunState::Ended { ref outcome } if outcome.as_str() == "closed"
+            )
+        });
+        assert_exported_once(&mut fx, &board, task_rel, keep, &item.title, "dismiss");
+    }
+}

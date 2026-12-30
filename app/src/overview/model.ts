@@ -1,7 +1,7 @@
 // What the Overview lists (ts-0540-ov): every open board's runs and what waits for the person, in one order. It knows
 // no kind of work: a run is its steps, its state and what waits on it, whatever its workflow is.
 import { boardName, isMissing } from '../frame/boards.ts'
-import { boardOfSourceCheck, boardOfStatusCheck } from '../loop/source-facts.ts'
+import { boardOfQuestionsKeep, boardOfSourceCheck, boardOfStatusCheck } from '../loop/source-facts.ts'
 import type { BoardSummary, QueueItem, RunSummary } from '../loop/types.ts'
 import { runIsOver } from '../runs/runFilter.ts'
 import { isQuiet } from '../runs/working.ts'
@@ -32,7 +32,8 @@ function inOrder(a: OverviewRun, b: OverviewRun): number {
   if (rank(a) === 0) return oldest(a.needs) - oldest(b.needs)
   return b.run.started_ms - a.run.started_ms
 }
-const boardOf = (item: QueueItem) => boardOfSourceCheck(item) ?? boardOfStatusCheck(item)
+const boardOf = (item: QueueItem) =>
+  boardOfSourceCheck(item) ?? boardOfStatusCheck(item) ?? boardOfQuestionsKeep(item)
 const oldest = (items: readonly QueueItem[]) => Math.min(...items.map((item) => item.since_ms))
 
 /**

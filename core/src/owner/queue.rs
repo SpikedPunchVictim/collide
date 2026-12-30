@@ -62,6 +62,9 @@ pub enum QueueKind {
     /// corpus and gone when the status is mapped or the option is removed from the source (0.10, "A status no one
     /// mapped"). The item's `source` and `status` name it and its `detail` is the fix.
     StatusCheck,
+    /// A source whose pack declares `questions: ask` with no value in the user's or repo's settings yet: one item per
+    /// board and source, answered with `notes`, `items`, `local`, or `none` (0.7, 0.8; ts-0392-wd).
+    QuestionsKeep,
 }
 
 /// What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.

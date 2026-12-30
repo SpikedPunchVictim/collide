@@ -207,6 +207,23 @@ pub trait BoardTaskOps: Send + Sync {
         Err("source declarations are not available on this task bridge".to_string())
     }
 
+    /// The effective `questions.keep` policy for `key`'s source on `board`, after checking source capabilities.
+    fn questions_keep(&self, _board: &str, _key: &str) -> collide_core::questions::QuestionsKeep {
+        collide_core::questions::QuestionsKeep::Local
+    }
+
+    /// Writes one run question (answered, or unanswered at run end) to its task's source according to
+    /// `questions.keep`. Returns `Ok(true)` when it was written to the source (`notes` or `items`), `Ok(false)` when
+    /// kept local or not applicable.
+    fn keep_question(
+        &self,
+        _phases: &crate::phases::Phases,
+        _board: &str,
+        _question: &collide_core::owner::RunQuestion,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Every pack loaded for `board`, with its manifest and on-disk folder.
     fn loaded_packs(
         &self,

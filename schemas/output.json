@@ -3610,6 +3610,9 @@
         "power": {
           "$ref": "#/$defs/PowerSettings"
         },
+        "questions": {
+          "$ref": "#/$defs/QuestionsSettings"
+        },
         "run": {
           "$ref": "#/$defs/RunSettings"
         },
@@ -10729,8 +10732,18 @@
     },
     "ProviderEntry": {
       "additionalProperties": false,
-      "description": "One entry of `providers:`: the script that starts the provider, relative to the pack directory.",
+      "description": "One entry of `providers:`: the script that starts the provider, relative to the pack directory, and an optional\ndefault for `questions.keep` (`notes | items | local | none | ask`).",
       "properties": {
+        "questions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionsDefault"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "script": {
           "minLength": 1,
           "type": "string"
@@ -10770,6 +10783,30 @@
             "string",
             "null"
           ]
+        }
+      },
+      "type": "object"
+    },
+    "QuestionsDefault": {
+      "description": "The default a pack declares on a `providers:` entry (`providers.<source>.questions`).",
+      "enum": [
+        "notes",
+        "items",
+        "local",
+        "none",
+        "ask"
+      ],
+      "type": "string"
+    },
+    "QuestionsSettings": {
+      "additionalProperties": false,
+      "description": "`questions:` (0.7, 0.8; ts-0392-wd). `keep` maps a source name to where run questions and their answers are kept:\n`notes`, `items`, `local`, or `none`.",
+      "properties": {
+        "keep": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
         }
       },
       "type": "object"
@@ -11389,6 +11426,11 @@
         {
           "const": "status_check",
           "description": "A status that a source declared and `board.yaml` does not map: one item for each such status, derived from the\ncorpus and gone when the status is mapped or the option is removed from the source (0.10, \"A status no one\nmapped\"). The item's `source` and `status` name it and its `detail` is the fix.",
+          "type": "string"
+        },
+        {
+          "const": "questions_keep",
+          "description": "A source whose pack declares `questions: ask` with no value in the user's or repo's settings yet: one item per\nboard and source, answered with `notes`, `items`, `local`, or `none` (0.7, 0.8; ts-0392-wd).",
           "type": "string"
         }
       ]

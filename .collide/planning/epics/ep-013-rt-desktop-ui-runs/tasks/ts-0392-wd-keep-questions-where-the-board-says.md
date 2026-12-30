@@ -26,3 +26,4 @@ Build `questions.keep` with its values `notes`, `items`, `local` and `none` (0.7
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
+- Merged from `run-1798654014530-854` (`7f04dd8f`, `c2` and `c3` `met`). Kept `active` for `c1` follow-up gaps: (1) at `questions.keep: none`, a follow-up `qu-` item written via `task.apply(create, kind="question")` is not deleted on run end (only the `run_questions` SQLite row is deleted); (2) `none` run-end deletion is tested via `store.delete_run_questions` directly instead of ending a run through the daemon lifecycle (neither `local` nor `none` has a `holds.rs` run-lifecycle test).

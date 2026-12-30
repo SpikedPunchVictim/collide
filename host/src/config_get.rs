@@ -41,9 +41,10 @@ use collide_core::agent_layers::{
 use collide_core::owner::{
     ConfigEntry, ConfigGetParams, ConfigGetResult, ConfigLayerFile, ConfigPackAddParams,
     ConfigPackEnableParams, ConfigPackLinkParams, ConfigPackResult, ConfigPackUpdateParams,
-    ConfigPackUpdateResult, ConfigSetParams, ConfigSetResult, ConfigWriteLayer, PackEntry,
-    PackOrigin, RunHostFile, RunHostScope, SettingLayer,
+    ConfigPackUpdateResult, ConfigSetParams, ConfigSetResult, ConfigWriteLayer, OverriddenValue,
+    PackEntry, PackOrigin, RunHostFile, RunHostScope, SettingLayer,
 };
+use collide_core::questions::{QuestionsDefault, QuestionsKeep};
 use collide_core::run_hosts::{RUN_HOSTS_KEY, check_host, is_git_host};
 use collide_core::profile::{FoundProfile, Profile, ProfileLookupError, find_profile};
 use collide_core::resolve::is_safe_token;
@@ -196,6 +197,114 @@ fn pack_settings(line: Option<&LoadedLine>) -> Vec<PackSettings<'_>> {
     })
 }
 
+/// The resolved `questions.keep.<source>` policy across layers (0.7, 0.8; ts-0392-wd).
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuestionsKeepSetting {
+    pub source: String,
+    pub value: QuestionsDefault,
+    pub layer: SettingLayer,
+    /// True when the provider declares `questions: ask` and neither user nor repo settings provide a value.
+    pub ask_pending: bool,
+    pub overridden: Option<OverriddenValue>,
+}
+
+/// Resolves `questions.keep.<source>` for each source on `line` (or explicitly set in `user`/`repo`).
+fn resolve_questions_keep(
+    user: &UserFiles,
+    line: Option<&LoadedLine>,
+) -> Vec<QuestionsKeepSetting> {
+    let mut defaults: BTreeMap<String, (crate::board_load::PackOrigin, QuestionsDefault)> =
+        BTreeMap::new();
+    let mut sources: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    if let Some(line) = line {
+        for pack in &line.packs {
+            for (source, provider) in &pack.manifest.providers {
+                if source == crate::scratch::SOURCE {
+                    continue;
+                }
+                sources.insert(source.clone());
+                let default = provider.questions.unwrap_or(QuestionsDefault::Notes);
+                // Match `sources::plan`: a non-builtin pack overrides a builtin pack for the same source name.
+                match defaults.get(source) {
+                    Some((crate::board_load::PackOrigin::Builtin, _))
+                        if pack.origin != crate::board_load::PackOrigin::Builtin =>
+                    {
+                        defaults.insert(source.clone(), (pack.origin, default));
+                    }
+                    None => {
+                        defaults.insert(source.clone(), (pack.origin, default));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let repo = line.map(|l| &l.config);
+    for map in [
+        &user.global.questions.keep,
+        &user.board.questions.keep,
+        &repo.map(|r| &r.questions.keep).cloned().unwrap_or_default(),
+    ] {
+        for source in map.keys() {
+            sources.insert(source.clone());
+        }
+    }
+    let mut resolved = Vec::with_capacity(sources.len());
+    for source in sources {
+        let default = defaults
+            .get(&source)
+            .map(|(_, value)| *value)
+            .unwrap_or(QuestionsDefault::Notes);
+        let user_val = user
+            .board
+            .questions
+            .keep
+            .get(&source)
+            .or_else(|| user.global.questions.keep.get(&source))
+            .and_then(|raw| QuestionsKeep::parse(raw));
+        let repo_val = repo
+            .and_then(|r| r.questions.keep.get(&source))
+            .and_then(|raw| QuestionsKeep::parse(raw));
+        let (value, layer, ask_pending, overridden) = match (user_val, repo_val) {
+            (Some(u), Some(r)) => (
+                QuestionsDefault::parse(r.as_str()).unwrap_or(QuestionsDefault::Notes),
+                SettingLayer::Repo,
+                false,
+                Some(OverriddenValue {
+                    value: Value::String(u.as_str().to_string()),
+                    layer: SettingLayer::User,
+                }),
+            ),
+            (None, Some(r)) => (
+                QuestionsDefault::parse(r.as_str()).unwrap_or(QuestionsDefault::Notes),
+                SettingLayer::Repo,
+                false,
+                None,
+            ),
+            (Some(u), None) => (
+                QuestionsDefault::parse(u.as_str()).unwrap_or(QuestionsDefault::Notes),
+                SettingLayer::User,
+                false,
+                None,
+            ),
+            (None, None) => (
+                default,
+                SettingLayer::Default,
+                default == QuestionsDefault::Ask,
+                None,
+            ),
+        };
+        resolved.push(QuestionsKeepSetting {
+            source,
+            value,
+            layer,
+            ask_pending,
+            overridden,
+        });
+    }
+    resolved
+}
+
 fn resolve(user: &UserFiles, line: Option<&LoadedLine>, profile: Option<ProfileUse>) -> Resolved {
     let packs = pack_settings(line);
     let empty = ConfigFile::default();
@@ -220,6 +329,16 @@ fn resolve(user: &UserFiles, line: Option<&LoadedLine>, profile: Option<ProfileU
         .find(|entry| entry.key == "ask.agent" && entry.value.is_none())
     {
         entry.value = Some(Value::String(agents.ask_agent.clone()));
+    }
+    for q in resolve_questions_keep(user, line) {
+        settings.entries.push(ConfigEntry {
+            key: format!("questions.keep.{}", q.source),
+            value: Some(Value::String(q.value.as_str().to_string())),
+            layer: q.layer,
+            secret: false,
+            overridden: q.overridden,
+            is_set: None,
+        });
     }
     Resolved { settings, agents }
 }
@@ -434,6 +553,36 @@ impl ConfigService {
                     known.join(", ")
                 ))
             })
+    }
+
+    /// Resolves `questions.keep.<source>` for all sources of `board`.
+    pub fn questions_keep_all(
+        &self,
+        board: BoardRef,
+        path: &OsStr,
+    ) -> Result<Vec<QuestionsKeepSetting>, GetError> {
+        let gathered = self.gather(Some(board), path).map_err(GetError::Refused)?;
+        Ok(resolve_questions_keep(&gathered.user, gathered.line.as_ref()))
+    }
+
+    /// Resolves `questions.keep.<source>` for one source of `board`.
+    pub fn questions_keep_for(
+        &self,
+        board: BoardRef,
+        source: &str,
+        path: &OsStr,
+    ) -> Result<QuestionsKeepSetting, GetError> {
+        let all = self.questions_keep_all(board, path)?;
+        Ok(all
+            .into_iter()
+            .find(|entry| entry.source == source)
+            .unwrap_or(QuestionsKeepSetting {
+                source: source.to_string(),
+                value: QuestionsDefault::Notes,
+                layer: SettingLayer::Default,
+                ask_pending: false,
+                overridden: None,
+            }))
     }
 
     /// The settings of `board` (or the user's alone), with `params.profile` on top, narrowed to `params.key`.
@@ -925,6 +1074,9 @@ impl ConfigService {
         if let Some(rest) = key.strip_prefix("agents.") {
             return self.set_agent(params, board, gathered, rest);
         }
+        if let Some(source) = key.strip_prefix("questions.keep.") {
+            return self.set_questions_keep(params, board, gathered, source);
+        }
         let packs = pack_settings(gathered.line.as_ref());
         let Some(info) = find_setting(&packs, key) else {
             return Err(SetError::Invalid(not_found(key, board.is_some())));
@@ -961,6 +1113,40 @@ impl ConfigService {
         let resolved = self.write_user_value(
             key,
             &|file| file.with_value(&at, value.clone()),
+            board,
+            gathered,
+        )?;
+        read_back(resolved, key)
+    }
+
+    /// Sets `questions.keep.<source>` to one of `notes`, `items`, `local`, or `none` in the user's file.
+    fn set_questions_keep(
+        &self,
+        params: &ConfigSetParams,
+        board: Option<BoardRef>,
+        gathered: &Gathered,
+        source: &str,
+    ) -> Result<ConfigSetResult, SetError> {
+        let key = params.key.as_str();
+        if !is_safe_token(source) {
+            return Err(SetError::Invalid(format!(
+                "`{source}` cannot name a source for `questions.keep`"
+            )));
+        }
+        let Some(raw) = params.value.as_str() else {
+            return Err(SetError::Invalid(format!(
+                "`{key}` must be one of notes, items, local, none"
+            )));
+        };
+        if QuestionsKeep::parse(raw).is_none() {
+            return Err(SetError::Invalid(format!(
+                "`{key}`: `{raw}` must be one of notes, items, local, none"
+            )));
+        }
+        let at = ["questions", "keep", source];
+        let resolved = self.write_user_value(
+            key,
+            &|file| file.with_value(&at, Value::String(raw.to_string())),
             board,
             gathered,
         )?;

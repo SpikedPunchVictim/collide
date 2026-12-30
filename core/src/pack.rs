@@ -113,12 +113,15 @@ pub struct Requires {
     pub model_name: Option<String>,
 }
 
-/// One entry of `providers:`: the script that starts the provider, relative to the pack directory.
+/// One entry of `providers:`: the script that starts the provider, relative to the pack directory, and an optional
+/// default for `questions.keep` (`notes | items | local | none | ask`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderEntry {
     #[schemars(length(min = 1))]
     pub script: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<crate::questions::QuestionsDefault>,
 }
 
 /// A hook (0.5): the script that runs, how long it may run, how long it gets to stop, and a JSON Schema for each

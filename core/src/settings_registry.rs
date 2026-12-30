@@ -270,10 +270,10 @@ impl CollideSetting {
     }
 }
 
-/// The first part of every key Collide owns: `agents`, `ask`, `disk`, `claude`, `ui_tools` and `run`. A pack may not
-/// take one as its name, because `<pack>.<key>` would then name two things.
+/// The first part of every key Collide owns: `agents`, `questions`, `ask`, `disk`, `claude`, `ui_tools`, `run` and
+/// `power`. A pack may not take one as its name, because `<pack>.<key>` would then name two things.
 pub fn collide_roots() -> Vec<&'static str> {
-    let mut roots = vec![AGENTS_ROOT];
+    let mut roots = vec![AGENTS_ROOT, QUESTIONS_ROOT];
     for setting in COLLIDE_SETTINGS {
         let root = setting.key.split('.').next().unwrap_or(setting.key);
         if !roots.contains(&root) {
@@ -285,6 +285,9 @@ pub fn collide_roots() -> Vec<&'static str> {
 
 /// The root of the agent entries (`agents.<id>.<field>`), which have rules of their own and are not in the registry.
 pub const AGENTS_ROOT: &str = "agents";
+
+/// The root of `questions.keep.<source>`, which is keyed per source and has rules of its own.
+pub const QUESTIONS_ROOT: &str = "questions";
 
 /// The entry for `key` (`disk.floor_gib`), or `None` for a key that is not one of Collide's own.
 pub fn collide_setting(key: &str) -> Option<&'static CollideSetting> {

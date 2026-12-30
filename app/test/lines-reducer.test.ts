@@ -197,6 +197,32 @@ describe('filtering over two boards', () => {
       false,
     )
   })
+
+  test('board-level questions_keep item resolves to its board and matches line filters', () => {
+    const questionsKeep = {
+      ...permissionItem('questions-keep:b-alpha:plain', '', ''),
+      run: undefined,
+      kind: 'questions_keep' as const,
+      source: 'plain',
+      tokens: ['notes', 'items', 'local', 'none'],
+      answers: ['text' as const],
+    }
+    expect(resolveItemLine(questionsKeep, allRuns, twoBoards)).toEqual({
+      board: 'b-alpha',
+      boardName: 'alpha',
+      line: 'main',
+    })
+    const pickedAlphaFeat = { mode: 'picked' as const, lines: [{ board: 'b-alpha', line: 'feature/x' }] }
+    const pickedBeta = { mode: 'picked' as const, lines: [{ board: 'b-beta', line: 'main' }] }
+    expect(itemMatchesLines(questionsKeep, allRuns, twoBoards, pickedAlphaFeat, null)).toBe(true)
+    expect(itemMatchesLines(questionsKeep, allRuns, twoBoards, pickedBeta, null)).toBe(false)
+    expect(itemMatchesLines(questionsKeep, allRuns, twoBoards, SELECTED_LINE, { board: 'b-alpha', line: 'main' })).toBe(
+      true,
+    )
+    expect(itemMatchesLines(questionsKeep, allRuns, twoBoards, SELECTED_LINE, { board: 'b-beta', line: 'main' })).toBe(
+      false,
+    )
+  })
 })
 
 describe('persistence', () => {

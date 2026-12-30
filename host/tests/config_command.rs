@@ -199,7 +199,9 @@ fn with_no_key_every_setting_is_listed_one_to_a_line_in_order() {
             "ferry.greeting",
             "ferry.lanePool",
             "ferry.layout",
-            "ferry.notifyHook"
+            "ferry.notifyHook",
+            "questions.keep.github",
+            "questions.keep.plan"
         ]
     );
 }

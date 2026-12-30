@@ -21,6 +21,7 @@
 
 use crate::guard_mode::GUARD_MODE_KEY;
 use crate::profile::RoleConfig;
+use crate::questions::QuestionsKeep;
 use crate::run_hosts::{HostProblem, RUN_HOSTS_KEY, check_host};
 use crate::run_write_paths::{RUN_WRITE_PATHS_KEY, WritePathProblem, check_write_path};
 use crate::settings_registry::{
@@ -277,6 +278,21 @@ impl PowerSettings {
     }
 }
 
+/// `questions:` (0.7, 0.8; ts-0392-wd). `keep` maps a source name to where run questions and their answers are kept:
+/// `notes`, `items`, `local`, or `none`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionsSettings {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keep: BTreeMap<String, String>,
+}
+
+impl QuestionsSettings {
+    fn is_empty(&self) -> bool {
+        *self == QuestionsSettings::default()
+    }
+}
+
 /// `run:`. `guard_mode` is the run's guard mode: `contained` or `ask_everything` (0.3, 0.7). In the user's file it is
 /// the default for every board, and in the user's file for one board it is that board's. It is text here and
 /// checked against the registry's closed set, so the problem names the key and the allowed values. A per-user key:
@@ -324,6 +340,8 @@ pub struct ConfigFile {
     pub run: RunSettings,
     #[serde(default, skip_serializing_if = "PowerSettings::is_empty")]
     pub power: PowerSettings,
+    #[serde(default, skip_serializing_if = "QuestionsSettings::is_empty")]
+    pub questions: QuestionsSettings,
     /// Pack settings: pack name, then key, then value. A pack's schema checks each value (Stage 4a), and a key
     /// the pack marks `secret: true` is refused here ([`secrets_in_file`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -467,6 +485,8 @@ pub enum SettingsError {
         entry: String,
         problem: WritePathProblem,
     },
+    /// An entry of `questions.keep` with an empty source name or an unknown value.
+    BadQuestionsKeep { source: String, value: String },
 }
 
 impl fmt::Display for SettingsError {
@@ -512,6 +532,16 @@ impl fmt::Display for SettingsError {
             }
             SettingsError::BadWritePath { entry, problem } => {
                 write!(f, "`{RUN_WRITE_PATHS_KEY}`: {entry:?} {problem}")
+            }
+            SettingsError::BadQuestionsKeep { source, value } => {
+                if source.trim().is_empty() {
+                    write!(f, "`questions.keep` has an entry with no source name")
+                } else {
+                    write!(
+                        f,
+                        "`questions.keep.{source}`: `{value}` must be one of notes, items, local, none"
+                    )
+                }
             }
         }
     }
@@ -709,6 +739,14 @@ pub fn check_config_file(file: &ConfigFile) -> Result<(), Vec<SettingsError>> {
             errors.push(SettingsError::BadWritePath {
                 entry: entry.clone(),
                 problem,
+            });
+        }
+    }
+    for (source, value) in &file.questions.keep {
+        if source.trim().is_empty() || QuestionsKeep::parse(value).is_none() {
+            errors.push(SettingsError::BadQuestionsKeep {
+                source: source.clone(),
+                value: value.clone(),
             });
         }
     }

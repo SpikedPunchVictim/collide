@@ -25,3 +25,9 @@ describe('the kind of a status no one mapped', () => {
     expect(QUEUE_KIND_WORDS.status_check).not.toBe(QUEUE_KIND_WORDS.source_check)
   })
 })
+
+describe('the kind of a questions.keep ask item', () => {
+  test('is named', () => {
+    expect(QUEUE_KIND_WORDS.questions_keep).toBe('Where to keep questions')
+  })
+})

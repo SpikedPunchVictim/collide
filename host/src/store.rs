@@ -74,7 +74,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 25] = [
+pub const MIGRATIONS: [Migration; 26] = [
     Migration {
         version: 1,
         name: "events",
@@ -236,6 +236,11 @@ pub const MIGRATIONS: [Migration; 25] = [
         version: 25,
         name: "imported_sessions",
         sql: IMPORTED_SESSIONS_SQL,
+    },
+    Migration {
+        version: 26,
+        name: "run_questions_kept",
+        sql: "ALTER TABLE run_questions ADD COLUMN kept_ms INTEGER",
     },
 ];
 
@@ -1192,6 +1197,40 @@ impl Store {
         }
     }
 
+    /// Records the answer to the specific question row identified by `seq`. Returns whether a row was updated.
+    pub fn answer_question_seq(
+        &self,
+        seq: i64,
+        answer: &str,
+        answered_by: &str,
+        answered_ms: u64,
+    ) -> Result<bool, StoreError> {
+        let answered_ms = i64::try_from(answered_ms).unwrap_or(i64::MAX);
+        let updated = self
+            .connect()?
+            .execute(
+                "UPDATE run_questions
+                 SET answer = ?2, answered_by = ?3, answered_ms = ?4
+                 WHERE seq = ?1 AND answer IS NULL",
+                params![seq, answer, answered_by, answered_ms],
+            )
+            .map_err(|e| sql_error("updating a run question answer", e))?;
+        Ok(updated > 0)
+    }
+
+    /// Clears a recorded answer on `seq` when a transition that saved it ahead of time is refused or rolled back.
+    pub fn clear_question_answer_seq(&self, seq: i64) -> Result<(), StoreError> {
+        self.connect()?
+            .execute(
+                "UPDATE run_questions
+                 SET answer = NULL, answered_by = NULL, answered_ms = NULL
+                 WHERE seq = ?1",
+                params![seq],
+            )
+            .map_err(|e| sql_error("clearing a run question answer", e))?;
+        Ok(())
+    }
+
     /// Records the answer to the specific question row identified by `seq`.
     pub fn record_question_answered_seq(
         &self,
@@ -1200,16 +1239,8 @@ impl Store {
         answered_by: &str,
         answered_ms: u64,
     ) -> Result<(), StoreError> {
-        let answered_ms = i64::try_from(answered_ms).unwrap_or(i64::MAX);
-        self.connect()?
-            .execute(
-                "UPDATE run_questions
-                 SET answer = ?2, answered_by = ?3, answered_ms = ?4
-                 WHERE seq = ?1 AND answer IS NULL",
-                params![seq, answer, answered_by, answered_ms],
-            )
-            .map_err(|e| sql_error("updating a run question answer", e))?;
-        Ok(())
+        self.answer_question_seq(seq, answer, answered_by, answered_ms)
+            .map(|_| ())
     }
 
     /// Records the answer to the newest unanswered question row with `id`, who answered it, and when.
@@ -1298,6 +1329,129 @@ impl Store {
             .map_err(|e| sql_error("reading run questions", e))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| sql_error("reading run questions", e))
+    }
+
+    /// Reads one run question by its surrogate `seq`, along with its board and `kept_ms` marker when exported.
+    pub fn question_by_seq(
+        &self,
+        seq: i64,
+    ) -> Result<Option<(String, RunQuestion, Option<u64>)>, StoreError> {
+        let conn = self.connect()?;
+        match conn.query_row(
+            "SELECT q.board, q.id, q.kind, q.task, q.run, q.phase, q.round, q.asked_ms, q.text, q.tokens,
+                    q.answer, q.answered_by, q.answered_ms, q.kept_ms
+             FROM run_questions q
+             WHERE q.seq = ?1",
+            params![seq],
+            |row| {
+                let board: Option<String> = row.get(0)?;
+                let kind_str: String = row.get(2)?;
+                let kind = match kind_str.as_str() {
+                    "human_phase" => RunQuestionKind::HumanPhase,
+                    "follow_up" => RunQuestionKind::FollowUp,
+                    _ => RunQuestionKind::AskHuman,
+                };
+                let round: Option<i64> = row.get(6)?;
+                let asked_ms: i64 = row.get(7)?;
+                let tokens_json: String = row.get(9)?;
+                let tokens: Vec<String> = serde_json::from_str(&tokens_json).unwrap_or_default();
+                let answered_ms: Option<i64> = row.get(12)?;
+                let kept_ms: Option<i64> = row.get(13)?;
+                Ok((
+                    board.unwrap_or_default(),
+                    RunQuestion {
+                        id: row.get(1)?,
+                        kind,
+                        task: row.get(3)?,
+                        run: row.get(4)?,
+                        phase: row.get(5)?,
+                        round: round.and_then(|r| u32::try_from(r).ok()),
+                        asked_ms: u64::try_from(asked_ms).unwrap_or(0),
+                        text: row.get(8)?,
+                        tokens,
+                        answer: row.get(10)?,
+                        answered_by: row.get(11)?,
+                        answered_ms: answered_ms.and_then(|ms| u64::try_from(ms).ok()),
+                    },
+                    kept_ms.and_then(|ms| u64::try_from(ms).ok()),
+                ))
+            },
+        ) {
+            Ok(row) => Ok(Some(row)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(sql_error("reading a run question by seq", e)),
+        }
+    }
+
+    /// All questions of `run` that have not yet been exported (`kept_ms IS NULL`), oldest first.
+    pub fn unkept_questions_for_run(
+        &self,
+        run: &str,
+    ) -> Result<Vec<(i64, RunQuestion)>, StoreError> {
+        let conn = self.connect()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT seq, id, kind, task, run, phase, round, asked_ms, text, tokens,
+                        answer, answered_by, answered_ms
+                 FROM run_questions
+                 WHERE run = ?1 AND kept_ms IS NULL
+                 ORDER BY asked_ms ASC, seq ASC",
+            )
+            .map_err(|e| sql_error("preparing unkept run questions query", e))?;
+        let rows = statement
+            .query_map(params![run], |row| {
+                let seq: i64 = row.get(0)?;
+                let kind_str: String = row.get(2)?;
+                let kind = match kind_str.as_str() {
+                    "human_phase" => RunQuestionKind::HumanPhase,
+                    "follow_up" => RunQuestionKind::FollowUp,
+                    _ => RunQuestionKind::AskHuman,
+                };
+                let round: Option<i64> = row.get(6)?;
+                let asked_ms: i64 = row.get(7)?;
+                let tokens_json: String = row.get(9)?;
+                let tokens: Vec<String> = serde_json::from_str(&tokens_json).unwrap_or_default();
+                let answered_ms: Option<i64> = row.get(12)?;
+                Ok((
+                    seq,
+                    RunQuestion {
+                        id: row.get(1)?,
+                        kind,
+                        task: row.get(3)?,
+                        run: row.get(4)?,
+                        phase: row.get(5)?,
+                        round: round.and_then(|r| u32::try_from(r).ok()),
+                        asked_ms: u64::try_from(asked_ms).unwrap_or(0),
+                        text: row.get(8)?,
+                        tokens,
+                        answer: row.get(10)?,
+                        answered_by: row.get(11)?,
+                        answered_ms: answered_ms.and_then(|ms| u64::try_from(ms).ok()),
+                    },
+                ))
+            })
+            .map_err(|e| sql_error("reading unkept run questions", e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| sql_error("reading unkept run questions", e))
+    }
+
+    /// Marks the question row `seq` as exported to its configured destination at `kept_ms`.
+    pub fn mark_question_kept(&self, seq: i64, kept_ms: u64) -> Result<(), StoreError> {
+        let kept_ms = i64::try_from(kept_ms).unwrap_or(i64::MAX);
+        self.connect()?
+            .execute(
+                "UPDATE run_questions SET kept_ms = ?2 WHERE seq = ?1",
+                params![seq, kept_ms],
+            )
+            .map_err(|e| sql_error("marking a run question kept", e))?;
+        Ok(())
+    }
+
+    /// Deletes all stored questions for `run` (used for `questions.keep: none` when a run ends).
+    pub fn delete_run_questions(&self, run: &str) -> Result<usize, StoreError> {
+        self.connect()?
+            .execute("DELETE FROM run_questions WHERE run = ?1", params![run])
+            .map_err(|e| sql_error("deleting run questions", e))
     }
 
     fn pairs(&self, sql: &str, context: &str) -> Result<Vec<(String, String)>, StoreError> {

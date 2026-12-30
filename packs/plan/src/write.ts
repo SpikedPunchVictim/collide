@@ -55,10 +55,39 @@ import type { Asker } from './transitions.ts'
 
 export { TEMP_SUFFIX } from './atomic.ts'
 
+export const ADD_NOTE = 'addNote'
 const SET_STATUS = 'setStatus'
 const LINK = 'link'
 const CLAIM = 'claim'
 const UNCLAIM = 'unclaim'
+
+const NOTE_BODY_MAX = 10_000
+const NOTE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const NOTES_HEADING = /^## Notes[ \t]*\r?\n?$/
+
+/** Makes the `## Notes` section end with `entry`: at the end of the body when missing, after what it has otherwise. */
+export function withNote(body: string, text: string, eol: string): string {
+  const entry = text.split(/\r?\n/).join(eol)
+  const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const at = lines.findIndex((line) => NOTES_HEADING.test(line))
+  if (at === -1) {
+    const kept = body.replace(/\s+$/, '')
+    const lead = /^(?:[ \t]*\r?\n)+/.exec(body)?.[0] ?? eol
+    return `${kept === '' ? lead : `${kept}${eol}${eol}`}## Notes${eol}${eol}${entry}${eol}`
+  }
+  let end = at + 1
+  while (end < lines.length && !/^#{1,2}[ \t]/.test(lines[end] as string)) end++
+  const held = lines
+    .slice(at + 1, end)
+    .join('')
+    .replace(/^(?:[ \t]*\r?\n)+/, '')
+    .replace(/\s+$/, '')
+  const heading = `${(lines[at] as string).replace(/\r?\n?$/, '')}${eol}`
+  const rest = lines.slice(end).join('')
+  const before = lines.slice(0, at).join('')
+  const kept = held === '' ? '' : `${held}${eol}${eol}`
+  return `${before}${heading}${eol}${kept}${entry}${eol}${rest === '' ? '' : `${eol}${rest}`}`
+}
 
 const idRegex = new RegExp(ID_PATTERN)
 
@@ -210,6 +239,24 @@ const OPS: Record<string, OpSpec> = {
       if (owners.includes(claimant)) return { kind: 'nothing' }
       if (owners.length > 0) return { kind: 'refuse', message: `${found.item.id} already shows an owner (${owners.join(', ')}); unclaim it first` }
       return { kind: 'edit', edit: (text) => setOwnerLine(text, claimant), expected: { ...frontmatter, owners: [claimant] } }
+    },
+  },
+  [ADD_NOTE]: {
+    check: (args) => {
+      const body = stringArg(args, 'body')
+      if (body === null || body.trim() === '' || body.length > NOTE_BODY_MAX || NOTE_CONTROL.test(body)) {
+        return `body must be text of 1 to ${NOTE_BODY_MAX} characters, with no control character but a tab and a line break`
+      }
+      return onlyKeys(args, ['body'])
+    },
+    prepare: (_found, _scan, args, frontmatter) => {
+      const bodyText = args.body as string
+      return {
+        kind: 'edit',
+        edit: (text) => ({ ok: true, text }),
+        expected: frontmatter,
+        body: (body, eol) => withNote(body, bodyText, eol),
+      }
     },
   },
   [UNCLAIM]: {
