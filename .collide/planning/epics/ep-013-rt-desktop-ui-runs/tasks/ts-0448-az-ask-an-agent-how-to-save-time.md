@@ -1,7 +1,7 @@
 ---
 id: ts-0448-az
 kind: task
-status: ready
+status: active
 title: "Ask an agent how to save time on a step"
 owners: []
 links:
