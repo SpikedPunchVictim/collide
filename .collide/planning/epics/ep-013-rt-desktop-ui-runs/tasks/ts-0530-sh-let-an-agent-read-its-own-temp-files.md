@@ -1,7 +1,7 @@
 ---
 id: ts-0530-sh
 kind: task
-status: ready
+status: active
 title: "Let an agent read the files it made in its own temporary folder"
 owners: []
 links: []
