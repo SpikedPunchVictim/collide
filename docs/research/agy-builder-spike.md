@@ -1,6 +1,6 @@
 # Spike: Antigravity CLI (`agy`) as a Collide builder (`ts-0500-kn`)
 
-Measured on **2026-12-29** against **`agy 1.6.5`** (`/Users/spikedpunchvictim/.local/bin/agy`, macOS arm64) under the
+Measured on **2026-12-29** against **`agy 1.6.5`** (`~/.local/bin/agy`, macOS arm64) under the
 owner's **$50 cap**. `gemini` CLI is not installed on this machine, so Gemini CLI findings remain unmeasured.
 
 ## Recommendation
