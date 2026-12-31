@@ -247,6 +247,142 @@ pub fn interactive_launch_spec(request: &LaunchRequest) -> Result<LaunchSpec, La
     })
 }
 
+/// File in a phase directory where the take-over `SessionStart` hook appends session-start payloads (JSONL).
+pub const SESSION_STARTS_FILE: &str = "session_starts.jsonl";
+
+/// Minimal `--settings` file passed on take-over to record `SessionStart` session ids across `/clear`.
+pub const SESSION_HOOK_SETTINGS_FILE: &str = "session_hook.json";
+
+/// The interactive launch spec for taking over a running headless phase in a PTY (0.11; ts-0410-tx):
+/// resumes the same session with `--mcp-config <snapshot>/mcp.json` and `--strict-mcp-config`, omits headless
+/// `-p`/stream-json flags and `--max-budget-usd` (measured S2), and optionally attaches a minimal `--settings` file
+/// containing only a `SessionStart` hook so `/clear` updates the session id.
+pub fn take_over_launch_spec(
+    request: &LaunchRequest,
+    session_hook_settings: Option<&std::path::Path>,
+) -> Result<LaunchSpec, LaunchError> {
+    let mut env = context_env(&request.role)?;
+    env.insert(
+        SUBPROCESS_SCRUB_VAR.to_string(),
+        RUN_SUBPROCESS_SCRUB.to_string(),
+    );
+    env.insert("TERM".to_string(), "xterm-256color".to_string());
+
+    let mut argv = session_args(&request.session)?.to_vec();
+    if let Some(model) = &request.model {
+        argv.extend(["--model".into(), safe("the model name", &model.name)?]);
+    }
+    let mcp = match request.snapshot_dir.join(MCP_FILE).to_str() {
+        Some(path) => path.to_string(),
+        None => {
+            return invalid(format!(
+                "the snapshot directory {} is not valid UTF-8",
+                request.snapshot_dir.display()
+            ));
+        }
+    };
+    argv.extend(["--mcp-config".into(), mcp, "--strict-mcp-config".into()]);
+    if let Some(settings) = session_hook_settings {
+        let path = match settings.to_str() {
+            Some(path) => path.to_string(),
+            None => {
+                return invalid(format!(
+                    "the session hook settings path {} is not valid UTF-8",
+                    settings.display()
+                ));
+            }
+        };
+        argv.extend(["--settings".into(), path]);
+    }
+    argv.push("--allowed-tools".into());
+    argv.extend(ALLOWED_TOOLS.map(String::from));
+
+    Ok(LaunchSpec {
+        argv,
+        env,
+        env_strip: env_strip(),
+        cwd: request.cwd.clone(),
+    })
+}
+
+/// Writes the minimal `--settings` file for take-over that records every `SessionStart` hook payload (including
+/// `/clear`) into `<log_phase_dir>/session_starts.jsonl`. The settings file is written into `settings_dir` (the run
+/// directory) so archiving a phase attempt does not move it. Leaves the person's own settings untouched (no
+/// `--setting-sources ""`).
+#[cfg(unix)]
+pub fn write_session_hook_settings(
+    settings_dir: &std::path::Path,
+    log_phase_dir: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, LaunchError> {
+    let log_path = log_phase_dir.join(SESSION_STARTS_FILE);
+    let log_text = log_path.to_str().ok_or_else(|| LaunchError::Invalid {
+        message: format!(
+            "the session starts path {} is not valid UTF-8",
+            log_path.display()
+        ),
+    })?;
+    let quoted = format!("'{}'", log_text.replace('\'', r"'\''"));
+    let command = format!("cat >> {quoted} && printf '\\n' >> {quoted}");
+    let body = serde_json::json!({
+        "hooks": {
+            "SessionStart": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": command,
+                        }
+                    ]
+                }
+            ]
+        }
+    });
+    let settings_path = settings_dir.join(SESSION_HOOK_SETTINGS_FILE);
+    let bytes = serde_json::to_vec(&body).map_err(|error| LaunchError::Invalid {
+        message: format!("serializing session hook settings: {error}"),
+    })?;
+    crate::atomic_write::write_atomically(
+        settings_dir,
+        SESSION_HOOK_SETTINGS_FILE,
+        &bytes,
+        0o600,
+        |f| f,
+    )
+    .map_err(|error| LaunchError::Invalid {
+        message: format!("writing {}: {error}", settings_path.display()),
+    })?;
+    Ok(Some(settings_path))
+}
+
+#[cfg(not(unix))]
+pub fn write_session_hook_settings(
+    _settings_dir: &std::path::Path,
+    _log_phase_dir: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, LaunchError> {
+    Ok(None)
+}
+
+/// Returns the newest valid `session_id` appended to `<phase_dir>/session_starts.jsonl` by the take-over
+/// `SessionStart` hook (for example after `/clear`), if any.
+pub fn latest_recorded_session_id(phase_dir: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(phase_dir.join(SESSION_STARTS_FILE)).ok()?;
+    for line in text.lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        if let Some(id) = value.get("session_id").and_then(serde_json::Value::as_str)
+            && is_safe_token(id)
+        {
+            return Some(id.to_string());
+        }
+    }
+    None
+}
+
 pub(super) fn invalid<T>(message: String) -> Result<T, LaunchError> {
     Err(LaunchError::Invalid { message })
 }
@@ -572,5 +708,104 @@ mod tests {
             Some(RUN_SUBPROCESS_SCRUB)
         );
         assert_eq!(spec.env.get("TERM").map(String::as_str), Some("xterm-256color"));
+    }
+
+    #[test]
+    fn take_over_launch_resumes_omits_max_budget_and_attaches_session_hook_settings() {
+        let role: Role = serde_json::from_value(serde_json::json!({
+            "agent": "claude"
+        }))
+        .unwrap();
+        let req = LaunchRequest {
+            role_name: "collide/builder".to_string(),
+            role,
+            phase_name: "build".to_string(),
+            phase: collide_core::workflow::AgentPhase {
+                role: "builder".to_string(),
+                prompt: collide_core::workflow::Prompt::Name("task".to_string()),
+                label: None,
+                gates: Vec::new(),
+                outputs: Vec::new(),
+                required_sections: Vec::new(),
+                record: false,
+                sandbox: None,
+                on_cold: collide_core::workflow::OnCold::default(),
+                fanout: None,
+                env: Default::default(),
+                then: None,
+            },
+            model: None,
+            budget_left_usd: Some(5.0),
+            session: SessionStart::Resume {
+                id: "11111111-1111-4111-8111-111111111111".to_string(),
+            },
+            cwd: std::path::PathBuf::from("/tmp/worktree"),
+            snapshot_dir: std::path::PathBuf::from("/tmp/snapshot"),
+            prompt: String::new(),
+            sandbox: collide_core::sandbox_plan::SandboxPlan {
+                mode: collide_core::guard_mode::GuardMode::Contained,
+                worktree: std::path::PathBuf::from("/tmp/worktree"),
+                git_dir: std::path::PathBuf::from("/tmp/.git"),
+                worktree_name: "wt".to_string(),
+                run_temp: std::path::PathBuf::from("/tmp/run-temp"),
+                toolchain: None,
+                write_paths: Vec::new(),
+                hosts: Vec::new(),
+                guard_hook: std::path::PathBuf::from("/tmp/collide-guard"),
+                daemon_socket: std::path::PathBuf::from("/tmp/d.sock"),
+                home: std::path::PathBuf::from("/tmp/home"),
+                uid: 501,
+                data_dir: std::path::PathBuf::from("/tmp/data"),
+                workspaces_dir: std::path::PathBuf::from("/tmp/workspaces"),
+                run_dir: std::path::PathBuf::from("/tmp/data/runs/r1"),
+                token_file: std::path::PathBuf::from("/tmp/token"),
+                blank_env: Vec::new(),
+            },
+        };
+        let hook_settings = std::path::Path::new("/tmp/phase/session_hook.json");
+        let spec = take_over_launch_spec(&req, Some(hook_settings)).unwrap();
+        assert!(spec.argv.contains(&"--resume".to_string()));
+        assert!(spec.argv.contains(&"--strict-mcp-config".to_string()));
+        assert!(spec.argv.contains(&"--mcp-config".to_string()));
+        assert!(spec.argv.contains(&"--settings".to_string()));
+        assert!(spec.argv.contains(&"/tmp/phase/session_hook.json".to_string()));
+        assert!(!spec.argv.contains(&"--max-budget-usd".to_string()));
+        assert!(!spec.argv.contains(&"--setting-sources".to_string()));
+        for forbidden in [
+            "-p",
+            "--print",
+            "--input-format",
+            "--output-format",
+            "--permission-prompt-tool",
+            "--permission-prompts",
+        ] {
+            assert!(!spec.argv.iter().any(|word| word == forbidden), "{forbidden}");
+        }
+    }
+
+    #[test]
+    fn latest_recorded_session_id_tracks_clear_and_ignores_bad_lines() {
+        let dir = std::env::temp_dir().join(format!(
+            "collide-session-id-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(latest_recorded_session_id(&dir), None);
+        std::fs::write(
+            dir.join(SESSION_STARTS_FILE),
+            concat!(
+                "{\"session_id\":\"sess-1\",\"source\":\"resume\"}\n",
+                "not json\n",
+                "{\"session_id\":\"sess-2\",\"source\":\"clear\"}\n",
+                "{\"session_id\":\"--bad-flag\",\"source\":\"clear\"}\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(latest_recorded_session_id(&dir).as_deref(), Some("sess-2"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

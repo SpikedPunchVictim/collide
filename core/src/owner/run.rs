@@ -1248,6 +1248,10 @@ pub struct RunTakeOverResult {
     pub terminal: String,
     pub session_id: String,
     pub replay: String,
+    /// Notice shown when the terminal opens (for example, that a take-over runs outside Collide's whole-process
+    /// profile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 /// `run.terminal_input` params: keys for the terminal, as base64.

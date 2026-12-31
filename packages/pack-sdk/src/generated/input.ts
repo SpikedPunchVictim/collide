@@ -6390,6 +6390,11 @@ export interface RunTakeOverParams {
  * repeat. Terminal bytes are not always UTF-8, so every byte string of this protocol is base64.
  */
 export interface RunTakeOverResult {
+  /**
+   * Notice shown when the terminal opens (for example, that a take-over runs outside Collide's whole-process
+   * profile).
+   */
+  notice?: string | null
   replay: string
   session_id: string
   terminal: string

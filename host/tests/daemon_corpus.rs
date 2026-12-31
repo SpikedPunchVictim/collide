@@ -3801,10 +3801,14 @@ fn a_run_agent_may_not_open_or_type_in_a_terminal() {
                 json!({ "terminal": "t1", "cols": 80, "rows": 24 }),
             ),
             ("run.detach", json!({ "terminal": "t1" })),
+            (
+                "run.end_take_over",
+                json!({ "run": "run-2", "phase": "build" }),
+            ),
         ],
     );
 
-    assert_eq!(replies, vec![json!(NOT_PERMITTED); 4], "{replies:?}");
+    assert_eq!(replies, vec![json!(NOT_PERMITTED); 5], "{replies:?}");
 }
 
 #[test]

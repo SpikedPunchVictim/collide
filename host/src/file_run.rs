@@ -62,6 +62,7 @@ mod ref_check;
 mod reprompt;
 mod rewinding;
 mod storage;
+mod take_over;
 
 use crate::adapters::acp::AcpAdapter;
 use crate::adapters::acp::antigravity::{
@@ -3185,6 +3186,18 @@ impl FileRuns {
         // A run stopped while paused wrote nothing since its pause.
         if !matches!(live.ctx.run_state, RunState::Paused { .. }) {
             live.ctx.cache_written_ms = Some(self.now_ms());
+            self.save(&live.ctx);
+        }
+        // If a take-over recorded a newer session id (for example after `/clear`), carry it forward so any later
+        // headless resume uses the new session id.
+        if let Some(new_id) = crate::adapters::claude::launch::latest_recorded_session_id(
+            &self.config.runs_dir.join(run).join(&end.key.phase),
+        ) && new_id != live.ctx.session_id
+        {
+            let old_id = std::mem::replace(&mut live.ctx.session_id, new_id.clone());
+            live.ctx
+                .sessions
+                .push(format!("take-over changed session from {old_id} to {new_id}"));
             self.save(&live.ctx);
         }
         if live.workspace.state() == WorkspaceState::InUse {

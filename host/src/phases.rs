@@ -211,6 +211,13 @@ pub struct PhaseOptions {
     pub close_wait: Duration,
 }
 
+/// Marker file written in a phase directory once a headless phase has been taken over in a terminal.
+pub const TAKE_OVER_MARKER: &str = "take_over.json";
+
+/// Notice reported when a take-over terminal opens (0.11; ts-0410-tx).
+pub const TAKE_OVER_NOTICE: &str =
+    "This terminal runs outside Collide's whole-process profile.";
+
 impl Default for PhaseOptions {
     fn default() -> Self {
         PhaseOptions {
@@ -566,6 +573,12 @@ struct EntryState {
     watching: bool,
     /// A stop of the run asked for this phase to end: its exit settles it `stopped` and not `ended` or `failed`.
     stop_requested: bool,
+    /// Switching this running headless phase into a PTY take-over: the old shim's exit does not settle the phase.
+    take_over_pending: bool,
+    /// `run.end_take_over` asked for this terminal phase to end: its exit settles it `ended` so its gates run.
+    end_take_over_requested: bool,
+    /// This phase has been taken over in a terminal.
+    is_take_over: bool,
     /// The shim was started by this daemon and has not answered a request yet.
     starting: bool,
     /// Why the phase paused, while it is paused and the daemon that paused it is this one.
@@ -1031,6 +1044,199 @@ impl Phases {
         let link = self.link_of(&entry)?;
         link.send(&DaemonMessage::CloseStdin {})
             .map_err(LinkError::Io)
+    }
+
+    /// Whether the phase is a take-over (in memory or persisted via [`TAKE_OVER_MARKER`] across daemon restarts).
+    pub fn is_take_over(&self, key: &PhaseKey) -> bool {
+        self.entry(key).is_some_and(|entry| {
+            locked(&entry.inner).is_take_over || entry.dir.join(TAKE_OVER_MARKER).is_file()
+        })
+    }
+
+    /// Whether the phase's `spec.json` launches a PTY terminal.
+    pub fn is_pty(&self, key: &PhaseKey) -> bool {
+        let Some(entry) = self.entry(key) else {
+            return false;
+        };
+        let Ok(text) = fs::read_to_string(entry.dir.join(shim_files::SPEC)) else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return false;
+        };
+        value
+            .get("stdio")
+            .and_then(|stdio| stdio.get("type"))
+            .and_then(serde_json::Value::as_str)
+            == Some("pty")
+    }
+
+    /// Stops a running headless phase's child without settling the phase, so [`Phases::start_take_over_phase`] can
+    /// replace it with an interactive PTY shim in the same session.
+    pub fn prepare_take_over(&self, key: &PhaseKey) -> Result<(), String> {
+        let entry = self
+            .entry(key)
+            .ok_or_else(|| format!("the daemon has no phase {key}"))?;
+        {
+            let mut state = locked(&entry.inner);
+            if !matches!(state.state, PhaseState::Running {}) {
+                return Err(format!("phase {key} is not running"));
+            }
+            if state.take_over_pending {
+                return Err(format!("phase {key} is already being taken over"));
+            }
+            if entry.feed.is_none() {
+                return Err(format!("phase {key} has no headless agent session to take over"));
+            }
+            state.take_over_pending = true;
+        }
+        self.interrupt_then_close(&[entry.clone()]);
+        let mut request = StopRequest::new(&key.run);
+        request.run_start_us = self.run_start_us(&key.run);
+        request.poll = self.shared.options.poll;
+        request.grace = Duration::from_secs(2);
+        if let Some(identity) = read_identity(&entry.dir.join(shim_files::CHILD)) {
+            request.roots.push(Root {
+                pid: identity.pid,
+                started_us: identity.started_unix_us,
+            });
+        }
+        if let Err(error) = stop_tree(
+            self.shared.processes.as_ref(),
+            &request,
+            self.cleanup_hook(),
+        ) {
+            locked(&entry.inner).take_over_pending = false;
+            return Err(format!("stopping headless phase {key} for take-over: {error}"));
+        }
+        let until = Instant::now() + STOP_SETTLE_WAIT;
+        while locked(&entry.inner).watching && Instant::now() < until {
+            thread::sleep(self.shared.options.poll);
+        }
+        if locked(&entry.inner).watching {
+            locked(&entry.inner).take_over_pending = false;
+            return Err(format!("headless phase {key} did not stop in time for take-over"));
+        }
+        Ok(())
+    }
+
+    /// Clears a pending take-over mark when launching the replacement PTY shim failed before start.
+    pub fn cancel_take_over(&self, key: &PhaseKey) {
+        if let Some(entry) = self.entry(key) {
+            locked(&entry.inner).take_over_pending = false;
+        }
+    }
+
+    /// Replaces a prepared headless phase with an interactive PTY shim, archiving the previous attempt under
+    /// `attempt-<n>` and keeping the phase `running` throughout.
+    pub fn start_take_over_phase(
+        &self,
+        key: &PhaseKey,
+        spec: &PhaseSpec,
+    ) -> Result<(), PhaseError> {
+        let shim_exe = self.shared.shim_exe.clone().ok_or(PhaseError::NoShimExe)?;
+        let old = self
+            .entry(key)
+            .ok_or_else(|| PhaseError::NotPaused(key.clone()))?;
+        {
+            let state = locked(&old.inner);
+            if !matches!(state.state, PhaseState::Running {}) || !state.take_over_pending {
+                return Err(PhaseError::Busy(key.clone()));
+            }
+            if state.watching {
+                return Err(PhaseError::Busy(key.clone()));
+            }
+        }
+        let entry = {
+            let mut table = locked(&self.shared.table);
+            let current = table.get(key).cloned();
+            if !current.is_some_and(|current| Arc::ptr_eq(&current, &old)) {
+                return Err(PhaseError::Busy(key.clone()));
+            }
+            let mut state = EntryState::starting(PhaseState::Running {});
+            state.is_take_over = true;
+            let entry = Arc::new(Entry {
+                key: key.clone(),
+                dir: old.dir.clone(),
+                inner: Mutex::new(state),
+                feed: None,
+            });
+            table.insert(key.clone(), entry.clone());
+            entry
+        };
+        let marker_bytes = serde_json::json!({
+            "take_over": true,
+            "started_ms": self.now_ms(),
+        })
+        .to_string();
+        let started = archive_attempt(&entry.dir)
+            .map_err(|source| PhaseError::Io {
+                context: format!("moving the last attempt of {}", entry.dir.display()),
+                source,
+            })
+            .and_then(|()| self.write_spec(&entry, spec, &BTreeMap::new()))
+            .and_then(|()| {
+                crate::atomic_write::write_atomically(
+                    &entry.dir,
+                    TAKE_OVER_MARKER,
+                    marker_bytes.as_bytes(),
+                    0o600,
+                    |f| f,
+                )
+                .map_err(|source| PhaseError::Io {
+                    context: format!("writing {}", entry.dir.join(TAKE_OVER_MARKER).display()),
+                    source: io::Error::other(source.to_string()),
+                })
+            })
+            .and_then(|()| self.spawn_shim(&shim_exe, &entry, &BTreeMap::new()));
+        if let Err(error) = started {
+            self.fail_to_start(&entry, &error);
+            return Err(error);
+        }
+        self.log(&format!("phase {key}: started take-over terminal shim"));
+        self.watch(&entry);
+        Ok(())
+    }
+
+    /// Ends a running terminal phase as `ended` (not `stopped`), so its gates run as usual (0.11; ts-0410-tx).
+    pub fn end_take_over(&self, key: &PhaseKey) -> Result<(), String> {
+        let entry = self
+            .entry(key)
+            .ok_or_else(|| format!("the daemon has no phase {key}"))?;
+        if !self.is_pty(key) {
+            return Err(format!("phase {key} is not running in a terminal"));
+        }
+        {
+            let mut state = locked(&entry.inner);
+            if !matches!(state.state, PhaseState::Running {}) {
+                return Err(format!("phase {key} is not running"));
+            }
+            state.end_take_over_requested = true;
+        }
+        let mut request = StopRequest::new(&key.run);
+        request.run_start_us = self.run_start_us(&key.run);
+        request.poll = self.shared.options.poll;
+        request.grace = Duration::from_secs(2);
+        if let Some(identity) = read_identity(&entry.dir.join(shim_files::CHILD)) {
+            request.roots.push(Root {
+                pid: identity.pid,
+                started_us: identity.started_unix_us,
+            });
+        }
+        let _ = stop_tree(
+            self.shared.processes.as_ref(),
+            &request,
+            self.cleanup_hook(),
+        )
+        .map_err(|error| format!("ending take-over for phase {key}: {error}"))?;
+        let until = Instant::now() + STOP_SETTLE_WAIT;
+        while !is_final(&locked(&entry.inner).state) && Instant::now() < until {
+            thread::sleep(self.shared.options.poll);
+        }
+        if !is_final(&locked(&entry.inner).state) {
+            return Err(format!("phase {key} did not end in time"));
+        }
+        Ok(())
     }
 
     /// How long a request to the phase's shim may take: longer while the shim is still starting.
@@ -1742,8 +1948,15 @@ impl Phases {
     /// Ends the phase with the shim's record: `ended` for a clean exit, `failed` otherwise (see the module doc for the
     /// `result`). A phase that is final already keeps its state and takes the record if it had none.
     fn settle_with_exit(&self, entry: &Arc<Entry>, exit: ExitRecord) -> Advanced {
-        // A phase that paused has settled its attempt: a shim that waits to be acknowledged only needs the ack.
-        if matches!(locked(&entry.inner).state, PhaseState::Paused { .. }) {
+        // A phase that paused has settled its attempt, and one switching into take-over stays running.
+        let (is_paused, take_over_pending) = {
+            let state = locked(&entry.inner);
+            (
+                matches!(state.state, PhaseState::Paused { .. }),
+                state.take_over_pending,
+            )
+        };
+        if is_paused || take_over_pending {
             return Advanced {
                 changed: false,
                 durable: true,
@@ -1758,11 +1971,18 @@ impl Phases {
         // agent finished. The journal is read to its end first, which is complete once the shim reports the exit.
         let outcome = self.settle_feed(entry, &exit);
         // A phase a stop was asked to end is `stopped`, whatever its exit was: the person asked for it.
-        let (stop_requested, retry_failure) = {
+        // End take-over settles as `ended` so the phase's gates run as usual (0.11; ts-0410-tx).
+        let (stop_requested, end_take_over_requested, retry_failure) = {
             let state = locked(&entry.inner);
-            (state.stop_requested, state.retry_failure.is_some())
+            (
+                state.stop_requested,
+                state.end_take_over_requested,
+                state.retry_failure.is_some(),
+            )
         };
-        let to = if stop_requested {
+        let to = if end_take_over_requested {
+            PhaseState::Ended {}
+        } else if stop_requested {
             PhaseState::Stopped {}
         } else if retry_failure {
             PhaseState::Failed { cause: None }
@@ -2826,6 +3046,9 @@ impl Phases {
     /// reported (0.2), and a child that still runs is stopped. A phase that never ran fails. Returns whether the
     /// phase reached a final state now.
     fn settle_gone(&self, entry: &Arc<Entry>) -> bool {
+        if locked(&entry.inner).take_over_pending {
+            return false;
+        }
         if is_settled(&locked(&entry.inner).state) {
             return false;
         }
@@ -3324,6 +3547,13 @@ impl Phases {
                 || unreachable_since.is_some_and(|since| {
                     since.elapsed() >= options.bind_wait && locked(&entry.inner).shim.is_none()
                 });
+            if locked(&entry.inner).take_over_pending {
+                if locked(&entry.inner).acknowledged || gone {
+                    return;
+                }
+                thread::sleep(options.poll);
+                continue;
+            }
             if gone {
                 if self.settle_gone(entry) {
                     self.ended(entry);
@@ -3423,8 +3653,12 @@ impl Phases {
                 if advanced.changed {
                     self.ended(entry);
                 }
-                let recorded = is_settled(&locked(&entry.inner).state)
-                    && (advanced.durable || !advanced.changed);
+                let (settled, take_over_pending) = {
+                    let state = locked(&entry.inner);
+                    (is_settled(&state.state), state.take_over_pending)
+                };
+                let recorded =
+                    (settled || take_over_pending) && (advanced.durable || !advanced.changed);
                 if recorded {
                     // The event is stored: the shim may stop serving the record.
                     match link.send(&DaemonMessage::AckExit {}) {
@@ -3635,6 +3869,9 @@ impl EntryState {
             acknowledged: false,
             watching: false,
             stop_requested: false,
+            take_over_pending: false,
+            end_take_over_requested: false,
+            is_take_over: false,
             starting: false,
             pause: None,
             retry_since_ns: None,
