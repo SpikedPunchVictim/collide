@@ -900,10 +900,9 @@ struct Shared {
     grants: Arc<Mutex<BTreeMap<String, crate::external_grants::GrantSet>>>,
     /// Serializes JSON/JSONL read-modify-write persistence (`events.jsonl`, `groups.json`, templates, phase models).
     persist_lock: Mutex<()>,
-    /// Serializes `group.advance` so concurrent callers cannot double-launch or overwrite a live run state.
+    /// Serializes `group.advance`, `up_next.advance`, and Up next group state mutations (resume/skip/remove) so
+    /// concurrent callers cannot double-launch, overwrite a live run state, or launch tasks from a removed group.
     group_advance_lock: Mutex<()>,
-    /// Serializes `up_next.advance` so concurrent callers cannot double-launch an entry.
-    up_next_advance_lock: Mutex<()>,
     /// What each board's window shares with its Desk, and the focus the Desk waits to hand it (ts-0498-hb). Held in
     /// memory only: a window says it again within seconds.
     desk_views: Mutex<BTreeMap<String, DeskView>>,
@@ -1670,7 +1669,6 @@ impl Daemon {
             grants,
             persist_lock: Mutex::new(()),
             group_advance_lock: Mutex::new(()),
-            up_next_advance_lock: Mutex::new(()),
             desk_views: Mutex::default(),
             desk_watches: Mutex::default(),
             desk_mutation_gate: Arc::default(),
@@ -5735,42 +5733,91 @@ fn reset_group_unmerged(shared: &Shared, group_id: &str) {
     }
 }
 
+fn remove_group_record(shared: &Shared, group_id: &str, context: &str) {
+    let path = shared.paths.runs_dir.with_file_name("groups.json");
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut groups: Vec<PersistedGroup> = match load_json_or_err(&path) {
+        Ok(g) => g,
+        Err(err) => {
+            shared
+                .log
+                .line(&format!("{context}: failed to read groups.json: {err}"));
+            return;
+        }
+    };
+    let before = groups.len();
+    groups.retain(|g| g.id != group_id);
+    if groups.len() != before
+        && let Err(err) = atomic_write_json(&path, &groups)
+    {
+        shared
+            .log
+            .line(&format!("{context}: failed to write groups.json: {err}"));
+    }
+}
+
 fn up_next_paused_answer(
     shared: &Shared,
     params: &QueueAnswerParams,
 ) -> Option<Result<serde_json::Value, RpcError>> {
     let board = crate::up_next::board_of_queue_item(&params.item)?;
+    if !matches!(
+        params.answer,
+        QueueAnswer::Resume {} | QueueAnswer::Proceed {} | QueueAnswer::Discard {}
+    ) {
+        return Some(Err(RpcError::new(
+            code::INVALID_PARAMS,
+            "a paused Up next list takes Resume, Proceed (skip) or Discard (remove)",
+        )));
+    }
     let svc = crate::up_next::UpNext::new(shared.store.clone());
     let now_ms = up_next_now_ms(shared);
-    let was_paused = svc.list(board).is_ok_and(|l| l.paused);
-    let resume_group_id = if matches!(params.answer, QueueAnswer::Resume {}) {
-        paused_entry_group_id(&svc, board, None)
-    } else {
-        None
-    };
-    let outcome = match &params.answer {
-        QueueAnswer::Resume {} => svc.resume(board, None, now_ms),
-        QueueAnswer::Proceed {} => svc.skip(board, None, now_ms),
-        QueueAnswer::Discard {} => match svc.list(board) {
-            Ok(list) => match list.paused_entry.as_deref() {
-                Some(entry_id) => svc.remove(board, entry_id, now_ms),
-                None => svc.resume(board, None, now_ms),
+    let (was_paused, list_result) = {
+        let _advance_guard = shared
+            .group_advance_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was_paused = svc.list(board).is_ok_and(|l| l.paused);
+        let (resume_group_id, remove_group_id, outcome) = match &params.answer {
+            QueueAnswer::Resume {} => (
+                paused_entry_group_id(&svc, board, None),
+                None,
+                svc.resume(board, None, now_ms),
+            ),
+            QueueAnswer::Proceed {} => (
+                None,
+                paused_entry_group_id(&svc, board, None),
+                svc.skip(board, None, now_ms),
+            ),
+            QueueAnswer::Discard {} => match svc.list(board) {
+                Ok(list) => match list.paused_entry.as_deref() {
+                    Some(entry_id) => (
+                        None,
+                        paused_entry_group_id(&svc, board, Some(entry_id)),
+                        svc.remove(board, entry_id, now_ms),
+                    ),
+                    None => (None, None, svc.resume(board, None, now_ms)),
+                },
+                Err(err) => (None, None, Err(err)),
             },
-            Err(err) => Err(err),
-        },
-        _ => {
-            return Some(Err(RpcError::new(
-                code::INVALID_PARAMS,
-                "a paused Up next list takes Resume, Proceed (skip) or Discard (remove)",
-            )));
+            _ => unreachable!("checked above"),
+        };
+        if outcome.is_ok() {
+            if let Some(group_id) = resume_group_id.as_deref() {
+                reset_group_unmerged(shared, group_id);
+            }
+            if let Some(group_id) = remove_group_id.as_deref() {
+                remove_group_record(shared, group_id, "queue.answer");
+            }
         }
+        (was_paused, outcome)
     };
     Some(
-        outcome
+        list_result
             .map(|list| {
-                if let Some(group_id) = resume_group_id.as_deref() {
-                    reset_group_unmerged(shared, group_id);
-                }
                 if was_paused && !list.paused {
                     publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(board)]);
                 }
@@ -5847,10 +5894,22 @@ fn up_next_remove(
     refuse_agent(session, "remove from Up next")?;
     let params: UpNextRemoveParams = read_params("up_next.remove", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
-    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
-    let list = svc
-        .remove(&params.board, &params.id, up_next_now_ms(shared))
-        .map_err(up_next_rpc_error)?;
+    let (was_paused, list) = {
+        let _advance_guard = shared
+            .group_advance_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
+        let remove_group_id =
+            paused_entry_group_id(&svc, &params.board, Some(&params.id));
+        let list = svc
+            .remove(&params.board, &params.id, up_next_now_ms(shared))
+            .map_err(up_next_rpc_error)?;
+        if let Some(group_id) = remove_group_id.as_deref() {
+            remove_group_record(shared, group_id, "up_next.remove");
+        }
+        (was_paused, list)
+    };
     if was_paused && !list.paused {
         publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
     }
@@ -5885,14 +5944,22 @@ fn up_next_resume(
     refuse_agent(session, "resume Up next")?;
     let params: UpNextResumeParams = read_params("up_next.resume", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
-    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
-    let resume_group_id = paused_entry_group_id(&svc, &params.board, params.id.as_deref());
-    let list = svc
-        .resume(&params.board, params.id.as_deref(), up_next_now_ms(shared))
-        .map_err(up_next_rpc_error)?;
-    if let Some(group_id) = resume_group_id.as_deref() {
-        reset_group_unmerged(shared, group_id);
-    }
+    let (was_paused, list) = {
+        let _advance_guard = shared
+            .group_advance_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
+        let resume_group_id =
+            paused_entry_group_id(&svc, &params.board, params.id.as_deref());
+        let list = svc
+            .resume(&params.board, params.id.as_deref(), up_next_now_ms(shared))
+            .map_err(up_next_rpc_error)?;
+        if let Some(group_id) = resume_group_id.as_deref() {
+            reset_group_unmerged(shared, group_id);
+        }
+        (was_paused, list)
+    };
     if was_paused && !list.paused {
         publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
     }
@@ -5910,10 +5977,22 @@ fn up_next_skip(
     refuse_agent(session, "skip an Up next entry")?;
     let params: UpNextSkipParams = read_params("up_next.skip", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
-    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
-    let list = svc
-        .skip(&params.board, params.id.as_deref(), up_next_now_ms(shared))
-        .map_err(up_next_rpc_error)?;
+    let (was_paused, list) = {
+        let _advance_guard = shared
+            .group_advance_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
+        let remove_group_id =
+            paused_entry_group_id(&svc, &params.board, params.id.as_deref());
+        let list = svc
+            .skip(&params.board, params.id.as_deref(), up_next_now_ms(shared))
+            .map_err(up_next_rpc_error)?;
+        if let Some(group_id) = remove_group_id.as_deref() {
+            remove_group_record(shared, group_id, "up_next.skip");
+        }
+        (was_paused, list)
+    };
     if was_paused && !list.paused {
         publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
     }
@@ -6187,7 +6266,7 @@ fn up_next_advance(
     }
     let params: UpNextAdvanceParams = read_params("up_next.advance", params)?;
     let _advance_guard = shared
-        .up_next_advance_lock
+        .group_advance_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let svc = crate::up_next::UpNext::new(shared.store.clone());
@@ -7556,7 +7635,14 @@ fn group_advance(
             if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
                 match outcome {
                     Ok(run_id) => group.state.mark_running(&key, run_id),
-                    Err(reason) => group.state.mark_unmerged(&key, reason),
+                    Err(reason) => {
+                        if matches!(
+                            group.state.states.get(&key),
+                            Some(crate::group_run::GroupItemState::Pending)
+                        ) {
+                            group.state.mark_unmerged(&key, reason);
+                        }
+                    }
                 }
             }
         }

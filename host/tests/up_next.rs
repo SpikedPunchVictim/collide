@@ -8,20 +8,25 @@ use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
     AnswerKind, GroupItemStateWire, GroupListParams, GroupListResult, Notice, QueueAnswer,
     QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueKind, QueueListParams,
-    QueueListResult, UpNextAddParams, UpNextAddedBy, UpNextAdvanceParams, UpNextEntryResult,
-    UpNextKind, UpNextListParams, UpNextListResult, UpNextMoveParams, UpNextRemoveParams,
-    UpNextResumeParams, UpNextSetOptionsParams, UpNextSkipParams, UpNextStatus, code,
+    QueueListResult, RunStopParams, TaskApplyParams, TaskApplyResult, UpNextAddParams,
+    UpNextAddedBy, UpNextAdvanceParams, UpNextEntryResult, UpNextKind, UpNextListParams,
+    UpNextListResult, UpNextMoveParams, UpNextRemoveParams, UpNextResumeParams,
+    UpNextSetOptionsParams, UpNextSkipParams, UpNextStatus, code,
 };
+use collide_core::provider::{ApplyParams, ApplyResult};
 use collide_core::state::RunState;
 use collide_host::auth::ProcessTree;
 use collide_host::group_run::{GroupItemState, GroupState, GroupTask};
 use collide_host::owner_client::ClientError;
 use collide_host::up_next::UpNext;
-use common::StopsAtThisTest;
 use common::config_fixture::Fixture;
 use common::subscriber::{Next, Stream};
+use common::{StopsAtThisTest, clean_shell_with_path, write_executable};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
 const ANSWER: Duration = Duration::from_secs(15);
@@ -1338,4 +1343,310 @@ fn resuming_partially_refused_group_preserves_group_id_and_skips_already_running
         restored.states.get("scratch:retry"),
         Some(&GroupItemState::Pending)
     );
+}
+
+const FAKE_CLAUDE: &str = r#"#!/usr/bin/python3 -u
+import os, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("2.1.325 (Claude Code)")
+    sys.exit(0)
+home = os.environ["HOME"]
+with open(f"{home}/claude-starts", "a") as f:
+    f.write("start\n")
+time.sleep(30)
+"#;
+
+fn runnable_setup() -> Fixture {
+    let fixture = Fixture::with_options(move |opts| {
+        let root = PathBuf::from(opts.home.clone().expect("fixture sets home"));
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        write_executable(&bin.join("claude"), FAKE_CLAUDE);
+        opts.shell = clean_shell_with_path(&root, &bin);
+        opts.shim_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_collide")));
+        opts.process_tree = Some(Arc::new(StopsAtThisTest::new()));
+    });
+    fixture.write_user(
+        "models.yaml",
+        "tools:\n  claude:\n    fast: { name: haiku }\n    strong: { name: opus }\n",
+    );
+    fixture.write("README.md", "hello\n");
+    fixture.commit();
+    fixture
+}
+
+fn create_scratch_task(fixture: &Fixture, prompt: &str) -> String {
+    let mut client = fixture.client();
+    let created: TaskApplyResult = client
+        .call(
+            "task.apply",
+            &TaskApplyParams {
+                board: fixture.board(),
+                source: Some("scratch".to_string()),
+                apply: ApplyParams {
+                    actor: None,
+                    op: "create".to_string(),
+                    id: None,
+                    args: BTreeMap::from([("prompt".to_string(), serde_json::json!(prompt))]),
+                    version: None,
+                    checkout: None,
+                },
+                commit: false,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    match created.result.expect("scratch task applied") {
+        ApplyResult::Ok { task, .. } => task.key,
+        other => panic!("unexpected apply result: {other:?}"),
+    }
+}
+
+#[test]
+fn concurrent_up_next_advance_and_group_advance_launch_ready_task_once_without_pausing() {
+    let fixture = runnable_setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let svc = UpNext::new(fixture.daemon.store());
+    let task_key = create_scratch_task(&fixture, "race check");
+
+    let entry: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec![task_key.clone()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let state = GroupState::plan(
+        vec![GroupTask {
+            key: task_key.clone(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-race",
+            "board": board,
+            "state": state,
+        })],
+    );
+    svc.mark_running(&board, &entry.entry.id, None, Some("grp-race"), 10)
+        .unwrap();
+
+    let barrier = Arc::new(Barrier::new(2));
+    let mut up_client = fixture.client();
+    let mut grp_client = fixture.client();
+    let b1 = barrier.clone();
+    let b2 = barrier;
+    let board_for_up = board.clone();
+
+    let t1 = std::thread::spawn(move || {
+        b1.wait();
+        up_client.call::<_, UpNextListResult>(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board_for_up,
+            },
+            Some(ANSWER),
+        )
+    });
+    let t2 = std::thread::spawn(move || {
+        b2.wait();
+        grp_client.call::<_, GroupListResult>("group.advance", &GroupListParams {}, Some(ANSWER))
+    });
+
+    let up_res = t1.join().unwrap().expect("up_next.advance should succeed");
+    let grp_res = t2.join().unwrap().expect("group.advance should succeed");
+    assert!(
+        !up_res.list.paused,
+        "up_next.advance must not falsely pause: {:?}",
+        up_res.list.paused_reason
+    );
+    assert_eq!(grp_res.groups.len(), 1);
+
+    let persisted = read_groups(&fixture);
+    assert_eq!(persisted.len(), 1);
+    let restored: GroupState = serde_json::from_value(persisted[0]["state"].clone()).unwrap();
+    let run_id = match restored.states.get(&task_key) {
+        Some(GroupItemState::Running { run }) => run.clone(),
+        other => panic!("expected Running state after concurrent advance, got {other:?}"),
+    };
+
+    let listed: UpNextListResult = client
+        .call(
+            "up_next.list",
+            &UpNextListParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(!listed.list.paused);
+    assert_eq!(listed.list.entries[0].status, UpNextStatus::Running);
+
+    let starts_path = fixture.home().join("claude-starts");
+    if starts_path.exists() {
+        let count = fs::read_to_string(&starts_path).unwrap().lines().count();
+        assert_eq!(count, 1, "expected task to launch exactly once");
+    }
+
+    let _ = client.call::<_, serde_json::Value>(
+        "run.stop",
+        &RunStopParams {
+            run: run_id,
+            grace_secs: None,
+        },
+        Some(ANSWER),
+    );
+}
+
+#[test]
+fn skipping_or_removing_paused_group_entry_prevents_group_advance_from_launching_pending_tasks() {
+    let fixture = runnable_setup();
+    let board = fixture.board();
+    let q_id = format!("up-next:{board}");
+    let mut client = fixture.client();
+    let svc = UpNext::new(fixture.daemon.store());
+
+    enum Action {
+        UpNextSkip,
+        UpNextRemove,
+        QueueProceed,
+        QueueDiscard,
+    }
+
+    let cases = [
+        ("grp-skip", "skip pending", Action::UpNextSkip),
+        ("grp-remove", "remove pending", Action::UpNextRemove),
+        ("grp-proceed", "proceed pending", Action::QueueProceed),
+        ("grp-discard", "discard pending", Action::QueueDiscard),
+    ];
+
+    for (idx, (gid, prompt, action)) in cases.iter().enumerate() {
+        let task_key = create_scratch_task(&fixture, prompt);
+        let entry: UpNextEntryResult = client
+            .call(
+                "up_next.add",
+                &UpNextAddParams {
+                    board: board.clone(),
+                    tasks: vec![task_key.clone()],
+                    kind: Some(UpNextKind::Group),
+                    label: None,
+                    blocked_by: vec![],
+                    mode: None,
+                    workflow: None,
+                },
+                Some(ANSWER),
+            )
+            .unwrap();
+        let state = GroupState::plan(
+            vec![GroupTask {
+                key: task_key.clone(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            }],
+            1,
+        )
+        .unwrap();
+        write_groups(
+            &fixture,
+            &[serde_json::json!({
+                "id": gid,
+                "board": board,
+                "state": state,
+            })],
+        );
+        let now_ms = 100 + idx as u64 * 10;
+        svc.mark_running(&board, &entry.entry.id, None, Some(gid), now_ms)
+            .unwrap();
+        let seq = collide_host::up_next::parse_entry_id(&entry.entry.id).unwrap();
+        svc.pause(&board, seq, "refused: transient", None, now_ms + 1)
+            .unwrap();
+
+        match action {
+            Action::UpNextSkip => {
+                let _: UpNextListResult = client
+                    .call(
+                        "up_next.skip",
+                        &UpNextSkipParams {
+                            board: board.clone(),
+                            id: None,
+                        },
+                        Some(ANSWER),
+                    )
+                    .unwrap();
+            }
+            Action::UpNextRemove => {
+                let _: UpNextListResult = client
+                    .call(
+                        "up_next.remove",
+                        &UpNextRemoveParams {
+                            board: board.clone(),
+                            id: entry.entry.id.clone(),
+                        },
+                        Some(ANSWER),
+                    )
+                    .unwrap();
+            }
+            Action::QueueProceed => {
+                let _: QueueAnswerResult = client
+                    .call(
+                        "queue.answer",
+                        &QueueAnswerParams {
+                            item: q_id.clone(),
+                            answer: QueueAnswer::Proceed {},
+                        },
+                        Some(ANSWER),
+                    )
+                    .unwrap();
+            }
+            Action::QueueDiscard => {
+                let _: QueueAnswerResult = client
+                    .call(
+                        "queue.answer",
+                        &QueueAnswerParams {
+                            item: q_id.clone(),
+                            answer: QueueAnswer::Discard {},
+                        },
+                        Some(ANSWER),
+                    )
+                    .unwrap();
+            }
+        }
+
+        let listed: UpNextListResult = client
+            .call(
+                "up_next.list",
+                &UpNextListParams {
+                    board: board.clone(),
+                },
+                Some(ANSWER),
+            )
+            .unwrap();
+        assert!(!listed.list.paused, "case {gid} must clear paused state");
+
+        let advanced: GroupListResult = client
+            .call("group.advance", &GroupListParams {}, Some(ANSWER))
+            .unwrap();
+        assert!(
+            advanced.groups.iter().all(|g| g.id != *gid),
+            "case {gid} must not remain launchable in groups.json after skip/remove"
+        );
+        assert!(
+            !fixture.home().join("claude-starts").exists(),
+            "case {gid} must not launch any pending task during group.advance"
+        );
+    }
 }
