@@ -1,7 +1,7 @@
 ---
 id: ts-0410-tx
 kind: task
-status: review
+status: done
 title: "Take over a running phase in a terminal"
 owners: []
 links:
@@ -27,3 +27,4 @@ Let a person continue a headless phase by hand (0.11).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9b: Tracks, output, take-over and the menu bar.
+- Merged from `run-1798712672501-616` (`fd8b8e85`, outcome `closed`, all 4 acceptance criteria `met`).

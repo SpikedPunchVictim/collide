@@ -26,6 +26,7 @@ export function openTerminal(
   target: { run: string; phase: string },
   screen: TerminalScreen,
   onProblem: (problem: string | null) => void,
+  onNotice?: (notice: string | null) => void,
 ): TerminalView {
   let name: string | null = null
   /** Output of terminals this view does not know yet; one of them may be its own. */
@@ -58,6 +59,7 @@ export function openTerminal(
       screen.write(bytesOf(opened.replay))
       for (const output of early) if (output.terminal === name) screen.write(bytesOf(output.data))
       onProblem(null)
+      onNotice?.(opened.notice ?? null)
       resized()
       typed += offered
       offered = ''

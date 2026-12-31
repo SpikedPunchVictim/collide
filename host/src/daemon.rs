@@ -234,7 +234,7 @@ use collide_core::owner::{
     PhaseModelPrefsResult, PhaseModelSetParams, PlanOpenParams, QueueAnswer, QueueAnswerParams,
     QueueAnswerResult, QueueChanged, QueueItem, QueueKind, QueueListParams, QueueListResult,
     RecordedEgressWire, Request, Response, Routed, RpcError, RunAskAcceptParams,
-    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunGetParams, RunGetResult,
+    RunAskAcceptResult, RunCallsParams, RunDetachParams, RunDiffParams, RunEndTakeOverParams, RunGetParams, RunGetResult,
     RunGuardParams, RunIntervenParams, RunListParams, RunListResult, RunOptimizeCancelParams,
     RunOptimizeParams, RunOptimizeResult, RunOutputNotice,
     RunOutputParams, RunPauseParams, RunPreviewParams, RunRecordParams, RunRecordResult,
@@ -2991,12 +2991,15 @@ fn route_owner(
             let params: RunDetachParams = read_params("run.detach", &request.params)?;
             told(shared.terminals.detach(conn.id, &params.terminal))
         }
+        Ok(Routed::Call(Method::RunEndTakeOver)) => {
+            run_end_take_over(shared, session, &request.params)
+        }
         Ok(Routed::Call(method)) => call(shared, session, method, &request.params),
     }
 }
 
-/// `run.take_over`: opens a view, on this connection, of a session that already runs in a terminal (ts-0408-gp). A
-/// phase that runs headless is refused: continuing one by hand is ts-0410-tx.
+/// `run.take_over`: opens a view, on this connection, of a session that already runs in a terminal (ts-0408-gp),
+/// or switches a running headless phase into an interactive PTY terminal in the same session (ts-0410-tx).
 fn run_take_over(
     shared: &Shared,
     connection: u64,
@@ -3027,27 +3030,87 @@ fn run_take_over(
             ));
         }
     }
-    let opened = shared
+    let socket = shared.phases.socket(&key);
+    let opened = match shared
         .terminals
-        .open(
-            connection,
-            &shared.phases.socket(&key),
-            params.cols,
-            params.rows,
-        )
-        .map_err(|error| match error {
-            TerminalError::Refused(why) => RpcError::new(code::CONFLICT, format!("{named}: {why}")),
-            other => terminal_failed(other),
-        })?;
+        .open(connection, &socket, params.cols, params.rows)
+    {
+        Ok(opened) => opened,
+        Err(TerminalError::Refused(_))
+            if !shared.phases.is_pty(&key) && shared.file_runs.has_run(&params.run) =>
+        {
+            shared
+                .file_runs
+                .take_over(
+                    &shared.phases,
+                    &params.run,
+                    &params.phase,
+                    params.cols,
+                    params.rows,
+                )
+                .map_err(|why| RpcError::new(code::CONFLICT, format!("{named}: {why}")))?;
+            shared
+                .terminals
+                .open(connection, &socket, params.cols, params.rows)
+                .map_err(|error| match error {
+                    TerminalError::Refused(why) => {
+                        RpcError::new(code::CONFLICT, format!("{named}: {why}"))
+                    }
+                    other => terminal_failed(other),
+                })?
+        }
+        Err(TerminalError::Refused(why)) => {
+            return Err(RpcError::new(code::CONFLICT, format!("{named}: {why}")));
+        }
+        Err(other) => return Err(terminal_failed(other)),
+    };
+    let is_take_over = shared.phases.is_take_over(&key);
     let result = RunTakeOverResult {
         terminal: opened.terminal.clone(),
         session_id: session_id_of(shared, &params.run, &params.phase),
         replay: opened.replay.clone(),
+        notice: is_take_over.then(|| crate::phases::TAKE_OVER_NOTICE.to_string()),
     };
     Ok((
         serde_json::to_value(result).expect("a result is JSON"),
         opened,
     ))
+}
+
+/// `run.end_take_over` (ts-0410-tx): ends a running terminal phase as `ended`, so its gates run as usual.
+fn run_end_take_over(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: RunEndTakeOverParams = read_params("run.end_take_over", params)?;
+    refuse_agent(session, "end a take-over")?;
+    if session.defaults() {
+        return Err(refused_in_defaults("run.end_take_over"));
+    }
+    let key = PhaseKey::new(&params.run, &params.phase)
+        .map_err(|error| RpcError::new(code::INVALID_PARAMS, error.to_string()))?;
+    let named = format!("phase {} of run {}", params.phase, params.run);
+    match shared.phases.state(&key) {
+        None => {
+            return Err(RpcError::new(
+                code::NOT_FOUND,
+                format!("the daemon has no {named}"),
+            ));
+        }
+        Some(PhaseState::Running {}) => {}
+        Some(_) => {
+            return Err(RpcError::new(
+                code::CONFLICT,
+                format!("{named} is not running"),
+            ));
+        }
+    }
+    shared
+        .phases
+        .end_take_over(&key)
+        .map_err(|why| RpcError::new(code::CONFLICT, format!("{named}: {why}")))?;
+    Ok(serde_json::to_value(Ack {}).expect("an Ack is JSON"))
 }
 
 /// `desk.open` (ts-0459-nj): the board's Desk, started when none runs. `run.take_over` then shows its terminal.
@@ -3224,6 +3287,9 @@ fn desk_focus(
 }
 /// The agent session of the phase's last round, empty while none is bound.
 fn session_id_of(shared: &Shared, run: &str, phase: &str) -> String {
+    if let Some(id) = shared.file_runs.session_id_of(run, phase) {
+        return id;
+    }
     let row = shared.store.run(run).ok().flatten();
     row.and_then(|row| summary_of(shared, &row).ok())
         .and_then(|(summary, _)| {
@@ -5146,6 +5212,29 @@ fn summary_of(
     }
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
     summary.config_edits = shared.file_runs.config_edits(&row.run);
+    for phase in &mut summary.phases {
+        let running = phase
+            .instances
+            .iter()
+            .any(|instance| matches!(instance.state, PhaseState::Running {}));
+        if running
+            && let Ok(key) = PhaseKey::new(&row.run, &phase.name)
+            && shared.phases.is_take_over(&key)
+        {
+            let attached = shared.terminals.has_view(&shared.phases.socket(&key));
+            phase.take_over = Some(if attached {
+                collide_core::owner::TakeOverState::Attached {}
+            } else {
+                collide_core::owner::TakeOverState::Detached {}
+            });
+        }
+        if let Some(session_id) = shared.file_runs.session_id_of(&row.run, &phase.name)
+            && let Some(first) = phase.instances.first_mut()
+            && first.session_id.is_none()
+        {
+            first.session_id = Some(session_id);
+        }
+    }
     // Only from a corpus that is loaded: a list of runs never waits for a board's sources.
     let corpus = summary
         .board

@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use collide_core::owner::RunTerminalOutput;
 use collide_core::shim::{DaemonMessage, ShimMessage, TERMINAL_PROTOCOL};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -42,6 +42,7 @@ pub enum TerminalError {
 
 struct View {
     connection: u64,
+    socket: PathBuf,
     writer: Mutex<UnixStream>,
     closed: Arc<AtomicBool>,
 }
@@ -102,6 +103,7 @@ impl Terminals {
             terminal.clone(),
             Arc::new(View {
                 connection,
+                socket: socket.to_path_buf(),
                 writer: Mutex::new(writer),
                 closed: closed.clone(),
             }),
@@ -161,6 +163,13 @@ impl Terminals {
         view.closed.store(true, Ordering::SeqCst);
         self.views().remove(terminal);
         Ok(())
+    }
+
+    /// Whether any open view is attached to the shim at `socket`.
+    pub fn has_view(&self, socket: &Path) -> bool {
+        self.views()
+            .values()
+            .any(|view| !view.closed.load(Ordering::SeqCst) && view.socket == socket)
     }
 
     /// Closes every view of a client connection that has ended.

@@ -32,7 +32,12 @@ function open() {
     // The daemon's stream may overtake the answer.
     say(terminal, 'live;')
     say('t-other', 'not mine;')
-    return { terminal, session_id: 's', replay: b64('replay;') }
+    return {
+      terminal,
+      session_id: 's',
+      replay: b64('replay;'),
+      notice: "This terminal runs outside Collide's whole-process profile.",
+    }
   })
   owner.handle('run.terminal_input', async ({ data }) => {
     await Promise.resolve()
@@ -47,8 +52,15 @@ function open() {
     detached.push(terminal)
     return {}
   })
-  const view = openTerminal(owner, { run: 'r', phase: 'p' }, screen, (problem) => problems.push(problem))
-  return { owner, screen, typed, sizes, detached, problems, say, view }
+  const notices: (string | null)[] = []
+  const view = openTerminal(
+    owner,
+    { run: 'r', phase: 'p' },
+    screen,
+    (problem) => problems.push(problem),
+    (notice) => notices.push(notice),
+  )
+  return { owner, screen, typed, sizes, detached, problems, notices, say, view }
 }
 
 describe('what is drawn', () => {
@@ -78,6 +90,13 @@ describe('what is drawn', () => {
     const screen = { cols: 80, rows: 24, write: () => {}, reset: () => {} }
     openTerminal(owner, { run: 'r', phase: 'p' }, screen, (problem) => problems.push(problem))
     await vi.waitFor(() => expect(problems).toEqual(['this phase has no terminal']))
+  })
+
+  test('the start notice is passed through when present', async () => {
+    const { notices } = open()
+    await vi.waitFor(() =>
+      expect(notices).toEqual(["This terminal runs outside Collide's whole-process profile."]),
+    )
   })
 })
 

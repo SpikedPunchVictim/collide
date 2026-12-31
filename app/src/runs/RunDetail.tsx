@@ -10,6 +10,7 @@ import type { Loop } from '../loop/loop.ts'
 import type { LoopState } from '../loop/state.ts'
 import type { Followed, RunSummary } from '../loop/types.ts'
 import type { OwnerClient } from '../owner/index.ts'
+import { toOwnerError } from '../owner/index.ts'
 import { Breakdown, type CallRef } from './Breakdown.tsx'
 import type { SavedCommsSession } from '../comms/kept.ts'
 import type { OptimizeDiscussNote } from './OptimizeDialog.tsx'
@@ -51,11 +52,39 @@ export function RunDetail({ owner, board, state, run, followed, step, onStep = (
   const [transcript, setTranscript] = useState(false)
   const [focus, setFocus] = useState<CallRef | null>(null)
   const [view, setView] = useState<View>('phases')
+  const [terminalDismissed, setTerminalDismissed] = useState<string | null>(null)
+  const [takingOver, setTakingOver] = useState<string | null>(null)
+  const [endingTakeOver, setEndingTakeOver] = useState(false)
+  const [takeOverProblem, setTakeOverProblem] = useState<string | null>(null)
   const all = part === undefined
   const shows = (one: View) => all || (part === 'workflow' && view === one)
   // Setup is a step of the track with no phase behind it, so it opens nothing of its own.
   const openPhase = run.phases.find((each) => each.name === step) ?? null
   const phase = openPhase?.name ?? null
+  const phaseKey = openPhase === null ? null : `${run.id}/${openPhase.name}`
+  const phaseRunning =
+    openPhase !== null &&
+    !runIsOver(run) &&
+    openPhase.instances.some((instance) => instance.state.state === 'running')
+  const hasTakeOver = openPhase?.take_over != null
+  const showTerminal =
+    phaseKey !== null &&
+    phaseRunning &&
+    (takingOver === phaseKey || (hasTakeOver && terminalDismissed !== phaseKey))
+  const endTakeOver = async () => {
+    if (owner === undefined || openPhase === null || endingTakeOver) return
+    setEndingTakeOver(true)
+    setTakeOverProblem(null)
+    try {
+      await owner.rpc('run.end_take_over', { run: run.id, phase: openPhase.name })
+      setTakingOver(null)
+      setTerminalDismissed(null)
+    } catch (failure) {
+      setTakeOverProblem(toOwnerError(failure).message)
+    } finally {
+      setEndingTakeOver(false)
+    }
+  }
   return (
     <>
       {!all && part !== 'details' ? null : (
@@ -119,15 +148,65 @@ export function RunDetail({ owner, board, state, run, followed, step, onStep = (
               }}
             />
           )}
-          {openPhase?.take_over == null || !shows('phases') ? null : (
-            <Suspense fallback={<p className="text-sm text-muted-foreground">Opening the terminal…</p>}>
-              <TerminalPane
-                key={`${run.id}/${openPhase.name}/terminal`}
-                owner={owner}
-                run={run.id}
-                phase={openPhase.name}
-              />
-            </Suspense>
+          {!shows('phases') || openPhase === null || phaseKey === null ? null : (
+            <>
+              {takeOverProblem === null ? null : (
+                <p role="alert" className="text-xs text-destructive">
+                  {takeOverProblem}
+                </p>
+              )}
+              {showTerminal ? (
+                <Suspense fallback={<p className="text-sm text-muted-foreground">Opening the terminal…</p>}>
+                  <TerminalPane
+                    key={`${phaseKey}/terminal`}
+                    owner={owner}
+                    run={run.id}
+                    phase={openPhase.name}
+                    ending={endingTakeOver}
+                    onClose={() => {
+                      setTakingOver(null)
+                      setTerminalDismissed(phaseKey)
+                    }}
+                    onEndTakeOver={() => void endTakeOver()}
+                  />
+                </Suspense>
+              ) : hasTakeOver && phaseRunning ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Take-over detached (session still running).</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setTerminalDismissed(null)
+                      setTakingOver(phaseKey)
+                    }}
+                  >
+                    Reopen terminal
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={endingTakeOver}
+                    onClick={() => void endTakeOver()}
+                  >
+                    {endingTakeOver ? 'Ending…' : 'End take-over'}
+                  </Button>
+                </div>
+              ) : phaseRunning ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => {
+                    setTakeOverProblem(null)
+                    setTerminalDismissed(null)
+                    setTakingOver(phaseKey)
+                  }}
+                >
+                  Take over
+                </Button>
+              ) : null}
+            </>
           )}
           {openPhase === null || !shows('calls') ? null : (
             <Button
