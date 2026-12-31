@@ -37,9 +37,9 @@ import { SourceCheckCard, type SourceCheckActions } from './SourceCheckCard.tsx'
 import { StatusCheckCard, type StatusCheckActions } from './StatusCheckCard.tsx'
 import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
-import type { DiffResult, FollowUp, QueueItem, RefFinding, RunRecord } from './types.ts'
+import type { DiffResult, FoldedLine, FollowUp, FollowUpAnswer, QueueItem, RefFinding, RunRecord } from './types.ts'
 import { DiscussButton } from '../desk/DiscussButton.tsx'
-import { unkept } from './follow-ups.ts'
+import { isOpenFollowUp, parseSuggest, unkept } from './follow-ups.ts'
 import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import { FLAG_STAYS_WORDS, refFindingPieces } from './ref-findings.ts'
 import type { LoopState } from './state.ts'
@@ -50,6 +50,7 @@ import {
   countWords,
   discardFollowUpWords,
   fileStatusWords,
+  formatQuestionReprompt,
   unlistedPlanItemsWords,
 } from './words.ts'
 
@@ -61,6 +62,11 @@ export interface QueueActions extends HostActions, SourceCheckActions, StatusChe
   readonly keepAndAccept: (item: string) => Promise<void>
   readonly cancelAccept: () => void
   readonly keepFollowUp: (key: string) => Promise<void>
+  readonly foldFollowUp?: (key: string, into: string) => Promise<void>
+  readonly carryFollowUp?: (key: string) => Promise<void>
+  readonly dismissFollowUp?: (key: string, reason?: string) => Promise<void>
+  readonly answerFollowUps?: (keys: readonly string[], answer: FollowUpAnswer) => Promise<void>
+  readonly resolveFollowUpQuestion?: (key: string, choice: string) => Promise<string | null>
   readonly dismiss: (item: string) => Promise<void>
   readonly proceed?: (item: string) => Promise<void>
   readonly stopItem?: (item: string) => Promise<void>
@@ -83,6 +89,8 @@ export interface QueueProps {
   /** What the run left for the person, and why it could not be read, when it could not (ts-0240-fu). */
   readonly followUps: readonly FollowUp[]
   readonly followUpsProblem: string | null
+  /** Lines folded into the run's task's `## Success criteria` after the run started (0.10, Task flow). */
+  readonly foldedAfterStart?: readonly FoldedLine[]
   /** Accept was pressed with a follow-up not kept: the card asks what to do with them. */
   readonly askingAccept: boolean
   readonly picked: string | null
@@ -167,8 +175,18 @@ function RefFindings({ findings }: { readonly findings: readonly RefFinding[] })
 }
 
 
-/** Where a follow-up is, in words: private, kept in the checkout and not committed, or on the branch. */
+/** Where a follow-up is, in words: private, kept in the checkout and not committed, folded, dismissed, or answered. */
 function followUpWhere(followUp: FollowUp): string {
+  if (followUp.foldedInto != null && followUp.foldedInto !== '') {
+    return `Folded into ${followUp.foldedInto}.`
+  }
+  if (followUp.category === 'dropped') {
+    const why = followUp.reason != null && followUp.reason !== '' ? ` Reason: ${followUp.reason}` : ''
+    return `Dismissed.${why}`
+  }
+  if (followUp.kind === 'question' && followUp.decision != null && followUp.decision !== '') {
+    return `Answered: ${followUp.decision}`
+  }
   switch (followUp.where) {
     case 'private':
       return 'Private: it is not in your plan.'
@@ -599,18 +617,285 @@ function PermissionItem(props: QueueProps & { readonly item: QueueItem; readonly
   )
 }
 
-/** What the run left for the person: each line says where the item is, and a private one can be kept. */
+/** Small tag marking the agent's suggested answer from `fields.suggest` (0.10, Task flow). */
+function SuggestedTag({ detail }: { readonly detail?: string }) {
+  return (
+    <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs font-medium text-primary">
+      {detail ? `Suggested: ${detail}` : 'Suggested'}
+    </span>
+  )
+}
+
+/** One row in `Follow-ups (n)` with Keep, Fold into…, Carry, Dismiss, or question options and Re-prompt. */
+function FollowUpRow({
+  each,
+  sending,
+  runId,
+  handoffPath,
+  onDiscuss,
+  selectable,
+  selected,
+  onToggleSelect,
+  canReprompt,
+  reviewItemId,
+  actions,
+}: {
+  readonly each: FollowUp
+  readonly sending: boolean
+  readonly runId: string | null
+  readonly handoffPath: string | null
+  readonly onDiscuss?: (line: string) => void
+  readonly selectable: boolean
+  readonly selected: boolean
+  readonly onToggleSelect: () => void
+  readonly canReprompt: boolean
+  readonly reviewItemId: string
+  readonly actions: QueueActions
+}) {
+  const suggested = parseSuggest(each.suggest)
+  const isOpen = isOpenFollowUp(each)
+  const isPrivate = each.where === 'private'
+  const isTask = each.kind == null || each.kind === 'task'
+  const isQuestion = each.kind === 'question'
+  const [mode, setMode] = useState<'none' | 'fold' | 'dismiss'>('none')
+  const [foldTarget, setFoldTarget] = useState(suggested?.kind === 'fold' ? suggested.into : '')
+  const [dismissReason, setDismissReason] = useState('')
+  const [answerDraft, setAnswerDraft] = useState('')
+  const [lastAnswer, setLastAnswer] = useState<string | null>(null)
+  const resolvedAnswer = each.decision ?? lastAnswer
+  const suggestLabel =
+    suggested === null
+      ? null
+      : suggested.kind === 'fold'
+        ? `fold into ${suggested.into}`
+        : suggested.kind
+
+  const submitFold = (event: FormEvent) => {
+    event.preventDefault()
+    const target = foldTarget.trim()
+    if (target === '' || actions.foldFollowUp === undefined) return
+    void actions.foldFollowUp(each.key, target).then(() => setMode('none'))
+  }
+  const submitDismiss = (event: FormEvent) => {
+    event.preventDefault()
+    if (actions.dismissFollowUp === undefined) return
+    const reason = dismissReason.trim()
+    void actions.dismissFollowUp(each.key, reason === '' ? undefined : reason).then(() => {
+      setMode('none')
+      setDismissReason('')
+    })
+  }
+  const sendQuestionAnswer = (choice: string) => {
+    const trimmed = choice.trim()
+    if (trimmed === '' || actions.resolveFollowUpQuestion === undefined) return
+    void actions.resolveFollowUpQuestion(each.key, trimmed).then((err) => {
+      if (err === null) {
+        setLastAnswer(trimmed)
+        setAnswerDraft('')
+      }
+    })
+  }
+
+  return (
+    <li className="flex flex-col gap-2 rounded-md border px-3 py-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <span className="flex items-start gap-2">
+          {selectable ? (
+            <input
+              type="checkbox"
+              className="mt-1 size-4 cursor-pointer accent-primary"
+              aria-label={`Select follow-up ${each.id}`}
+              checked={selected}
+              disabled={sending}
+              onChange={onToggleSelect}
+            />
+          ) : null}
+          <span className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{each.title}</span>
+              <span className="text-muted-foreground">{each.id}</span>
+              {isOpen && suggestLabel !== null ? <SuggestedTag detail={suggestLabel} /> : null}
+            </span>
+            {each.brief === null ? null : <span>{each.brief}</span>}
+            <span className="text-muted-foreground">{followUpWhere(each)}</span>
+          </span>
+        </span>
+        <span className="flex flex-wrap items-center gap-2">
+          {onDiscuss === undefined ? null : (
+            <DiscussButton
+              target={{ kind: 'follow_up', taskId: each.key, runId, handoffPath }}
+              onDiscuss={onDiscuss}
+              label={`Discuss follow-up ${each.id}`}
+            />
+          )}
+          {isPrivate && isOpen ? (
+            <>
+              <Button
+                variant={suggested?.kind === 'keep' ? 'default' : 'outline'}
+                size="sm"
+                disabled={sending}
+                onClick={() => void actions.keepFollowUp(each.key)}
+              >
+                Keep in the plan
+              </Button>
+              {isTask && actions.foldFollowUp !== undefined ? (
+                <Button
+                  variant={suggested?.kind === 'fold' ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => {
+                    if (mode !== 'fold' && foldTarget === '' && suggested?.kind === 'fold') {
+                      setFoldTarget(suggested.into)
+                    }
+                    setMode(mode === 'fold' ? 'none' : 'fold')
+                  }}
+                >
+                  Fold into…
+                </Button>
+              ) : null}
+              {isTask && actions.carryFollowUp !== undefined ? (
+                <Button
+                  variant={suggested?.kind === 'carry' ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => void actions.carryFollowUp!(each.key)}
+                >
+                  Carry
+                </Button>
+              ) : null}
+              {actions.dismissFollowUp !== undefined ? (
+                <Button
+                  variant={suggested?.kind === 'dismiss' ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => setMode(mode === 'dismiss' ? 'none' : 'dismiss')}
+                >
+                  Dismiss
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </span>
+      </div>
+      {mode === 'fold' && isPrivate && isOpen ? (
+        <form onSubmit={submitFold} className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-2 text-sm">
+          <input
+            type="text"
+            aria-label={`Fold ${each.id} into task`}
+            placeholder="Target task id (e.g. ts-0002-bb)"
+            className="h-8 min-w-48 flex-1 rounded-md border bg-background px-2 font-mono text-xs"
+            value={foldTarget}
+            onChange={(event) => setFoldTarget(event.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={sending || foldTarget.trim() === ''}>
+            Fold
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setMode('none')}>
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+      {mode === 'dismiss' && isPrivate && isOpen ? (
+        <form onSubmit={submitDismiss} className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-2 text-sm">
+          <input
+            type="text"
+            aria-label={`Reason for dismissing ${each.id}`}
+            placeholder="Reason (optional)"
+            className="h-8 min-w-48 flex-1 rounded-md border bg-background px-2 text-xs"
+            value={dismissReason}
+            onChange={(event) => setDismissReason(event.target.value)}
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={sending}>
+            Confirm dismiss
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setMode('none')}>
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+      {isQuestion && isOpen && actions.resolveFollowUpQuestion !== undefined ? (
+        <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-2 text-sm">
+          {each.options !== undefined && each.options.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {each.recommended != null ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => sendQuestionAnswer(each.recommended!)}
+                >
+                  Take recommendation
+                </Button>
+              ) : null}
+              {each.options.map((opt) => (
+                <Button
+                  key={opt}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => sendQuestionAnswer(opt)}
+                >
+                  {opt === each.recommended ? `${opt} (Recommended)` : opt}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              sendQuestionAnswer(answerDraft)
+            }}
+          >
+            <input
+              type="text"
+              aria-label={`Answer question ${each.id}`}
+              placeholder="Write your own answer…"
+              className="h-8 min-w-48 flex-1 rounded-md border bg-background px-2 text-xs"
+              value={answerDraft}
+              onChange={(event) => setAnswerDraft(event.target.value)}
+            />
+            <Button type="submit" size="sm" variant="secondary" disabled={sending || answerDraft.trim() === ''}>
+              Send answer
+            </Button>
+          </form>
+        </div>
+      ) : null}
+      {isQuestion && resolvedAnswer != null && resolvedAnswer !== '' && canReprompt ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 p-2 text-sm">
+          <span className="text-muted-foreground">{`Answer ready to send: ${resolvedAnswer}`}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={sending}
+            onClick={() => void actions.reprompt(reviewItemId, formatQuestionReprompt(each, resolvedAnswer))}
+          >
+            Re-prompt with the answer
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  )
+}
+
+/** What the run left for the person: fold lines added after start, and each follow-up with its Task flow answers. */
 function FollowUps({
   followUps,
+  foldedAfterStart = [],
   problem,
   unlisted,
   sending,
   runId,
   handoffPath,
   onDiscuss,
+  canReprompt,
+  reviewItemId,
   actions,
 }: {
   readonly followUps: readonly FollowUp[]
+  readonly foldedAfterStart?: readonly FoldedLine[]
   readonly problem: string | null
   /** Said when the diff left files out: plan items among them are not shown. */
   readonly unlisted: string | null
@@ -618,48 +903,170 @@ function FollowUps({
   readonly runId: string | null
   readonly handoffPath: string | null
   readonly onDiscuss?: (line: string) => void
+  readonly canReprompt: boolean
+  readonly reviewItemId: string
   readonly actions: QueueActions
 }) {
-  if (followUps.length === 0 && problem === null && unlisted === null) return null
+  const openPrivate = useMemo(
+    () => followUps.filter((each) => each.where === 'private' && isOpenFollowUp(each)),
+    [followUps],
+  )
+  const [selectedKeys, setSelectedKeys] = useState<readonly string[]>([])
+  const [batchMode, setBatchMode] = useState<'none' | 'fold' | 'dismiss'>('none')
+  const [batchFoldTarget, setBatchFoldTarget] = useState('')
+  const [batchDismissReason, setBatchDismissReason] = useState('')
+  const activeSelected = useMemo(
+    () => selectedKeys.filter((key) => openPrivate.some((each) => each.key === key)),
+    [selectedKeys, openPrivate],
+  )
+  const multi = openPrivate.length > 1 && actions.answerFollowUps !== undefined
+
+  if (followUps.length === 0 && foldedAfterStart.length === 0 && problem === null && unlisted === null) return null
+
+  const toggleKey = (key: string) => {
+    setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
+  }
+  const allSelected = openPrivate.length > 0 && activeSelected.length === openPrivate.length
+  const applyBatch = (answer: FollowUpAnswer) => {
+    if (activeSelected.length === 0 || actions.answerFollowUps === undefined) return
+    void actions.answerFollowUps(activeSelected, answer).then(() => {
+      setSelectedKeys([])
+      setBatchMode('none')
+      setBatchFoldTarget('')
+      setBatchDismissReason('')
+    })
+  }
+
   return (
     <div className="flex flex-col gap-2">
+      {foldedAfterStart.length === 0 ? null : (
+        <Callout tone="warning" role="note" aria-label="Added after start" className="flex flex-col gap-1 p-3 text-sm">
+          <h3 className="font-medium">Added after start</h3>
+          <ul className="flex flex-col gap-1">
+            {foldedAfterStart.map((folded) => (
+              <li key={folded.line} className="font-mono text-xs">
+                {folded.line}
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      )}
       {followUps.length === 0 ? null : (
         <>
-          <h3 className="font-medium">{`Follow-ups (${digitsOf(followUps.length)})`}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-medium">{`Follow-ups (${digitsOf(followUps.length)})`}</h3>
+            {multi ? (
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="size-3.5 cursor-pointer accent-primary"
+                  checked={allSelected}
+                  onChange={() => setSelectedKeys(allSelected ? [] : openPrivate.map((each) => each.key))}
+                />
+                Select all
+              </label>
+            ) : null}
+          </div>
+          {multi && activeSelected.length > 0 ? (
+            <div
+              role="group"
+              aria-label="Answer selected follow-ups"
+              className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2 text-sm"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium">{`${activeSelected.length} selected`}</span>
+                <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => applyBatch({ kind: 'keep' })}>
+                  Keep selected
+                </Button>
+                <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => applyBatch({ kind: 'carry' })}>
+                  Carry selected
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => setBatchMode(batchMode === 'fold' ? 'none' : 'fold')}
+                >
+                  Fold selected…
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => setBatchMode(batchMode === 'dismiss' ? 'none' : 'dismiss')}
+                >
+                  Dismiss selected
+                </Button>
+              </div>
+              {batchMode === 'fold' ? (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (batchFoldTarget.trim() !== '') applyBatch({ kind: 'fold', into: batchFoldTarget.trim() })
+                  }}
+                >
+                  <input
+                    type="text"
+                    aria-label="Fold selected into task"
+                    placeholder="Target task id (e.g. ts-0002-bb)"
+                    className="h-8 min-w-48 flex-1 rounded-md border bg-background px-2 font-mono text-xs"
+                    value={batchFoldTarget}
+                    onChange={(event) => setBatchFoldTarget(event.target.value)}
+                  />
+                  <Button type="submit" size="sm" disabled={sending || batchFoldTarget.trim() === ''}>
+                    Fold
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setBatchMode('none')}>
+                    Cancel
+                  </Button>
+                </form>
+              ) : null}
+              {batchMode === 'dismiss' ? (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const reason = batchDismissReason.trim()
+                    applyBatch(reason === '' ? { kind: 'dismiss' } : { kind: 'dismiss', reason })
+                  }}
+                >
+                  <input
+                    type="text"
+                    aria-label="Reason for dismissing selected"
+                    placeholder="Reason (optional)"
+                    className="h-8 min-w-48 flex-1 rounded-md border bg-background px-2 text-xs"
+                    value={batchDismissReason}
+                    onChange={(event) => setBatchDismissReason(event.target.value)}
+                  />
+                  <Button type="submit" size="sm" variant="outline" disabled={sending}>
+                    Confirm dismiss
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setBatchMode('none')}>
+                    Cancel
+                  </Button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
           <ul aria-label="Follow-ups" className="flex flex-col gap-1">
             {followUps.map((each) => (
-              <li
+              <FollowUpRow
                 key={each.key}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <span className="flex flex-col gap-1">
-                  <span>
-                    <span className="font-medium">{each.title}</span>
-                    <span className="ml-2 text-muted-foreground">{each.id}</span>
-                  </span>
-                  {each.brief === null ? null : <span>{each.brief}</span>}
-                  <span className="text-muted-foreground">{followUpWhere(each)}</span>
-                </span>
-                <span className="flex flex-wrap items-center gap-2">
-                  {onDiscuss === undefined ? null : (
-                    <DiscussButton
-                      target={{ kind: 'follow_up', taskId: each.key, runId, handoffPath }}
-                      onDiscuss={onDiscuss}
-                      label={`Discuss follow-up ${each.id}`}
-                    />
-                  )}
-                  {each.where === 'private' ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={sending}
-                      onClick={() => void actions.keepFollowUp(each.key)}
-                    >
-                      Keep in the plan
-                    </Button>
-                  ) : null}
-                </span>
-              </li>
+                each={each}
+                sending={sending}
+                runId={runId}
+                handoffPath={handoffPath}
+                onDiscuss={onDiscuss}
+                selectable={multi && each.where === 'private' && isOpenFollowUp(each)}
+                selected={activeSelected.includes(each.key)}
+                onToggleSelect={() => toggleKey(each.key)}
+                canReprompt={canReprompt}
+                reviewItemId={reviewItemId}
+                actions={actions}
+              />
             ))}
           </ul>
         </>
@@ -917,12 +1324,15 @@ function ReviewItem(props: QueueProps & { readonly item: QueueItem }) {
         {flagged && diff === null ? <RefFindings findings={findings} /> : null}
         <FollowUps
           followUps={followUps}
+          foldedAfterStart={props.foldedAfterStart}
           problem={followUpsProblem}
           unlisted={diff === null ? null : unlistedPlanItemsWords(diff.more)}
           sending={sending}
           runId={item.run ?? null}
           handoffPath={record?.run === item.run ? (record?.handoff_note_path ?? null) : null}
           onDiscuss={props.onDiscuss}
+          canReprompt={takes('reprompt')}
+          reviewItemId={item.id}
           actions={actions}
         />
         <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t bg-card py-2.5">
