@@ -39,7 +39,7 @@ import type { SourceFacts } from './source-facts.ts'
 import { type Budget, costWords, dollarsWords, largeBudgetWarning } from './budget.ts'
 import type { DiffResult, FoldedLine, FollowUp, FollowUpAnswer, QueueItem, RefFinding, RunRecord } from './types.ts'
 import { DiscussButton } from '../desk/DiscussButton.tsx'
-import { isOpenFollowUp, parseSuggest, unkept } from './follow-ups.ts'
+import { batchSelection, isOpenFollowUp, isTaskFollowUp, parseSuggest, unkept } from './follow-ups.ts'
 import { useOfferRuling } from '../runs/ruling-offer.tsx'
 import { FLAG_STAYS_WORDS, refFindingPieces } from './ref-findings.ts'
 import type { LoopState } from './state.ts'
@@ -655,7 +655,7 @@ function FollowUpRow({
   const suggested = parseSuggest(each.suggest)
   const isOpen = isOpenFollowUp(each)
   const isPrivate = each.where === 'private'
-  const isTask = each.kind == null || each.kind === 'task'
+  const isTask = isTaskFollowUp(each)
   const isQuestion = each.kind === 'question'
   const [mode, setMode] = useState<'none' | 'fold' | 'dismiss'>('none')
   const [foldTarget, setFoldTarget] = useState(suggested?.kind === 'fold' ? suggested.into : '')
@@ -915,10 +915,12 @@ function FollowUps({
   const [batchMode, setBatchMode] = useState<'none' | 'fold' | 'dismiss'>('none')
   const [batchFoldTarget, setBatchFoldTarget] = useState('')
   const [batchDismissReason, setBatchDismissReason] = useState('')
-  const activeSelected = useMemo(
-    () => selectedKeys.filter((key) => openPrivate.some((each) => each.key === key)),
-    [selectedKeys, openPrivate],
+  const { activeSelected, selectedTaskKeys } = useMemo(
+    () => batchSelection(openPrivate, selectedKeys),
+    [openPrivate, selectedKeys],
   )
+  const hasSelectedTasks = selectedTaskKeys.length > 0
+  const hasNonTaskSelected = selectedTaskKeys.length < activeSelected.length
   const multi = openPrivate.length > 1 && actions.answerFollowUps !== undefined
 
   if (followUps.length === 0 && foldedAfterStart.length === 0 && problem === null && unlisted === null) return null
@@ -927,10 +929,10 @@ function FollowUps({
     setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
   }
   const allSelected = openPrivate.length > 0 && activeSelected.length === openPrivate.length
-  const applyBatch = (answer: FollowUpAnswer) => {
-    if (activeSelected.length === 0 || actions.answerFollowUps === undefined) return
-    void actions.answerFollowUps(activeSelected, answer).then(() => {
-      setSelectedKeys([])
+  const applyBatch = (keys: readonly string[], answer: FollowUpAnswer) => {
+    if (keys.length === 0 || actions.answerFollowUps === undefined) return
+    void actions.answerFollowUps(keys, answer).then(() => {
+      setSelectedKeys((prev) => prev.filter((k) => !keys.includes(k)))
       setBatchMode('none')
       setBatchFoldTarget('')
       setBatchDismissReason('')
@@ -975,17 +977,29 @@ function FollowUps({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium">{`${activeSelected.length} selected`}</span>
-                <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => applyBatch({ kind: 'keep' })}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending}
+                  onClick={() => applyBatch(activeSelected, { kind: 'keep' })}
+                >
                   Keep selected
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => applyBatch({ kind: 'carry' })}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sending || !hasSelectedTasks}
+                  onClick={() => applyBatch(selectedTaskKeys, { kind: 'carry' })}
+                >
                   Carry selected
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={sending}
+                  disabled={sending || !hasSelectedTasks}
                   onClick={() => setBatchMode(batchMode === 'fold' ? 'none' : 'fold')}
                 >
                   Fold selected…
@@ -1000,12 +1014,21 @@ function FollowUps({
                   Dismiss selected
                 </Button>
               </div>
-              {batchMode === 'fold' ? (
+              {hasNonTaskSelected ? (
+                <p className="text-xs text-muted-foreground">
+                  {hasSelectedTasks
+                    ? `Carry and Fold apply only to tasks (${selectedTaskKeys.length} of ${activeSelected.length} selected).`
+                    : 'Carry and Fold apply only to tasks.'}
+                </p>
+              ) : null}
+              {batchMode === 'fold' && hasSelectedTasks ? (
                 <form
                   className="flex flex-wrap items-center gap-2"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (batchFoldTarget.trim() !== '') applyBatch({ kind: 'fold', into: batchFoldTarget.trim() })
+                    if (hasSelectedTasks && batchFoldTarget.trim() !== '') {
+                      applyBatch(selectedTaskKeys, { kind: 'fold', into: batchFoldTarget.trim() })
+                    }
                   }}
                 >
                   <input
@@ -1016,7 +1039,7 @@ function FollowUps({
                     value={batchFoldTarget}
                     onChange={(event) => setBatchFoldTarget(event.target.value)}
                   />
-                  <Button type="submit" size="sm" disabled={sending || batchFoldTarget.trim() === ''}>
+                  <Button type="submit" size="sm" disabled={sending || !hasSelectedTasks || batchFoldTarget.trim() === ''}>
                     Fold
                   </Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => setBatchMode('none')}>
@@ -1030,7 +1053,7 @@ function FollowUps({
                   onSubmit={(event) => {
                     event.preventDefault()
                     const reason = batchDismissReason.trim()
-                    applyBatch(reason === '' ? { kind: 'dismiss' } : { kind: 'dismiss', reason })
+                    applyBatch(activeSelected, reason === '' ? { kind: 'dismiss' } : { kind: 'dismiss', reason })
                   }}
                 >
                   <input

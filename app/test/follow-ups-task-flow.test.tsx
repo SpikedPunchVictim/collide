@@ -6,8 +6,12 @@ import { describe, expect, test } from 'vitest'
 import { Queue, type QueueActions } from '../src/loop/Queue.tsx'
 import { parseBudget } from '../src/loop/budget.ts'
 import {
+  batchSelection,
+  carryInPlan,
+  foldInPlan,
   foldedAfterStart,
   isOpenFollowUp,
+  isTaskFollowUp,
   parseFoldLines,
   parseSuggest,
   unkept,
@@ -470,6 +474,153 @@ describe('loop controller Task flow operations', () => {
       { board: 'b-alpha', apply: { op: 'move', id: 'plan:ts-0302-cc', version: 'v-ts-0302-cc' } },
     ])
     expect(loop.getState().followUps.map((each) => each.where)).toEqual(['kept', 'kept'])
+  })
+
+  test('batchSelection separates all open private follow-ups from task-only targets', () => {
+    const t1 = privateTask('ts-0301-bb', 'One')
+    const q1 = privateQuestion('qu-0305-ee', 'Which backend?')
+    const t2 = privateTask('ts-0302-cc', 'Two')
+    const mixed = [t1, q1, t2]
+    expect(isTaskFollowUp(t1)).toBe(true)
+    expect(isTaskFollowUp(q1)).toBe(false)
+    expect(batchSelection(mixed, mixed.map((each) => each.key))).toEqual({
+      activeSelected: ['plan:ts-0301-bb', 'plan:qu-0305-ee', 'plan:ts-0302-cc'],
+      selectedTaskKeys: ['plan:ts-0301-bb', 'plan:ts-0302-cc'],
+    })
+    expect(batchSelection(mixed, ['plan:qu-0305-ee'])).toEqual({
+      activeSelected: ['plan:qu-0305-ee'],
+      selectedTaskKeys: [],
+    })
+  })
+
+  test('carryInPlan and foldInPlan refuse a question before calling task.apply', async () => {
+    const q = filed('qu-0305-ee', 'Which backend?', {
+      kind: 'question',
+      state: { status: 'open', category: 'ready' },
+      path: 'private:epics/ep-006-wq-task-board/questions/qu-0305-ee.md',
+      body: '## Question\n\nPick one.\n',
+      fields: { run: 'r-1', root: 'private', options: ['Memory', 'File'], recommended: 'File' },
+    })
+    const { world } = await openPlanReview([q])
+    const qFollowUp = privateQuestion('qu-0305-ee', 'Which backend?')
+    expect(await carryInPlan(world.owner, 'b-alpha', qFollowUp, RUN_TASK)).toBe(
+      'qu-0305-ee is not a task; only tasks can be carried.',
+    )
+    expect(await foldInPlan(world.owner, 'b-alpha', qFollowUp, OTHER_TASK, RUN_TASK)).toBe(
+      'qu-0305-ee is not a task; only tasks can be folded.',
+    )
+    expect(world.callsTo('task.apply')).toEqual([])
+  })
+
+  test('answerFollowUps with mixed tasks and a question skips the question for fold and carry, and keeps both', async () => {
+    const q = filed('qu-0305-ee', 'Which backend?', {
+      kind: 'question',
+      state: { status: 'open', category: 'ready' },
+      path: 'private:epics/ep-006-wq-task-board/questions/qu-0305-ee.md',
+      body: '## Question\n\nPick one.\n',
+      fields: { run: 'r-1', root: 'private', options: ['Memory', 'File'], recommended: 'File' },
+    })
+
+    // Batch fold skips the question and folds both tasks without aborting mid-batch.
+    const foldCase = await openPlanReview([
+      filed('ts-0301-bb', 'One'),
+      q,
+      filed('ts-0302-cc', 'Two'),
+    ])
+    await foldCase.loop.answerFollowUps(
+      ['plan:ts-0301-bb', 'plan:qu-0305-ee', 'plan:ts-0302-cc'],
+      { kind: 'fold', into: OTHER_TASK },
+    )
+    expect(foldCase.world.callsTo('task.apply')).toEqual([
+      {
+        board: 'b-alpha',
+        apply: { op: 'fold', id: 'plan:ts-0301-bb', version: 'v-ts-0301-bb', args: { into: OTHER_TASK } },
+      },
+      {
+        board: 'b-alpha',
+        apply: { op: 'link', id: RUN_TASK, version: 'v-main', args: { type: 'carries', to: OTHER_TASK } },
+      },
+      {
+        board: 'b-alpha',
+        apply: { op: 'fold', id: 'plan:ts-0302-cc', version: 'v-ts-0302-cc', args: { into: OTHER_TASK } },
+      },
+      {
+        board: 'b-alpha',
+        apply: { op: 'link', id: RUN_TASK, version: 'v-main-linked', args: { type: 'carries', to: OTHER_TASK } },
+      },
+    ])
+    expect(foldCase.loop.getState().refusal).toBeNull()
+    expect(foldCase.loop.getState().followUps.find((each) => each.id === 'qu-0305-ee')).toMatchObject({
+      where: 'private',
+      status: 'open',
+      category: 'ready',
+    })
+
+    // Batch carry skips the question and carries only the task.
+    const carryCase = await openPlanReview([filed('ts-0301-bb', 'One'), q])
+    await carryCase.loop.answerFollowUps(['plan:ts-0301-bb', 'plan:qu-0305-ee'], { kind: 'carry' })
+    expect(carryCase.world.callsTo('task.apply')).toEqual([
+      { board: 'b-alpha', apply: { op: 'move', id: 'plan:ts-0301-bb', version: 'v-ts-0301-bb' } },
+      {
+        board: 'b-alpha',
+        apply: { op: 'link', id: RUN_TASK, version: 'v-main', args: { type: 'carries', to: 'ts-0301-bb' } },
+      },
+    ])
+    expect(carryCase.loop.getState().followUps.find((each) => each.id === 'qu-0305-ee')).toMatchObject({
+      where: 'private',
+      status: 'open',
+      category: 'ready',
+    })
+
+    // Direct carry on only a question performs no RPC mutation.
+    const questionOnly = await openPlanReview([q])
+    await questionOnly.loop.answerFollowUps(['plan:qu-0305-ee'], { kind: 'carry' })
+    expect(questionOnly.world.callsTo('task.apply')).toEqual([])
+
+    // Batch keep still applies to both tasks and questions.
+    const keepCase = await openPlanReview([filed('ts-0301-bb', 'One'), q])
+    await keepCase.loop.answerFollowUps(['plan:ts-0301-bb', 'plan:qu-0305-ee'], { kind: 'keep' })
+    expect(keepCase.world.callsTo('task.apply')).toEqual([
+      { board: 'b-alpha', apply: { op: 'move', id: 'plan:ts-0301-bb', version: 'v-ts-0301-bb' } },
+      { board: 'b-alpha', apply: { op: 'move', id: 'plan:qu-0305-ee', version: 'v-qu-0305-ee' } },
+    ])
+  })
+
+  test('foldFollowUp refuses folding a private task into another private task on a shared run task', async () => {
+    const { world, loop } = await openPlanReview([
+      filed('ts-0301-bb', 'Fold source'),
+      filed('ts-0302-cc', 'Private target'),
+    ])
+    await loop.foldFollowUp('plan:ts-0301-bb', 'ts-0302-cc')
+    expect(world.callsTo('task.apply')).toEqual([])
+    expect(loop.getState().refusal).toContain('ts-0002-bb would link to ts-0302-cc, which is private')
+    expect(loop.getState().followUps.find((each) => each.id === 'ts-0301-bb')).toMatchObject({
+      where: 'private',
+      status: 'ready',
+      category: 'ready',
+    })
+  })
+
+  test('foldInPlan still allows folding a private task into another private task on a private run task', async () => {
+    const world = new TaskFlowWorld()
+    world.boards = [board('b-alpha', '/work/alpha')]
+    world.sources = [PLAN]
+    const privateRunTask = filed('ts-0002-bb', 'Private run work')
+    const source = filed('ts-0301-bb', 'Fold source')
+    const target = filed('ts-0302-cc', 'Private target')
+    world.listing = [privateRunTask, source, target]
+    const err = await foldInPlan(world.owner, 'b-alpha', privateTask('ts-0301-bb', 'Fold source'), 'ts-0302-cc', 'plan:ts-0002-bb')
+    expect(err).toBeNull()
+    expect(world.callsTo('task.apply')).toEqual([
+      {
+        board: 'b-alpha',
+        apply: { op: 'fold', id: 'plan:ts-0301-bb', version: 'v-ts-0301-bb', args: { into: 'ts-0302-cc' } },
+      },
+      {
+        board: 'b-alpha',
+        apply: { op: 'link', id: 'plan:ts-0002-bb', version: 'v-ts-0002-bb', args: { type: 'carries', to: 'ts-0302-cc' } },
+      },
+    ])
   })
 
   test('resolveFollowUpQuestion resolves the question and puts recommended option first', async () => {

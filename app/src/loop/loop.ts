@@ -35,6 +35,7 @@ import {
   dismissInPlan,
   foldInPlan,
   isOpenFollowUp,
+  isTaskFollowUp,
   keepInPlan,
   readFoldedAfterStart,
   readFollowUps,
@@ -820,8 +821,13 @@ class LoopController implements Loop {
   }
 
   async answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<void> {
+    const taskOnly = answer.kind === 'fold' || answer.kind === 'carry'
     const targets = this.state.followUps.filter(
-      (each) => keys.includes(each.key) && each.where === 'private' && isOpenFollowUp(each),
+      (each) =>
+        keys.includes(each.key) &&
+        each.where === 'private' &&
+        isOpenFollowUp(each) &&
+        (!taskOnly || isTaskFollowUp(each)),
     )
     if (targets.length === 0 || this.state.sending) return
     this.dispatch({ type: 'sending' })

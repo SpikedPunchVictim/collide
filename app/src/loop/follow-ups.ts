@@ -56,6 +56,23 @@ export function isOpenFollowUp(followUp: FollowUp): boolean {
   return category !== 'done' && category !== 'dropped'
 }
 
+/** Whether a follow-up is a task (items with no explicit kind default to task). */
+export function isTaskFollowUp(followUp: FollowUp): boolean {
+  return followUp.kind == null || followUp.kind === 'task'
+}
+
+/** Splits selected open private follow-ups into all active keys and the subset that are tasks. */
+export function batchSelection(
+  openPrivate: readonly FollowUp[],
+  selectedKeys: readonly string[],
+): { readonly activeSelected: readonly string[]; readonly selectedTaskKeys: readonly string[] } {
+  const activeSelected = selectedKeys.filter((key) => openPrivate.some((each) => each.key === key))
+  const selectedTaskKeys = openPrivate
+    .filter((each) => activeSelected.includes(each.key) && isTaskFollowUp(each))
+    .map((each) => each.key)
+  return { activeSelected, selectedTaskKeys }
+}
+
 /** How many of the open follow-ups are private still, which is what Accept asks about. */
 export function unkept(followUps: readonly FollowUp[]): number {
   return followUps.filter((each) => each.where === 'private' && isOpenFollowUp(each)).length
@@ -277,6 +294,39 @@ export async function readFollowUps(owner: OwnerClient, ask: FollowUpAsk): Promi
   }
 }
 
+/** Reads the run's plan task when it can carry a `carries` link to `targetId`, else null. */
+async function readCarriesSource(
+  owner: OwnerClient,
+  board: string,
+  runTaskKey: string | null,
+  targetId: string,
+): Promise<TaskOutput | null> {
+  if (runTaskKey === null || !runTaskKey.startsWith('plan:')) return null
+  const { task: runTask } = await owner.rpc('task.get', { board, id: runTaskKey })
+  if (runTask == null) return null
+  if (runTask.kind != null && runTask.kind !== 'task') return null
+  if (runTask.id === targetId) return null
+  return runTask
+}
+
+/** Writes a `carries` link from `runTask` to `targetId`, or returns null when skipped/succeeded. */
+async function linkCarriesFromTask(
+  owner: OwnerClient,
+  board: string,
+  runTask: TaskOutput | null,
+  targetId: string,
+): Promise<string | null> {
+  if (runTask === null) return null
+  const { result, queued } = await owner.rpc('task.apply', {
+    board,
+    apply: { op: 'link', id: runTask.key, version: runTask.version, args: { type: 'carries', to: targetId } },
+  })
+  if (result?.outcome === 'ok') return null
+  if (result?.outcome === 'conflict') return `Collide could not link ${runTask.id} carries ${targetId}: it changed.`
+  if (result?.outcome === 'refused') return result.message
+  return queued?.reason ?? `Collide could not link ${runTask.id} carries ${targetId}.`
+}
+
 /**
  * Links `carries` from the run's plan task to `targetId` (0.10, Task flow: Carry and Fold from a run's review both
  * link `carries` from the run's item). Skips non-plan tasks, non-task items, and self-links.
@@ -287,19 +337,7 @@ async function linkCarries(
   runTaskKey: string | null,
   targetId: string,
 ): Promise<string | null> {
-  if (runTaskKey === null || !runTaskKey.startsWith('plan:')) return null
-  const { task: runTask } = await owner.rpc('task.get', { board, id: runTaskKey })
-  if (runTask == null) return null
-  if (runTask.kind != null && runTask.kind !== 'task') return null
-  if (runTask.id === targetId) return null
-  const { result, queued } = await owner.rpc('task.apply', {
-    board,
-    apply: { op: 'link', id: runTaskKey, version: runTask.version, args: { type: 'carries', to: targetId } },
-  })
-  if (result?.outcome === 'ok') return null
-  if (result?.outcome === 'conflict') return `Collide could not link ${runTask.id} carries ${targetId}: it changed.`
-  if (result?.outcome === 'refused') return result.message
-  return queued?.reason ?? `Collide could not link ${runTask.id} carries ${targetId}.`
+  return linkCarriesFromTask(owner, board, await readCarriesSource(owner, board, runTaskKey, targetId), targetId)
 }
 
 /**
@@ -317,7 +355,8 @@ export async function keepInPlan(owner: OwnerClient, board: string, followUp: Fo
 
 /**
  * Folds a follow-up task into `into` (0.10, Task flow): calls `fold` on the follow-up, then links `carries` from the
- * run's item to `into` when the run works on a different plan task.
+ * run's item to `into` when the run works on a different plan task. Refuses before folding if the run's task is shared
+ * and the fold target is private, so a shared task never names a private item via `carries`.
  */
 export async function foldInPlan(
   owner: OwnerClient,
@@ -326,18 +365,37 @@ export async function foldInPlan(
   into: string,
   runTaskKey: string | null,
 ): Promise<string | null> {
+  if (!isTaskFollowUp(followUp)) {
+    return `${followUp.id} is not a task; only tasks can be folded.`
+  }
   const target = into.trim()
+  const runTask = await readCarriesSource(owner, board, runTaskKey, target)
+  if (runTask !== null && runTask.fields?.root !== 'private') {
+    const targetKey = target.startsWith('plan:') ? target : `plan:${target}`
+    let targetTask: TaskOutput | null = null
+    try {
+      const reply = await owner.rpc('task.get', { board, id: targetKey })
+      targetTask = reply.task ?? null
+    } catch {
+      targetTask = null
+    }
+    if (targetTask?.fields?.root === 'private') {
+      return `${runTask.id} would link to ${targetTask.id}, which is private; keep ${targetTask.id} first, or fold into a task in the shared plan.`
+    }
+  }
   const apply = { op: 'fold', id: followUp.key, version: followUp.version, args: { into: target } }
   const { result, queued } = await owner.rpc('task.apply', { board, apply })
   if (result?.outcome === 'conflict') return foldChangedWords(followUp.id)
   if (result?.outcome === 'refused') return result.message
   if (result?.outcome !== 'ok') return queued?.reason ?? `Collide could not fold ${followUp.id} into ${target}.`
-  return linkCarries(owner, board, runTaskKey, target)
+  return runTask?.id === followUp.id
+    ? linkCarries(owner, board, runTaskKey, target)
+    : linkCarriesFromTask(owner, board, runTask, target)
 }
 
 /**
- * Carries a private follow-up (0.10, Task flow): Keep (`move`), plus a `carries` link from the run's item to the kept
- * item when it is a task.
+ * Carries a private follow-up task (0.10, Task flow): Keep (`move`), plus a `carries` link from the run's item to the
+ * kept task. Refuses non-task items before calling `keepInPlan` so questions stay private.
  */
 export async function carryInPlan(
   owner: OwnerClient,
@@ -345,9 +403,11 @@ export async function carryInPlan(
   followUp: FollowUp,
   runTaskKey: string | null,
 ): Promise<string | null> {
+  if (!isTaskFollowUp(followUp)) {
+    return `${followUp.id} is not a task; only tasks can be carried.`
+  }
   const problem = await keepInPlan(owner, board, followUp)
   if (problem !== null) return problem
-  if (followUp.kind != null && followUp.kind !== 'task') return null
   return linkCarries(owner, board, runTaskKey, followUp.id)
 }
 

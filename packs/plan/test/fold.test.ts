@@ -421,4 +421,28 @@ describe('fold with the private root', () => {
     expect(read(repo, SOURCE_FILE)).toBe(before)
     expect(readFileSync(file, 'utf8')).toBe(mine)
   })
+
+  test('a shared task cannot link carries to a private one', async () => {
+    const { repo, data, file } = withPrivate()
+    const [before, mine] = [read(repo, SOURCE_FILE), readFileSync(file, 'utf8')]
+    const client = connect({ packData: data })
+    try {
+      await client.request('initialize', { config: {}, root: repo })
+      const got = await client.request('get', { id: SOURCE })
+      const version = got.result?.task.version
+      const reply = await client.request('apply', {
+        op: 'link',
+        id: SOURCE,
+        version,
+        args: { type: 'carries', to: 'ts-0003-cc' },
+        actor: person,
+      })
+      const message = expect.stringContaining('ts-0003-cc, which is private')
+      expect(reply.result).toMatchObject({ outcome: 'refused', message })
+    } finally {
+      await client.close()
+    }
+    expect(read(repo, SOURCE_FILE)).toBe(before)
+    expect(readFileSync(file, 'utf8')).toBe(mine)
+  })
 })
