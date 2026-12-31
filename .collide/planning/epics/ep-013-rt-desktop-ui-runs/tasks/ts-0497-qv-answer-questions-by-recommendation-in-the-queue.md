@@ -1,7 +1,7 @@
 ---
 id: ts-0497-qv
 kind: task
-status: ready
+status: active
 title: "Show the agent's recommendations on the Overview, and take them all with one press"
 owners: []
 links: []
