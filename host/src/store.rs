@@ -1824,6 +1824,28 @@ impl Store {
         Ok(out)
     }
 
+    /// Returns every `group_id` referenced by an `up_next_entries` row that `group.advance` must skip:
+    /// groups on a paused Up next list, or groups whose entry status is not `'running'`
+    /// (e.g., resumed `'pending'` entries waiting for their turn, `'paused'`, or stale `'skipped'`/`'landed'`).
+    pub fn up_next_held_group_ids(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT e.group_id
+                 FROM up_next_entries e
+                 LEFT JOIN up_next_lists l ON l.board = e.board
+                 WHERE e.group_id IS NOT NULL
+                   AND (l.paused_reason IS NOT NULL OR e.status != 'running')",
+            )
+            .map_err(|e| sql_error("preparing held up_next group ids query", e))?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| sql_error("querying held up_next group ids", e))?
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()
+            .map_err(|e| sql_error("reading held up_next group id", e))?;
+        Ok(ids)
+    }
+
     /// Appends a new `pending` entry to `entry.board`'s Up next list.
     pub fn up_next_add(
         &self,

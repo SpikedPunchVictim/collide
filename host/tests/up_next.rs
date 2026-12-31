@@ -1825,3 +1825,237 @@ fn group_advance_skips_paused_up_next_groups_and_still_advances_standalone_group
         Some(ANSWER),
     );
 }
+
+#[test]
+fn group_advance_skips_resumed_pending_up_next_group_until_its_turn() {
+    let fixture = runnable_setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let head = head_sha(&fixture);
+    let svc = UpNext::new(fixture.daemon.store());
+
+    let task_keep = create_scratch_task(&fixture, "resumed group active member");
+    let task_retry = create_scratch_task(&fixture, "resumed group pending member");
+    let task_other = create_scratch_task(&fixture, "moved ahead single entry");
+
+    let e_resumed: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec![task_keep.clone(), task_retry.clone()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+
+    let mut state = GroupState::plan(
+        vec![
+            GroupTask {
+                key: task_keep.clone(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+            GroupTask {
+                key: task_retry.clone(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+        ],
+        2,
+    )
+    .unwrap();
+    state.mark_running(&task_keep, "run-keep-1".into());
+    state.mark_unmerged(&task_retry, "run stopped".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-resumed",
+            "board": board,
+            "state": state,
+        })],
+    );
+    record_run_transition(&fixture, "run-keep-1", None, RunState::Running {});
+    svc.mark_running(&board, &e_resumed.entry.id, None, Some("grp-resumed"), 10)
+        .unwrap();
+    let seq = collide_host::up_next::parse_entry_id(&e_resumed.entry.id).unwrap();
+    svc.pause(&board, seq, "run stopped", None, 11)
+        .unwrap();
+
+    // Resume clears the pause, resets task_retry to Pending, and keeps group_id = "grp-resumed".
+    let resumed: UpNextListResult = client
+        .call(
+            "up_next.resume",
+            &UpNextResumeParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(!resumed.list.paused);
+    assert_eq!(resumed.list.entries[0].status, UpNextStatus::Pending);
+    assert_eq!(
+        resumed.list.entries[0].group_id.as_deref(),
+        Some("grp-resumed")
+    );
+
+    // Calling group.advance while the resumed entry is still Pending must not launch task_retry.
+    let g_before_move: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    let grp = g_before_move
+        .groups
+        .iter()
+        .find(|g| g.id == "grp-resumed")
+        .unwrap();
+    assert_eq!(
+        grp.states.get(&task_keep),
+        Some(&GroupItemStateWire::Running {
+            run: "run-keep-1".into()
+        })
+    );
+    assert_eq!(grp.states.get(&task_retry), Some(&GroupItemStateWire::Pending));
+    let listed: UpNextListResult = client
+        .call(
+            "up_next.list",
+            &UpNextListParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(listed.list.entries[0].status, UpNextStatus::Pending);
+
+    // Add another entry, move it ahead of the resumed group in sequential mode (overlap = false),
+    // and start it via up_next.advance.
+    let e_other: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec![task_other.clone()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let moved: UpNextListResult = client
+        .call(
+            "up_next.move",
+            &UpNextMoveParams {
+                board: board.clone(),
+                id: e_other.entry.id.clone(),
+                position: 0,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(!moved.list.overlap);
+    assert_eq!(moved.list.entries[0].id, e_other.entry.id);
+    assert_eq!(moved.list.entries[1].id, e_resumed.entry.id);
+
+    let started_other: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(started_other.list.entries[0].status, UpNextStatus::Running);
+    let other_run = started_other.list.entries[0]
+        .run_id
+        .clone()
+        .expect("e_other should have launched a run");
+    assert_eq!(started_other.list.entries[1].status, UpNextStatus::Pending);
+
+    // Calling group.advance while e_other is running must still hold back grp-resumed.
+    let g_while_behind: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    let grp = g_while_behind
+        .groups
+        .iter()
+        .find(|g| g.id == "grp-resumed")
+        .unwrap();
+    assert_eq!(
+        grp.states.get(&task_keep),
+        Some(&GroupItemStateWire::Running {
+            run: "run-keep-1".into()
+        })
+    );
+    assert_eq!(grp.states.get(&task_retry), Some(&GroupItemStateWire::Pending));
+    let still_pending: UpNextListResult = client
+        .call(
+            "up_next.list",
+            &UpNextListParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(still_pending.list.entries[1].status, UpNextStatus::Pending);
+
+    // Land e_other; now up_next.advance moves on to e_resumed, keeping run-keep-1 and launching task_retry.
+    record_run_transition(
+        &fixture,
+        &other_run,
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+    record_step_outcome(&fixture, &other_run, StepKind::Integrate, &head);
+
+    let turned: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(turned.list.entries[0].status, UpNextStatus::Landed);
+    assert_eq!(turned.list.entries[1].status, UpNextStatus::Running);
+    assert_eq!(
+        turned.list.entries[1].group_id.as_deref(),
+        Some("grp-resumed")
+    );
+
+    let persisted = read_groups(&fixture);
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(persisted[0]["id"], "grp-resumed");
+    let restored: GroupState = serde_json::from_value(persisted[0]["state"].clone()).unwrap();
+    assert_eq!(
+        restored.states.get(&task_keep),
+        Some(&GroupItemState::Running {
+            run: "run-keep-1".into()
+        })
+    );
+    let retry_run = match restored.states.get(&task_retry) {
+        Some(GroupItemState::Running { run }) => run.clone(),
+        other => panic!("expected task_retry to launch when its turn arrived, got {other:?}"),
+    };
+    assert_ne!(retry_run, "run-keep-1");
+
+    for run in [other_run, retry_run] {
+        let _ = client.call::<_, serde_json::Value>(
+            "run.stop",
+            &RunStopParams {
+                run,
+                grace_secs: None,
+            },
+            Some(ANSWER),
+        );
+    }
+}
