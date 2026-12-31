@@ -2,16 +2,24 @@
 
 mod common;
 
+use collide_core::change::{Actor, ActorKind};
+use collide_core::events::{EventBody, StepKind, StepResult};
+use collide_core::non_empty::NonEmpty;
 use collide_core::owner::{
-    AnswerKind, QueueAnswer, QueueAnswerParams, QueueAnswerResult, QueueKind, QueueListParams,
+    AnswerKind, GroupItemStateWire, GroupListParams, GroupListResult, Notice, QueueAnswer,
+    QueueAnswerParams, QueueAnswerResult, QueueChanged, QueueKind, QueueListParams,
     QueueListResult, UpNextAddParams, UpNextAddedBy, UpNextAdvanceParams, UpNextEntryResult,
-    UpNextListParams, UpNextListResult, UpNextMoveParams, UpNextRemoveParams, UpNextResumeParams,
-    UpNextSetOptionsParams, UpNextSkipParams, UpNextStatus, code,
+    UpNextKind, UpNextListParams, UpNextListResult, UpNextMoveParams, UpNextRemoveParams,
+    UpNextResumeParams, UpNextSetOptionsParams, UpNextSkipParams, UpNextStatus, code,
 };
+use collide_core::state::RunState;
 use collide_host::auth::ProcessTree;
+use collide_host::group_run::{GroupItemState, GroupState, GroupTask};
 use collide_host::owner_client::ClientError;
+use collide_host::up_next::UpNext;
 use common::StopsAtThisTest;
 use common::config_fixture::Fixture;
+use common::subscriber::{Next, Stream};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -503,4 +511,831 @@ fn collide_next_cli_works_for_person() {
     let after: UpNextListResult = serde_json::from_slice(&rm.stdout).unwrap();
     assert_eq!(after.list.entries.len(), 1);
     assert_eq!(after.list.entries[0].id, e2.entry.id);
+}
+
+fn record_run_transition(fixture: &Fixture, run: &str, from: Option<RunState>, to: RunState) {
+    fixture
+        .daemon
+        .phases()
+        .append_event(
+            Actor {
+                kind: ActorKind::Workflow,
+                run: Some(run.to_string()),
+                phase: None,
+            },
+            EventBody::RunTransition {
+                run: run.to_string(),
+                from,
+                to,
+            },
+        )
+        .unwrap();
+}
+
+fn record_step_outcome(fixture: &Fixture, run: &str, kind: StepKind, detail: &str) {
+    fixture
+        .daemon
+        .phases()
+        .append_event(
+            Actor {
+                kind: ActorKind::Workflow,
+                run: Some(run.to_string()),
+                phase: None,
+            },
+            EventBody::StepOutcome {
+                step: format!("step-{run}"),
+                kind,
+                result: StepResult::Succeeded,
+                detail: detail.to_string(),
+            },
+        )
+        .unwrap();
+}
+
+fn ended_state() -> RunState {
+    RunState::Ended {
+        outcome: NonEmpty::new("done").unwrap(),
+    }
+}
+
+fn head_sha(fixture: &Fixture) -> String {
+    fixture.repo.git(&["rev-parse", "HEAD"]).trim().to_string()
+}
+
+fn groups_file(fixture: &Fixture) -> std::path::PathBuf {
+    fixture.daemon.paths().runs_dir.with_file_name("groups.json")
+}
+
+fn write_groups(fixture: &Fixture, groups: &[serde_json::Value]) {
+    let path = groups_file(fixture);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(groups).unwrap()).unwrap();
+}
+
+fn read_groups(fixture: &Fixture) -> Vec<serde_json::Value> {
+    let text = std::fs::read_to_string(groups_file(fixture)).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn next_queue_changed(stream: &mut Stream) -> QueueChanged {
+    loop {
+        match stream.next(Duration::from_secs(5)) {
+            Next::Notice(Notice::QueueChanged(changed)) => return changed,
+            Next::Notice(_) => continue,
+            other => panic!("expected queue.changed notice, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn last_merge_commit_and_landed_single_task_advances_to_next() {
+    let (fixture, _) = setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let head = head_sha(&fixture);
+
+    let e1: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:landed-1".into()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let e2: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:missing-next".into()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+
+    let svc = UpNext::new(fixture.daemon.store());
+    svc.mark_running(&board, &e1.entry.id, Some("run-landed-1"), None, 10)
+        .unwrap();
+    record_run_transition(&fixture, "run-landed-1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-landed-1",
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+    // No integrate outcome yet -> None.
+    assert_eq!(
+        fixture
+            .daemon
+            .store()
+            .last_merge_commit("run-landed-1")
+            .unwrap(),
+        None
+    );
+
+    record_step_outcome(&fixture, "run-landed-1", StepKind::Integrate, &head);
+    assert_eq!(
+        fixture
+            .daemon
+            .store()
+            .last_merge_commit("run-landed-1")
+            .unwrap(),
+        Some(head.clone())
+    );
+
+    let advanced: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(advanced.list.entries[0].id, e1.entry.id);
+    assert_eq!(advanced.list.entries[0].status, UpNextStatus::Landed);
+    assert_eq!(
+        advanced.list.entries[0].merge_commit.as_deref(),
+        Some(head.as_str())
+    );
+    // Advancing moved on to e2 (which pauses on refusal because it does not exist).
+    assert!(advanced.list.paused);
+    assert_eq!(advanced.list.paused_entry.as_deref(), Some(e2.entry.id.as_str()));
+    assert_eq!(advanced.list.entries[1].status, UpNextStatus::Paused);
+}
+
+#[test]
+fn discarded_single_task_run_pauses_list_with_queue_item() {
+    let (fixture, _) = setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+
+    let e1: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:disc".into()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let svc = UpNext::new(fixture.daemon.store());
+    svc.mark_running(&board, &e1.entry.id, Some("run-disc-1"), None, 10)
+        .unwrap();
+    record_run_transition(&fixture, "run-disc-1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-disc-1",
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+    record_step_outcome(&fixture, "run-disc-1", StepKind::Discard, "discarded");
+
+    let advanced: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(advanced.list.paused);
+    assert_eq!(advanced.list.paused_entry.as_deref(), Some(e1.entry.id.as_str()));
+    assert_eq!(advanced.list.paused_reason.as_deref(), Some("run discarded"));
+
+    let q: QueueListResult = client
+        .call(
+            "queue.list",
+            &QueueListParams {
+                board: Some(board.clone()),
+                run: None,
+                kinds: vec![QueueKind::UpNextPaused],
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(q.items.len(), 1);
+    assert_eq!(q.items[0].id, format!("up-next:{board}"));
+    assert_eq!(q.items[0].detail.as_deref(), Some("run discarded"));
+}
+
+#[test]
+fn group_entry_reconciles_merges_advances_past_cap_interacts_with_group_advance_and_pauses_on_stop() {
+    let (fixture, _) = setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let head = head_sha(&fixture);
+    let svc = UpNext::new(fixture.daemon.store());
+
+    // Case A: Ended run waiting for review is NOT falsely marked unmerged by group.advance or up_next.advance;
+    // once merged onto HEAD, group.advance records Merged and up_next.advance lands the entry.
+    let e_land: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:gl1".into()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let mut land_state = GroupState::plan(
+        vec![GroupTask {
+            key: "scratch:gl1".into(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+    land_state.mark_running("scratch:gl1", "run-gl1".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-land",
+            "board": board,
+            "state": land_state,
+        })],
+    );
+    svc.mark_running(&board, &e_land.entry.id, None, Some("grp-land"), 10)
+        .unwrap();
+    record_run_transition(&fixture, "run-gl1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-gl1",
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+
+    let g_wait: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    assert_eq!(
+        g_wait.groups[0].states.get("scratch:gl1"),
+        Some(&GroupItemStateWire::Running {
+            run: "run-gl1".into()
+        })
+    );
+
+    let u_wait: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(!u_wait.list.paused);
+    assert_eq!(u_wait.list.entries[0].status, UpNextStatus::Running);
+
+    record_step_outcome(&fixture, "run-gl1", StepKind::Integrate, &head);
+    let g_merged: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    assert_eq!(
+        g_merged.groups[0].states.get("scratch:gl1"),
+        Some(&GroupItemStateWire::Merged {
+            commit: head.clone()
+        })
+    );
+    let u_landed: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(u_landed.list.entries[0].status, UpNextStatus::Landed);
+    assert_eq!(
+        u_landed.list.entries[0].merge_commit.as_deref(),
+        Some(head.as_str())
+    );
+
+    // Case B: Group with cap=1 advances past cap once member 1 merges (missing member 2 pauses on refusal
+    // while leaving member 1 Merged and member 2 Pending).
+    let e_cap: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:gc1".into(), "scratch:gc2".into()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let mut cap_state = GroupState::plan(
+        vec![
+            GroupTask {
+                key: "scratch:gc1".into(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+            GroupTask {
+                key: "scratch:gc2".into(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+        ],
+        1,
+    )
+    .unwrap();
+    cap_state.mark_running("scratch:gc1", "run-gc1".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-cap",
+            "board": board,
+            "state": cap_state,
+        })],
+    );
+    svc.mark_running(&board, &e_cap.entry.id, None, Some("grp-cap"), 20)
+        .unwrap();
+    record_run_transition(&fixture, "run-gc1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-gc1",
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+    record_step_outcome(&fixture, "run-gc1", StepKind::Integrate, &head);
+
+    let u_cap: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(u_cap.list.paused);
+    assert_eq!(u_cap.list.paused_entry.as_deref(), Some(e_cap.entry.id.as_str()));
+    assert!(
+        u_cap
+            .list
+            .paused_reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("refused:")),
+        "expected refusal for gc2, got {:?}",
+        u_cap.list.paused_reason
+    );
+    let persisted = read_groups(&fixture);
+    let restored: GroupState = serde_json::from_value(persisted[0]["state"].clone()).unwrap();
+    assert_eq!(
+        restored.states.get("scratch:gc1"),
+        Some(&GroupItemState::Merged {
+            commit: head.clone()
+        })
+    );
+    assert_eq!(
+        restored.states.get("scratch:gc2"),
+        Some(&GroupItemState::Pending)
+    );
+
+    // Clear e_cap and verify Case C: stopped group member pauses the list with "run stopped".
+    let _: UpNextListResult = client
+        .call(
+            "up_next.skip",
+            &UpNextSkipParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let e_stop: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:gs1".into()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let mut stop_state = GroupState::plan(
+        vec![GroupTask {
+            key: "scratch:gs1".into(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+    stop_state.mark_running("scratch:gs1", "run-gs1".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-stop",
+            "board": board,
+            "state": stop_state,
+        })],
+    );
+    svc.mark_running(&board, &e_stop.entry.id, None, Some("grp-stop"), 30)
+        .unwrap();
+    record_run_transition(&fixture, "run-gs1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-gs1",
+        Some(RunState::Running {}),
+        RunState::Stopped {},
+    );
+    let u_stop: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(u_stop.list.paused);
+    assert_eq!(u_stop.list.paused_reason.as_deref(), Some("run stopped"));
+
+    // Case D: discarded group member pauses the list with "run discarded".
+    let _: UpNextListResult = client
+        .call(
+            "up_next.skip",
+            &UpNextSkipParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let e_disc: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:gd1".into()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let mut disc_state = GroupState::plan(
+        vec![GroupTask {
+            key: "scratch:gd1".into(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+    disc_state.mark_running("scratch:gd1", "run-gd1".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-disc",
+            "board": board,
+            "state": disc_state,
+        })],
+    );
+    svc.mark_running(&board, &e_disc.entry.id, None, Some("grp-disc"), 40)
+        .unwrap();
+    record_run_transition(&fixture, "run-gd1", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-gd1",
+        Some(RunState::Running {}),
+        ended_state(),
+    );
+    record_step_outcome(&fixture, "run-gd1", StepKind::Discard, "discarded");
+    let u_disc: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(u_disc.list.paused);
+    assert_eq!(u_disc.list.paused_reason.as_deref(), Some("run discarded"));
+}
+
+#[test]
+fn queue_changed_notices_include_up_next_paused_count_and_deltas() {
+    let (fixture, _) = setup();
+    let board = fixture.board();
+    let q_id = format!("up-next:{board}");
+    let mut client = fixture.client();
+    let mut stream = Stream::connect(fixture.daemon.paths());
+    stream.subscribe(None);
+
+    let _: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:q1".into()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let e2: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:q2".into()],
+                kind: None,
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+
+    // Pause via up_next.advance -> added + count 1.
+    let _: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        next_queue_changed(&mut stream),
+        QueueChanged {
+            count: 1,
+            added: vec![q_id.clone()],
+            removed: vec![],
+        }
+    );
+
+    // Clear via queue.answer Resume -> removed + count 0.
+    let _: QueueAnswerResult = client
+        .call(
+            "queue.answer",
+            &QueueAnswerParams {
+                item: q_id.clone(),
+                answer: QueueAnswer::Resume {},
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        next_queue_changed(&mut stream),
+        QueueChanged {
+            count: 0,
+            added: vec![],
+            removed: vec![q_id.clone()],
+        }
+    );
+
+    // Pause again, clear via up_next.resume.
+    let _: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(next_queue_changed(&mut stream).count, 1);
+    let _: UpNextListResult = client
+        .call(
+            "up_next.resume",
+            &UpNextResumeParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        next_queue_changed(&mut stream),
+        QueueChanged {
+            count: 0,
+            added: vec![],
+            removed: vec![q_id.clone()],
+        }
+    );
+
+    // Pause again, clear via up_next.skip.
+    let _: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(next_queue_changed(&mut stream).count, 1);
+    let _: UpNextListResult = client
+        .call(
+            "up_next.skip",
+            &UpNextSkipParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        next_queue_changed(&mut stream),
+        QueueChanged {
+            count: 0,
+            added: vec![],
+            removed: vec![q_id.clone()],
+        }
+    );
+
+    // Pause e2, clear via up_next.remove.
+    let _: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(next_queue_changed(&mut stream).count, 1);
+    let _: UpNextListResult = client
+        .call(
+            "up_next.remove",
+            &UpNextRemoveParams {
+                board,
+                id: e2.entry.id,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        next_queue_changed(&mut stream),
+        QueueChanged {
+            count: 0,
+            added: vec![],
+            removed: vec![q_id],
+        }
+    );
+}
+
+#[test]
+fn resuming_partially_refused_group_preserves_group_id_and_skips_already_running_task() {
+    let (fixture, _) = setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let svc = UpNext::new(fixture.daemon.store());
+
+    let e1: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec!["scratch:keep".into(), "scratch:retry".into()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+
+    // Exact state left after task 1 started and task 2 was refused:
+    // task 1 is Running in grp-partial, task 2 is Pending, and the entry is paused with group_id set.
+    let mut state = GroupState::plan(
+        vec![
+            GroupTask {
+                key: "scratch:keep".into(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+            GroupTask {
+                key: "scratch:retry".into(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+        ],
+        2,
+    )
+    .unwrap();
+    state.mark_running("scratch:keep", "run-keep-1".into());
+    write_groups(
+        &fixture,
+        &[serde_json::json!({
+            "id": "grp-partial",
+            "board": board,
+            "state": state,
+        })],
+    );
+    svc.mark_running(&board, &e1.entry.id, None, Some("grp-partial"), 10)
+        .unwrap();
+    let seq = collide_host::up_next::parse_entry_id(&e1.entry.id).unwrap();
+    svc.pause(&board, seq, "refused: missing retry", None, 11)
+        .unwrap();
+
+    let resumed: UpNextListResult = client
+        .call(
+            "up_next.resume",
+            &UpNextResumeParams {
+                board: board.clone(),
+                id: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(!resumed.list.paused);
+    assert_eq!(resumed.list.entries[0].status, UpNextStatus::Pending);
+    assert_eq!(
+        resumed.list.entries[0].group_id.as_deref(),
+        Some("grp-partial")
+    );
+
+    let advanced: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert_eq!(
+        advanced.list.entries[0].group_id.as_deref(),
+        Some("grp-partial")
+    );
+    assert!(advanced.list.paused);
+    assert!(
+        advanced
+            .list
+            .paused_reason
+            .as_deref()
+            .is_some_and(|r| r.contains("retry")),
+        "expected refusal for scratch:retry, got {:?}",
+        advanced.list.paused_reason
+    );
+
+    // Only one group exists in groups.json, and scratch:keep kept its original run-keep-1 (not relaunched).
+    let persisted = read_groups(&fixture);
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(persisted[0]["id"], "grp-partial");
+    let restored: GroupState = serde_json::from_value(persisted[0]["state"].clone()).unwrap();
+    assert_eq!(
+        restored.states.get("scratch:keep"),
+        Some(&GroupItemState::Running {
+            run: "run-keep-1".into()
+        })
+    );
+    assert_eq!(
+        restored.states.get("scratch:retry"),
+        Some(&GroupItemState::Pending)
+    );
 }

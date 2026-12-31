@@ -1180,7 +1180,7 @@ impl Store {
     pub fn last_merge_commit(&self, run: &str) -> Result<Option<String>, StoreError> {
         let conn = self.connect()?;
         let mut stmt = conn
-            .prepare("SELECT seq, json FROM events ORDER BY seq DESC")
+            .prepare("SELECT seq, line FROM events ORDER BY seq DESC")
             .map_err(|e| sql_error("preparing last merge commit query", e))?;
         let mut rows = stmt
             .query([])
@@ -1191,7 +1191,7 @@ impl Store {
         {
             let line: String = row
                 .get(1)
-                .map_err(|e| sql_error("reading event json for merge commit", e))?;
+                .map_err(|e| sql_error("reading event line for merge commit", e))?;
             // Quick pre-filter before full JSON deserialization.
             if !line.contains(run) || !line.contains("integrate") {
                 continue;
@@ -2096,7 +2096,7 @@ impl Store {
         {
             tx.execute(
                 "UPDATE up_next_entries
-                 SET status = 'pending', run_id = NULL, group_id = NULL, pause_reason = NULL, updated_ms = ?1
+                 SET status = 'pending', run_id = NULL, pause_reason = NULL, updated_ms = ?1
                  WHERE seq = ?2 AND board = ?3",
                 params![now, seq, board],
             )

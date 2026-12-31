@@ -176,7 +176,11 @@ pub fn next_to_start(list: &UpNextList) -> Vec<String> {
         .collect();
 
     if !list.overlap {
-        // Strict sequential order: only the first unfinished entry can start.
+        // Strict sequential order: never launch another entry while any entry is already running.
+        if list.entries.iter().any(|e| e.status == UpNextStatus::Running) {
+            return Vec::new();
+        }
+        // Only the first unfinished entry can start.
         let Some(first) = list
             .entries
             .iter()
@@ -708,5 +712,43 @@ mod tests {
         assert_eq!(q.len(), 1);
         assert_eq!(q[0].id, q_id);
         assert_eq!(q[0].kind, QueueKind::UpNextPaused);
+    }
+
+    #[test]
+    fn sequential_waits_for_running_entry_even_after_move_or_overlap_toggle() {
+        let dir = TempDir::new();
+        let svc = open_service(&dir.0);
+
+        // Moving a pending entry ahead of a running entry in sequential mode must not launch it concurrently.
+        let e1 = add_task(&svc, "b1", "t1", &[], 1);
+        let e2 = add_task(&svc, "b1", "t2", &[], 2);
+        svc.mark_running("b1", &e1.id, Some("r1"), None, 10).unwrap();
+        svc.move_entry("b1", &e2.id, 0, 11).unwrap();
+        let moved = svc.list("b1").unwrap();
+        assert_eq!(moved.entries[0].id, e2.id);
+        assert_eq!(moved.entries[1].id, e1.id);
+        assert!(next_to_start(&moved).is_empty());
+
+        // Once e1 lands, e2 may start.
+        svc.mark_landed("b1", parse_entry_id(&e1.id).unwrap(), Some("c1"), 12)
+            .unwrap();
+        assert_eq!(next_to_start(&svc.list("b1").unwrap()), vec![e2.id.clone()]);
+
+        // Toggling overlap from true to false while a later entry is running must also wait.
+        svc.set_options("b2", Some(true), Some(2), 1).unwrap();
+        let o1 = add_task(&svc, "b2", "a", &[], 1);
+        let o2 = add_task(&svc, "b2", "b", &[], 2);
+        svc.mark_running("b2", &o2.id, Some("r2"), None, 10).unwrap();
+        svc.set_options("b2", Some(false), None, 11).unwrap();
+        let toggled = svc.list("b2").unwrap();
+        assert!(!toggled.overlap);
+        assert_eq!(toggled.entries[0].id, o1.id);
+        assert_eq!(toggled.entries[1].status, UpNextStatus::Running);
+        assert!(next_to_start(&toggled).is_empty());
+
+        // Once o2 lands, o1 may start.
+        svc.mark_landed("b2", parse_entry_id(&o2.id).unwrap(), Some("c2"), 12)
+            .unwrap();
+        assert_eq!(next_to_start(&svc.list("b2").unwrap()), vec![o1.id]);
     }
 }

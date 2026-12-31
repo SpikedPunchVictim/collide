@@ -2335,12 +2335,8 @@ fn make_corpora(
             };
             let _order = in_order.lock().unwrap_or_else(|e| e.into_inner());
             // The size is the Queue's as `queue.list` with no params gives it.
-            let count = shared.file_runs.queue_items(None).len()
-                + source_check_items(&shared, None).len()
-                + status_check_items(&shared, None).len()
-                + questions_keep_items(&shared, None).len();
             shared.hub.publish_queue(QueueChanged {
-                count: u32::try_from(count).unwrap_or(u32::MAX),
+                count: queue_item_count(&shared),
                 added: added.to_vec(),
                 removed: removed.to_vec(),
             });
@@ -5656,6 +5652,89 @@ fn up_next_paused_items(shared: &Shared, board: Option<&str>) -> Vec<QueueItem> 
     }
 }
 
+fn up_next_queue_id(board: &str) -> String {
+    format!("{}{board}", crate::up_next::QUEUE_ITEM_PREFIX)
+}
+
+fn queue_item_count(shared: &Shared) -> u32 {
+    let count = shared.file_runs.queue_items(None).len()
+        + source_check_items(shared, None).len()
+        + status_check_items(shared, None).len()
+        + questions_keep_items(shared, None).len()
+        + up_next_paused_items(shared, None).len();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn publish_queue_changed(shared: &Shared, added: Vec<String>, removed: Vec<String>) {
+    shared.hub.publish_queue(QueueChanged {
+        count: queue_item_count(shared),
+        added,
+        removed,
+    });
+}
+
+fn pause_up_next(
+    shared: &Shared,
+    svc: &crate::up_next::UpNext,
+    board: &str,
+    seq: i64,
+    reason: &str,
+    run_id: Option<&str>,
+    now_ms: u64,
+    was_paused: bool,
+) -> Result<(), RpcError> {
+    svc.pause(board, seq, reason, run_id, now_ms)
+        .map_err(up_next_rpc_error)?;
+    if !was_paused {
+        publish_queue_changed(shared, vec![up_next_queue_id(board)], Vec::new());
+    }
+    Ok(())
+}
+
+fn paused_entry_group_id(
+    svc: &crate::up_next::UpNext,
+    board: &str,
+    target_id: Option<&str>,
+) -> Option<String> {
+    let list = svc.list(board).ok()?;
+    let entry_id = target_id.or(list.paused_entry.as_deref())?;
+    list.entries
+        .iter()
+        .find(|e| e.id == entry_id)
+        .and_then(|e| e.group_id.clone())
+}
+
+fn reset_group_unmerged(shared: &Shared, group_id: &str) {
+    let path = shared.paths.runs_dir.with_file_name("groups.json");
+    let _guard = shared
+        .persist_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut groups: Vec<PersistedGroup> = match load_json_or_err(&path) {
+        Ok(g) => g,
+        Err(err) => {
+            shared
+                .log
+                .line(&format!("up_next.resume: failed to read groups.json: {err}"));
+            return;
+        }
+    };
+    let mut changed = false;
+    if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
+        for st in group.state.states.values_mut() {
+            if matches!(st, crate::group_run::GroupItemState::Unmerged { .. }) {
+                *st = crate::group_run::GroupItemState::Pending;
+                changed = true;
+            }
+        }
+    }
+    if changed && let Err(err) = atomic_write_json(&path, &groups) {
+        shared
+            .log
+            .line(&format!("up_next.resume: failed to write groups.json: {err}"));
+    }
+}
+
 fn up_next_paused_answer(
     shared: &Shared,
     params: &QueueAnswerParams,
@@ -5663,6 +5742,12 @@ fn up_next_paused_answer(
     let board = crate::up_next::board_of_queue_item(&params.item)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
     let now_ms = up_next_now_ms(shared);
+    let was_paused = svc.list(board).is_ok_and(|l| l.paused);
+    let resume_group_id = if matches!(params.answer, QueueAnswer::Resume {}) {
+        paused_entry_group_id(&svc, board, None)
+    } else {
+        None
+    };
     let outcome = match &params.answer {
         QueueAnswer::Resume {} => svc.resume(board, None, now_ms),
         QueueAnswer::Proceed {} => svc.skip(board, None, now_ms),
@@ -5682,7 +5767,15 @@ fn up_next_paused_answer(
     };
     Some(
         outcome
-            .map(|_| serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON"))
+            .map(|list| {
+                if let Some(group_id) = resume_group_id.as_deref() {
+                    reset_group_unmerged(shared, group_id);
+                }
+                if was_paused && !list.paused {
+                    publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(board)]);
+                }
+                serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON")
+            })
             .map_err(up_next_rpc_error),
     )
 }
@@ -5754,9 +5847,13 @@ fn up_next_remove(
     refuse_agent(session, "remove from Up next")?;
     let params: UpNextRemoveParams = read_params("up_next.remove", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
+    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
     let list = svc
         .remove(&params.board, &params.id, up_next_now_ms(shared))
         .map_err(up_next_rpc_error)?;
+    if was_paused && !list.paused {
+        publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
+    }
     Ok(serde_json::to_value(UpNextListResult { list }).expect("a result is JSON"))
 }
 
@@ -5788,9 +5885,17 @@ fn up_next_resume(
     refuse_agent(session, "resume Up next")?;
     let params: UpNextResumeParams = read_params("up_next.resume", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
+    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
+    let resume_group_id = paused_entry_group_id(&svc, &params.board, params.id.as_deref());
     let list = svc
         .resume(&params.board, params.id.as_deref(), up_next_now_ms(shared))
         .map_err(up_next_rpc_error)?;
+    if let Some(group_id) = resume_group_id.as_deref() {
+        reset_group_unmerged(shared, group_id);
+    }
+    if was_paused && !list.paused {
+        publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
+    }
     Ok(serde_json::to_value(UpNextListResult { list }).expect("a result is JSON"))
 }
 
@@ -5805,9 +5910,13 @@ fn up_next_skip(
     refuse_agent(session, "skip an Up next entry")?;
     let params: UpNextSkipParams = read_params("up_next.skip", params)?;
     let svc = crate::up_next::UpNext::new(shared.store.clone());
+    let was_paused = svc.list(&params.board).is_ok_and(|l| l.paused);
     let list = svc
         .skip(&params.board, params.id.as_deref(), up_next_now_ms(shared))
         .map_err(up_next_rpc_error)?;
+    if was_paused && !list.paused {
+        publish_queue_changed(shared, Vec::new(), vec![up_next_queue_id(&params.board)]);
+    }
     Ok(serde_json::to_value(UpNextListResult { list }).expect("a result is JSON"))
 }
 
@@ -5818,67 +5927,247 @@ fn is_commit_on_head(repo_root: &str, commit: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn probe_up_next_entry(
+fn load_discarded_runs(shared: &Shared, context: &str) -> std::collections::HashMap<String, u64> {
+    match shared.store.discarded_runs() {
+        Ok(map) => map,
+        Err(err) => {
+            shared
+                .log
+                .line(&format!("{context}: failed to read discarded runs: {err}"));
+            std::collections::HashMap::new()
+        }
+    }
+}
+
+fn probe_run_status(
     shared: &Shared,
     root: Option<&str>,
-    groups: &[PersistedGroup],
-    entry: &collide_core::owner::UpNextEntry,
+    discarded: &std::collections::HashMap<String, u64>,
+    run_id: &str,
 ) -> crate::up_next::RunProbe {
     use crate::up_next::RunProbe;
-    if let Some(run_id) = entry.run_id.as_deref() {
-        if let Ok(Some(commit)) = shared.store.last_merge_commit(run_id) {
-            let landed = root.is_some_and(|r| is_commit_on_head(r, &commit));
-            if landed {
+    match shared.store.last_merge_commit(run_id) {
+        Ok(Some(commit)) => {
+            if root.is_some_and(|r| is_commit_on_head(r, &commit)) {
                 return RunProbe::Merged {
                     commit: Some(commit),
                 };
             }
         }
-        let state = shared
-            .phases
-            .settled_run_state(run_id)
-            .or_else(|| shared.store.run_state(run_id).ok().flatten());
-        return match state {
-            Some(collide_core::state::RunState::Failed {}) => RunProbe::Failed {
-                reason: "run failed".to_string(),
-            },
-            Some(collide_core::state::RunState::Stopped {}) => RunProbe::Stopped {
-                reason: "run stopped".to_string(),
-            },
-            _ => RunProbe::Active,
+        Ok(None) => {}
+        Err(err) => {
+            shared.log.line(&format!(
+                "up_next: failed to read merge commit for run {run_id}: {err}"
+            ));
+        }
+    }
+    if discarded.contains_key(run_id) {
+        return RunProbe::Stopped {
+            reason: "run discarded".to_string(),
         };
+    }
+    let state = shared.phases.settled_run_state(run_id).or_else(|| {
+        match shared.store.run_state(run_id) {
+            Ok(st) => st,
+            Err(err) => {
+                shared.log.line(&format!(
+                    "up_next: failed to read state for run {run_id}: {err}"
+                ));
+                None
+            }
+        }
+    });
+    match state {
+        Some(collide_core::state::RunState::Failed {}) => RunProbe::Failed {
+            reason: "run failed".to_string(),
+        },
+        Some(collide_core::state::RunState::Stopped {}) => RunProbe::Stopped {
+            reason: "run stopped".to_string(),
+        },
+        _ => RunProbe::Active,
+    }
+}
+
+fn reconcile_group_running(
+    shared: &Shared,
+    root: Option<&str>,
+    discarded: &std::collections::HashMap<String, u64>,
+    group: &mut PersistedGroup,
+) -> bool {
+    let running_keys: Vec<(String, String)> = group
+        .state
+        .states
+        .iter()
+        .filter_map(|(k, st)| match st {
+            crate::group_run::GroupItemState::Running { run } => Some((k.clone(), run.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut changed = false;
+    for (key, run_id) in running_keys {
+        match probe_run_status(shared, root, discarded, &run_id) {
+            crate::up_next::RunProbe::Merged {
+                commit: Some(commit),
+            } => {
+                group.state.mark_merged(&key, commit);
+                changed = true;
+            }
+            crate::up_next::RunProbe::Merged { commit: None } => {}
+            crate::up_next::RunProbe::Failed { reason }
+            | crate::up_next::RunProbe::Stopped { reason } => {
+                group.state.mark_unmerged(&key, reason);
+                changed = true;
+            }
+            crate::up_next::RunProbe::Active => {}
+        }
+    }
+    changed
+}
+
+fn probe_group_state(
+    shared: &Shared,
+    root: Option<&str>,
+    discarded: &std::collections::HashMap<String, u64>,
+    group: &PersistedGroup,
+) -> crate::up_next::RunProbe {
+    use crate::up_next::RunProbe;
+    let mut last_commit = None;
+    let mut all_merged = !group.state.states.is_empty();
+    for st in group.state.states.values() {
+        match st {
+            crate::group_run::GroupItemState::Merged { commit } => {
+                if !root.is_some_and(|r| is_commit_on_head(r, commit)) {
+                    all_merged = false;
+                } else {
+                    last_commit = Some(commit.clone());
+                }
+            }
+            crate::group_run::GroupItemState::Unmerged { reason } => {
+                return RunProbe::Failed {
+                    reason: reason.clone(),
+                };
+            }
+            crate::group_run::GroupItemState::Running { run } => {
+                match probe_run_status(shared, root, discarded, run) {
+                    RunProbe::Failed { reason } => return RunProbe::Failed { reason },
+                    RunProbe::Stopped { reason } => return RunProbe::Stopped { reason },
+                    RunProbe::Merged {
+                        commit: Some(commit),
+                    } => {
+                        last_commit = Some(commit);
+                    }
+                    RunProbe::Merged { commit: None } | RunProbe::Active => {
+                        all_merged = false;
+                    }
+                }
+            }
+            crate::group_run::GroupItemState::Pending => {
+                all_merged = false;
+            }
+        }
+    }
+    if all_merged {
+        RunProbe::Merged {
+            commit: last_commit,
+        }
+    } else {
+        RunProbe::Active
+    }
+}
+
+fn probe_up_next_entry(
+    shared: &Shared,
+    root: Option<&str>,
+    discarded: &std::collections::HashMap<String, u64>,
+    groups: &[PersistedGroup],
+    entry: &collide_core::owner::UpNextEntry,
+) -> crate::up_next::RunProbe {
+    use crate::up_next::RunProbe;
+    if let Some(run_id) = entry.run_id.as_deref() {
+        return probe_run_status(shared, root, discarded, run_id);
     }
     if let Some(group_id) = entry.group_id.as_deref()
         && let Some(group) = groups.iter().find(|g| g.id == group_id)
     {
-        let mut last_commit = None;
-        let mut all_merged = !group.state.states.is_empty();
-        for st in group.state.states.values() {
-            match st {
-                crate::group_run::GroupItemState::Merged { commit } => {
-                    if !root.is_some_and(|r| is_commit_on_head(r, commit)) {
-                        all_merged = false;
-                    } else {
-                        last_commit = Some(commit.clone());
-                    }
-                }
-                crate::group_run::GroupItemState::Unmerged { reason } => {
-                    return RunProbe::Failed {
-                        reason: reason.clone(),
-                    };
-                }
-                _ => {
-                    all_merged = false;
-                }
-            }
-        }
-        if all_merged {
-            return RunProbe::Merged {
-                commit: last_commit,
-            };
-        }
+        return probe_group_state(shared, root, discarded, group);
     }
     RunProbe::Active
+}
+
+/// Launches ready `Pending` tasks in an existing persisted group without holding `persist_lock`.
+/// Returns `Ok(None)` on success, `Ok(Some(reason))` if a launch was refused (leaving that task `Pending`).
+fn launch_existing_group_ready(
+    shared: &Shared,
+    path: &Path,
+    group_id: &str,
+    board: &str,
+    root: &str,
+    workflow: Option<&str>,
+) -> Result<Option<String>, RpcError> {
+    let to_launch: Vec<String> = {
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let groups: Vec<PersistedGroup> =
+            load_json_or_err(path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let Some(group) = groups.iter().find(|g| g.id == group_id) else {
+            return Ok(None);
+        };
+        group.state.next_to_start(|c| is_commit_on_head(root, c))
+    };
+    if to_launch.is_empty() {
+        return Ok(None);
+    }
+    let mut started: Vec<(String, String)> = Vec::new();
+    let mut refused: Option<String> = None;
+    for key in to_launch {
+        let start = RunStartParams {
+            board: board.to_string(),
+            tasks: vec![key.clone()],
+            workflow: workflow.map(str::to_string),
+            line: None,
+            launch: BTreeMap::new(),
+            profile: None,
+            view: None,
+            mode: Default::default(),
+            budget_usd: None,
+            guard_mode: None,
+            presence: Default::default(),
+            approved_external: Vec::new(),
+        };
+        match shared
+            .file_runs
+            .start_quick(&shared.phases, &start, root, false)
+        {
+            Ok(run_id) => started.push((key, run_id)),
+            Err(problems) => {
+                let reason = problems
+                    .into_iter()
+                    .map(|p| p.message)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                refused = Some(format!("refused: {reason}"));
+                break;
+            }
+        }
+    }
+    if !started.is_empty() {
+        let _guard = shared
+            .persist_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut groups: Vec<PersistedGroup> =
+            load_json_or_err(path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
+            for (key, run_id) in started {
+                group.state.mark_running(&key, run_id);
+            }
+        }
+        atomic_write_json(path, &groups)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+    }
+    Ok(refused)
 }
 
 fn up_next_advance(
@@ -5904,29 +6193,103 @@ fn up_next_advance(
     let svc = crate::up_next::UpNext::new(shared.store.clone());
     let now_ms = up_next_now_ms(shared);
     let root = board_root(shared, &params.board).ok();
+    let groups_path = shared.paths.runs_dir.with_file_name("groups.json");
+    let discarded = load_discarded_runs(shared, "up_next.advance");
+
+    let current = svc.list(&params.board).map_err(up_next_rpc_error)?;
+    let was_paused = current.paused;
+    let active_group_ids: std::collections::BTreeSet<String> = current
+        .entries
+        .iter()
+        .filter(|e| e.status == collide_core::owner::UpNextStatus::Running)
+        .filter_map(|e| e.group_id.clone())
+        .collect();
 
     let groups: Vec<PersistedGroup> = {
-        let path = shared.paths.runs_dir.with_file_name("groups.json");
         let _guard = shared
             .persist_lock
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        load_json_or_err(&path).unwrap_or_default()
+        let mut groups: Vec<PersistedGroup> = load_json_or_err(&groups_path)
+            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        let mut groups_changed = false;
+        for group in &mut groups {
+            if active_group_ids.contains(&group.id)
+                && reconcile_group_running(shared, root.as_deref(), &discarded, group)
+            {
+                groups_changed = true;
+            }
+        }
+        if groups_changed {
+            atomic_write_json(&groups_path, &groups)
+                .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+        }
+        groups
     };
 
-    let current = svc.list(&params.board).map_err(up_next_rpc_error)?;
     let reconciled = crate::up_next::reconcile_running(&current, |entry| {
-        probe_up_next_entry(shared, root.as_deref(), &groups, entry)
+        probe_up_next_entry(shared, root.as_deref(), &discarded, &groups, entry)
     });
     for (seq, commit) in reconciled.landed {
         svc.mark_landed(&params.board, seq, commit.as_deref(), now_ms)
             .map_err(up_next_rpc_error)?;
     }
     if let Some((seq, reason, run_id)) = reconciled.paused {
-        svc.pause(&params.board, seq, &reason, run_id.as_deref(), now_ms)
-            .map_err(up_next_rpc_error)?;
+        pause_up_next(
+            shared,
+            &svc,
+            &params.board,
+            seq,
+            &reason,
+            run_id.as_deref(),
+            now_ms,
+            was_paused,
+        )?;
         let list = svc.list(&params.board).map_err(up_next_rpc_error)?;
         return Ok(serde_json::to_value(UpNextListResult { list }).expect("a result is JSON"));
+    }
+
+    // Advance pending member tasks of still-running group entries up to their cap.
+    let current = svc.list(&params.board).map_err(up_next_rpc_error)?;
+    if !current.paused
+        && let Some(r) = root.as_deref()
+    {
+        for entry in &current.entries {
+            if entry.status != collide_core::owner::UpNextStatus::Running
+                || entry.kind != collide_core::owner::UpNextKind::Group
+            {
+                continue;
+            }
+            let Some(group_id) = entry.group_id.as_deref() else {
+                continue;
+            };
+            let Ok(seq) = crate::up_next::parse_entry_id(&entry.id) else {
+                continue;
+            };
+            if let Some(reason) = launch_existing_group_ready(
+                shared,
+                &groups_path,
+                group_id,
+                &params.board,
+                r,
+                entry.workflow.as_deref(),
+            )? {
+                pause_up_next(
+                    shared,
+                    &svc,
+                    &params.board,
+                    seq,
+                    &reason,
+                    None,
+                    now_ms,
+                    was_paused,
+                )?;
+                let list = svc.list(&params.board).map_err(up_next_rpc_error)?;
+                return Ok(
+                    serde_json::to_value(UpNextListResult { list }).expect("a result is JSON")
+                );
+            }
+        }
     }
 
     let current = svc.list(&params.board).map_err(up_next_rpc_error)?;
@@ -5943,14 +6306,16 @@ fn up_next_advance(
             if let Some(first_id) = to_start.first()
                 && let Ok(seq) = crate::up_next::parse_entry_id(first_id)
             {
-                svc.pause(
+                pause_up_next(
+                    shared,
+                    &svc,
                     &params.board,
                     seq,
                     &format!("board {} is not available", params.board),
                     None,
                     now_ms,
-                )
-                .map_err(up_next_rpc_error)?;
+                    was_paused,
+                )?;
             }
             let list = svc.list(&params.board).map_err(up_next_rpc_error)?;
             return Ok(serde_json::to_value(UpNextListResult { list }).expect("a result is JSON"));
@@ -5967,8 +6332,16 @@ fn up_next_advance(
         match entry.kind {
             collide_core::owner::UpNextKind::Task => {
                 let Some(task) = entry.tasks.first() else {
-                    svc.pause(&params.board, seq, "entry has no task", None, now_ms)
-                        .map_err(up_next_rpc_error)?;
+                    pause_up_next(
+                        shared,
+                        &svc,
+                        &params.board,
+                        seq,
+                        "entry has no task",
+                        None,
+                        now_ms,
+                        was_paused,
+                    )?;
                     break;
                 };
                 let start = RunStartParams {
@@ -5999,19 +6372,113 @@ fn up_next_advance(
                             .map(|p| p.message)
                             .collect::<Vec<_>>()
                             .join("; ");
-                        svc.pause(
+                        pause_up_next(
+                            shared,
+                            &svc,
                             &params.board,
                             seq,
                             &format!("refused: {reason}"),
                             None,
                             now_ms,
-                        )
-                        .map_err(up_next_rpc_error)?;
+                            was_paused,
+                        )?;
                         break;
                     }
                 }
             }
             collide_core::owner::UpNextKind::Group => {
+                // If this entry already has a persisted group (e.g. resumed after partial refusal or failure),
+                // reconcile and continue that group instead of creating a duplicate group/run.
+                if let Some(existing_gid) = entry.group_id.as_deref() {
+                    let existing_probe: Option<crate::up_next::RunProbe> = {
+                        let _guard = shared
+                            .persist_lock
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        let mut groups: Vec<PersistedGroup> = load_json_or_err(&groups_path)
+                            .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+                        if let Some(group) = groups.iter_mut().find(|g| g.id == existing_gid) {
+                            let changed = reconcile_group_running(
+                                shared,
+                                Some(&root),
+                                &discarded,
+                                group,
+                            );
+                            let probe = probe_group_state(shared, Some(&root), &discarded, group);
+                            if changed {
+                                atomic_write_json(&groups_path, &groups)
+                                    .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
+                            }
+                            Some(probe)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(probe) = existing_probe {
+                        match probe {
+                            crate::up_next::RunProbe::Merged { commit } => {
+                                svc.mark_landed(&params.board, seq, commit.as_deref(), now_ms)
+                                    .map_err(up_next_rpc_error)?;
+                                continue;
+                            }
+                            crate::up_next::RunProbe::Failed { reason }
+                            | crate::up_next::RunProbe::Stopped { reason } => {
+                                svc.mark_running(
+                                    &params.board,
+                                    &entry.id,
+                                    None,
+                                    Some(existing_gid),
+                                    now_ms,
+                                )
+                                .map_err(up_next_rpc_error)?;
+                                pause_up_next(
+                                    shared,
+                                    &svc,
+                                    &params.board,
+                                    seq,
+                                    &reason,
+                                    None,
+                                    now_ms,
+                                    was_paused,
+                                )?;
+                                break;
+                            }
+                            crate::up_next::RunProbe::Active => {
+                                let refused = launch_existing_group_ready(
+                                    shared,
+                                    &groups_path,
+                                    existing_gid,
+                                    &params.board,
+                                    &root,
+                                    entry.workflow.as_deref(),
+                                )?;
+                                svc.mark_running(
+                                    &params.board,
+                                    &entry.id,
+                                    None,
+                                    Some(existing_gid),
+                                    now_ms,
+                                )
+                                .map_err(up_next_rpc_error)?;
+                                if let Some(reason) = refused {
+                                    pause_up_next(
+                                        shared,
+                                        &svc,
+                                        &params.board,
+                                        seq,
+                                        &reason,
+                                        None,
+                                        now_ms,
+                                        was_paused,
+                                    )?;
+                                    break;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                }
+
                 let tasks: Vec<crate::group_run::GroupTask> = entry
                     .tasks
                     .iter()
@@ -6025,14 +6492,16 @@ fn up_next_advance(
                 let mut state = match crate::group_run::GroupState::plan(tasks, cap) {
                     Ok(st) => st,
                     Err(err) => {
-                        svc.pause(
+                        pause_up_next(
+                            shared,
+                            &svc,
                             &params.board,
                             seq,
                             &format!("refused: {err}"),
                             None,
                             now_ms,
-                        )
-                        .map_err(up_next_rpc_error)?;
+                            was_paused,
+                        )?;
                         break;
                     }
                 };
@@ -6064,7 +6533,7 @@ fn up_next_advance(
                                 .map(|p| p.message)
                                 .collect::<Vec<_>>()
                                 .join("; ");
-                            state.mark_unmerged(&key, reason.clone());
+                            // Leave the refused task `Pending` so resuming retries only it.
                             refused = Some(format!("refused: {reason}"));
                             break;
                         }
@@ -6079,23 +6548,30 @@ fn up_next_advance(
                     guard_mode: None,
                     presence: Default::default(),
                 };
-                let path = shared.paths.runs_dir.with_file_name("groups.json");
                 {
                     let _guard = shared
                         .persist_lock
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
-                    let mut groups: Vec<PersistedGroup> = load_json_or_err(&path)
+                    let mut groups: Vec<PersistedGroup> = load_json_or_err(&groups_path)
                         .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
                     groups.push(record);
-                    atomic_write_json(&path, &groups)
+                    atomic_write_json(&groups_path, &groups)
                         .map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
                 }
                 svc.mark_running(&params.board, &entry.id, None, Some(&group_id), now_ms)
                     .map_err(up_next_rpc_error)?;
                 if let Some(reason) = refused {
-                    svc.pause(&params.board, seq, &reason, None, now_ms)
-                        .map_err(up_next_rpc_error)?;
+                    pause_up_next(
+                        shared,
+                        &svc,
+                        &params.board,
+                        seq,
+                        &reason,
+                        None,
+                        now_ms,
+                        was_paused,
+                    )?;
                     break;
                 }
             }
@@ -6449,15 +6925,7 @@ fn questions_keep_answer(
         };
         return Some(Err(RpcError::new(code::CONFLICT, message)));
     }
-    let count = shared.file_runs.queue_items(None).len()
-        + source_check_items(shared, None).len()
-        + status_check_items(shared, None).len()
-        + questions_keep_items(shared, None).len();
-    shared.hub.publish_queue(QueueChanged {
-        count: u32::try_from(count).unwrap_or(u32::MAX),
-        added: Vec::new(),
-        removed: vec![params.item.clone()],
-    });
+    publish_queue_changed(shared, Vec::new(), vec![params.item.clone()]);
     Some(Ok(
         serde_json::to_value(QueueAnswerResult::Done {}).expect("a result is JSON"),
     ))
@@ -6996,6 +7464,7 @@ fn group_advance(
     }
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut initial_changed = false;
+    let discarded = load_discarded_runs(shared, "group.advance");
     let snapshot: Vec<PersistedGroup> = {
         let _guard = shared
             .persist_lock
@@ -7004,41 +7473,13 @@ fn group_advance(
         let mut groups: Vec<PersistedGroup> =
             load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for group in &mut groups {
-            let running_keys: Vec<(String, String)> = group
-                .state
-                .states
-                .iter()
-                .filter_map(|(k, st)| match st {
-                    crate::group_run::GroupItemState::Running { run } => {
-                        Some((k.clone(), run.clone()))
-                    }
-                    _ => None,
-                })
-                .collect();
-            for (key, run_id) in running_keys {
-                if let Some(state) = shared.phases.settled_run_state(&run_id)
-                    && !matches!(
-                        state,
-                        collide_core::state::RunState::Running {}
-                            | collide_core::state::RunState::Paused { .. }
-                            | collide_core::state::RunState::Integrating {}
-                    )
-                {
-                    let reason = match state {
-                        collide_core::state::RunState::Ended { .. } => {
-                            "run ended without recorded merge commit".to_string()
-                        }
-                        collide_core::state::RunState::Failed {} => "run failed".to_string(),
-                        collide_core::state::RunState::Stopped {} => "run stopped".to_string(),
-                        _ => "run no longer active".to_string(),
-                    };
-                    group.state.mark_unmerged(&key, reason);
-                    initial_changed = true;
-                }
+            let root = board_root(shared, &group.board).ok();
+            if reconcile_group_running(shared, root.as_deref(), &discarded, group) {
+                initial_changed = true;
             }
             match board_root(shared, &group.board) {
                 Ok(root) => {
-                    for key in group.state.next_to_start(|_| false) {
+                    for key in group.state.next_to_start(|c| is_commit_on_head(&root, c)) {
                         candidates.push(Candidate {
                             group_id: group.id.clone(),
                             board: group.board.clone(),
