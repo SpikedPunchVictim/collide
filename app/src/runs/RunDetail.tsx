@@ -69,6 +69,7 @@ export function RunDetail({ owner, board, state, run, followed, step, onStep = (
   const hasTakeOver = openPhase?.take_over != null
   const showTerminal =
     phaseKey !== null &&
+    phaseRunning &&
     (takingOver === phaseKey || (hasTakeOver && terminalDismissed !== phaseKey))
   const endTakeOver = async () => {
     if (owner === undefined || openPhase === null || endingTakeOver) return

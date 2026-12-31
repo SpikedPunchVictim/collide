@@ -75,6 +75,30 @@ if mode == "headless":
     }), flush=True)
     # Read the first turn (one JSON line) and stay running until interrupted / terminated.
     sys.stdin.readline()
+    if os.path.exists(f"{home}/ask-permission"):
+        print(json.dumps({
+            "type": "control_request",
+            "request_id": "req-takeover-1",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "display_name": "Bash",
+                "input": {"command": "echo hi"},
+                "description": "Run echo",
+                "tool_use_id": "toolu_01",
+            },
+        }), flush=True)
+    if os.path.exists(f"{home}/exit-on-interrupt"):
+        while True:
+            raw = sys.stdin.readline()
+            if not raw:
+                sys.exit(0)
+            try:
+                msg = json.loads(raw)
+            except Exception:
+                continue
+            if msg.get("type") == "control_request" and msg.get("request", {}).get("subtype") == "interrupt":
+                sys.exit(0)
     while True:
         time.sleep(0.05)
 
@@ -481,8 +505,115 @@ fn take_over_detaches_replays_across_restart_and_end_take_over_runs_gates() {
             .unwrap();
         matches!(g.summary.state, RunState::Ended { .. })
             && matches!(g.summary.phases[0].instances[0].state, PhaseState::Ended {})
+            && g.summary.phases[0].take_over.is_none()
     });
     assert!(rig.gate_marker.is_file(), "phase gate must run when End take-over ends the phase");
+}
+
+#[test]
+fn exiting_claude_after_restart_settles_ended_clears_take_over_and_runs_gates() {
+    let mut rig = Rig::new();
+    let (run, phase, first) = rig.start_headless();
+    let session_id = flag_value(&argv_of(&first), "--session-id")
+        .expect("headless start assigns --session-id")
+        .to_string();
+
+    // Take over and detach before restarting the daemon.
+    let mut screen = Screen::open(&rig, &run, &phase);
+    assert_eq!(screen.session_id, session_id);
+    screen.until("ready;");
+    drop(screen);
+    let mut client = rig.fixture.client();
+    wait_until("take_over detached", ANSWER, || {
+        let g: RunGetResult = client
+            .call("run.get", &RunGetParams { run: run.clone() }, Some(ANSWER))
+            .unwrap();
+        matches!(g.summary.state, RunState::Running {})
+            && g.summary.phases[0].take_over == Some(TakeOverState::Detached {})
+    });
+
+    // Restart mid-take-over, reopen the terminal, and exit `claude` cleanly without `run.end_take_over`.
+    let mut rig = rig.restart();
+    rig.track(&run, &phase);
+    let mut reopened = Screen::open(&rig, &run, &phase);
+    assert_eq!(reopened.session_id, session_id);
+    reopened.say("quit");
+
+    wait_until("run ended after post-restart claude exit", ANSWER, || {
+        let g: RunGetResult = reopened
+            .client
+            .call("run.get", &RunGetParams { run: run.clone() }, Some(ANSWER))
+            .unwrap();
+        matches!(g.summary.state, RunState::Ended { .. })
+            && matches!(g.summary.phases[0].instances[0].state, PhaseState::Ended {})
+            && g.summary.phases[0].take_over.is_none()
+    });
+    assert!(
+        rig.gate_marker.is_file(),
+        "phase gate must run when claude exits cleanly after daemon restart"
+    );
+}
+
+#[test]
+fn take_over_returns_promptly_when_headless_exits_on_interrupt() {
+    let mut rig = Rig::new();
+    fs::write(rig.fixture.home().join("exit-on-interrupt"), b"1").unwrap();
+    let (run, phase, _first) = rig.start_headless();
+
+    let started = Instant::now();
+    let mut screen = Screen::open(&rig, &run, &phase);
+    let elapsed = started.elapsed();
+    // Default interrupt_wait + close_wait is 10s; exiting on interrupt must return well before that.
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "run.take_over stalled for {elapsed:?} despite immediate interrupt exit"
+    );
+    screen.until("ready;");
+    screen.say("quit");
+}
+
+#[test]
+fn take_over_drops_pending_permission_queue_items() {
+    let mut rig = Rig::new();
+    fs::write(rig.fixture.home().join("ask-permission"), b"1").unwrap();
+    let (run, phase, _first) = rig.start_headless();
+
+    let mut client = rig.fixture.client();
+    wait_until("permission queue item appears", ANSWER, || {
+        let q: QueueListResult = client
+            .call(
+                "queue.list",
+                &QueueListParams {
+                    board: None,
+                    run: Some(run.clone()),
+                    kinds: vec![QueueKind::Permission],
+                },
+                Some(ANSWER),
+            )
+            .unwrap();
+        q.items.iter().any(|item| item.kind == QueueKind::Permission)
+    });
+
+    let mut screen = Screen::open(&rig, &run, &phase);
+    screen.until("ready;");
+
+    let q: QueueListResult = client
+        .call(
+            "queue.list",
+            &QueueListParams {
+                board: None,
+                run: Some(run.clone()),
+                kinds: vec![QueueKind::Permission, QueueKind::NetworkHost],
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(
+        q.items.is_empty(),
+        "pending permission/network-host Queue items must be cleared on take-over: {:?}",
+        q.items
+    );
+    screen.say("quit");
 }
 
 #[test]
@@ -521,6 +652,7 @@ fn exiting_claude_runs_gates_and_after_clear_headless_resume_uses_new_session_id
             .unwrap();
         matches!(g.summary.state, RunState::Ended { .. })
             && matches!(g.summary.phases[0].instances[0].state, PhaseState::Ended {})
+            && g.summary.phases[0].take_over.is_none()
     });
     assert!(rig.gate_marker.is_file(), "phase gate must run when claude exits");
 

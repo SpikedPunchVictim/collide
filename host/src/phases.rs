@@ -608,6 +608,38 @@ impl Entry {
     }
 }
 
+/// Whether a phase directory holds a take-over marker ([`TAKE_OVER_MARKER`]).
+fn dir_is_take_over(dir: &Path) -> bool {
+    dir.join(TAKE_OVER_MARKER).is_file()
+}
+
+/// Whether a phase directory's `spec.json` launches a PTY terminal.
+fn dir_is_pty(dir: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(dir.join(shim_files::SPEC)) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    value
+        .get("stdio")
+        .and_then(|stdio| stdio.get("type"))
+        .and_then(serde_json::Value::as_str)
+        == Some("pty")
+}
+
+/// Whether an entry has finished stopping for [`Phases::interrupt_then_close`].
+/// While switching into a take-over, the phase stays `running`, so completion is tracked by watcher/shim exit or
+/// exit acknowledgement instead of `is_final`.
+fn entry_stopped(entry: &Entry) -> bool {
+    let state = locked(&entry.inner);
+    if state.take_over_pending {
+        !state.watching || state.acknowledged || state.shim_gone || state.shim_exit.is_some()
+    } else {
+        is_final(&state.state)
+    }
+}
+
 /// A phase that will not be read from again: it ended, or it paused and its shim has finished.
 fn is_settled(state: &PhaseState) -> bool {
     is_final(state) || matches!(state, PhaseState::Paused { .. })
@@ -786,8 +818,9 @@ impl Phases {
             .map(|(key, state)| {
                 let dir = runs_dir.join(&key.run).join(&key.phase);
                 // A phase that is running when the daemon starts gets its session back from its journal, so a request
-                // it was asked and nobody answered is still there to answer.
-                let feed = if is_settled(&state) {
+                // it was asked and nobody answered is still there to answer. A take-over or PTY phase has no headless
+                // agent session: rebuilding one from an empty journal turns a clean exit into a `NoResult` failure.
+                let feed = if is_settled(&state) || dir_is_take_over(&dir) || dir_is_pty(&dir) {
                     None
                 } else {
                     rebuild_feed
@@ -1049,26 +1082,13 @@ impl Phases {
     /// Whether the phase is a take-over (in memory or persisted via [`TAKE_OVER_MARKER`] across daemon restarts).
     pub fn is_take_over(&self, key: &PhaseKey) -> bool {
         self.entry(key).is_some_and(|entry| {
-            locked(&entry.inner).is_take_over || entry.dir.join(TAKE_OVER_MARKER).is_file()
+            locked(&entry.inner).is_take_over || dir_is_take_over(&entry.dir)
         })
     }
 
     /// Whether the phase's `spec.json` launches a PTY terminal.
     pub fn is_pty(&self, key: &PhaseKey) -> bool {
-        let Some(entry) = self.entry(key) else {
-            return false;
-        };
-        let Ok(text) = fs::read_to_string(entry.dir.join(shim_files::SPEC)) else {
-            return false;
-        };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return false;
-        };
-        value
-            .get("stdio")
-            .and_then(|stdio| stdio.get("type"))
-            .and_then(serde_json::Value::as_str)
-            == Some("pty")
+        self.entry(key).is_some_and(|entry| dir_is_pty(&entry.dir))
     }
 
     /// Stops a running headless phase's child without settling the phase, so [`Phases::start_take_over_phase`] can
@@ -1164,6 +1184,9 @@ impl Phases {
             table.insert(key.clone(), entry.clone());
             entry
         };
+        // The replacement phase has no headless session, so any pending permission or network-host Queue items
+        // from the old attempt can never be answered and must be dropped cleanly.
+        self.drop_stale_permission_items(key, &[]);
         let marker_bytes = serde_json::json!({
             "take_over": true,
             "started_ms": self.now_ms(),
@@ -3320,10 +3343,10 @@ impl Phases {
                 }
             }
         }
-        self.wait_until_final(&agents, self.shared.options.interrupt_wait);
+        self.wait_until_stopped(&agents, self.shared.options.interrupt_wait);
         let open: Vec<&Arc<Entry>> = agents
             .into_iter()
-            .filter(|e| !is_final(&locked(&e.inner).state))
+            .filter(|e| !entry_stopped(e))
             .collect();
         for entry in &open {
             if let Err(error) = self.close_stdin(&entry.key) {
@@ -3333,14 +3356,15 @@ impl Phases {
                 ));
             }
         }
-        self.wait_until_final(&open, self.shared.options.close_wait);
+        self.wait_until_stopped(&open, self.shared.options.close_wait);
     }
 
-    /// Waits until every entry is final, or `wait` has passed on the uptime clock.
-    fn wait_until_final(&self, entries: &[&Arc<Entry>], wait: Duration) {
+    /// Waits until every entry has stopped (final, or for a take-over switch, its shim exited/acknowledged/gone),
+    /// or `wait` has passed on the uptime clock.
+    fn wait_until_stopped(&self, entries: &[&Arc<Entry>], wait: Duration) {
         let started = self.shared.clocks.read(Clock::Uptime).nanos;
         let limit = u64::try_from(wait.as_nanos()).unwrap_or(u64::MAX);
-        while entries.iter().any(|e| !is_final(&locked(&e.inner).state)) {
+        while entries.iter().any(|e| !entry_stopped(e)) {
             let waited = self
                 .shared
                 .clocks

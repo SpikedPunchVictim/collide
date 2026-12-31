@@ -5213,7 +5213,12 @@ fn summary_of(
     summary.warnings = shared.store.run_warnings(&row.run).map_err(store_failed)?;
     summary.config_edits = shared.file_runs.config_edits(&row.run);
     for phase in &mut summary.phases {
-        if let Ok(key) = PhaseKey::new(&row.run, &phase.name)
+        let running = phase
+            .instances
+            .iter()
+            .any(|instance| matches!(instance.state, PhaseState::Running {}));
+        if running
+            && let Ok(key) = PhaseKey::new(&row.run, &phase.name)
             && shared.phases.is_take_over(&key)
         {
             let attached = shared.terminals.has_view(&shared.phases.socket(&key));

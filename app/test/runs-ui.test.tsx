@@ -10,6 +10,7 @@ import { initialLoopState, type LoopState } from '../src/loop/state.ts'
 import type { QueueItem, RunSummary } from '../src/loop/types.ts'
 import { FakeOwner } from '../src/owner/fake.ts'
 import { LaunchDialog } from '../src/runs/LaunchDialog.tsx'
+import { RunDetail } from '../src/runs/RunDetail.tsx'
 import { Overview, type RunActions } from './support/run-pages.tsx'
 import { drawerWorld, task } from './support/tasks-world.ts'
 import { twoBoards } from './support/worlds.ts'
@@ -294,5 +295,71 @@ describe('LaunchDialog and DrawerView launch entry', () => {
     expect(tasksHtml).toContain('>3<')
     expect(tasksHtml).not.toContain('the overview')
     expect(renderToString(<Frame {...base} tab="overview" />)).toContain('the overview')
+  })
+
+  test('RunDetail does not mount TerminalPane when a phase with take_over is no longer running', () => {
+    const owner = new FakeOwner()
+    const actions = {
+      rewind: async () => {},
+      revokeHost: async () => {},
+      messageAgent: async () => null,
+      answerText: async () => null,
+    }
+    const endedRun = sampleRun({
+      state: { state: 'ended', outcome: 'done' },
+      phases: [
+        {
+          name: 'review',
+          kind: 'agent',
+          round: 1,
+          instances: [{ id: 'i-1', state: { state: 'ended' } }],
+          gate_results: {},
+          take_over: { state: 'detached' },
+        },
+      ],
+    })
+    const baseState: LoopState = { ...initialLoopState(), run: endedRun }
+    const followed = { follow: () => {}, unfollow: () => {}, state: 'idle' as const } as never
+
+    const endedHtml = renderToString(
+      <RunDetail
+        owner={owner}
+        state={baseState}
+        run={endedRun}
+        followed={followed}
+        step="review"
+        part="workflow"
+        actions={actions}
+      />,
+    )
+    expect(endedHtml).not.toContain('Opening the terminal')
+    expect(endedHtml).not.toContain('Take-over detached')
+    expect(endedHtml).not.toContain('Take over')
+
+    const runningRun = sampleRun({
+      state: { state: 'running' },
+      phases: [
+        {
+          name: 'review',
+          kind: 'agent',
+          round: 1,
+          instances: [{ id: 'i-1', state: { state: 'running' } }],
+          gate_results: {},
+          take_over: { state: 'detached' },
+        },
+      ],
+    })
+    const runningHtml = renderToString(
+      <RunDetail
+        owner={owner}
+        state={{ ...initialLoopState(), run: runningRun }}
+        run={runningRun}
+        followed={followed}
+        step="review"
+        part="workflow"
+        actions={actions}
+      />,
+    )
+    expect(runningHtml).toContain('Opening the terminal')
   })
 })
