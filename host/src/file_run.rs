@@ -1099,11 +1099,11 @@ impl FileRuns {
         path.is_dir().then_some(path)
     }
 
-    /// Whether a live run is headless or an interactive session, when known here.
+    /// Whether a running live run is headless or an interactive session, when known here.
     pub fn run_mode(&self, run: &str) -> Option<RunMode> {
         let live = locked(&self.live).get(run)?.clone();
-        let mode = locked(&live).ctx.mode;
-        Some(mode)
+        let live = locked(&live);
+        matches!(live.ctx.run_state, RunState::Running {}).then_some(live.ctx.mode)
     }
 
     /// The run whose workspace is the worktree at `path`, or `None` when no run's is (the owner records each run's

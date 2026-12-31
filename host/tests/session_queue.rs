@@ -377,6 +377,22 @@ fn interactive_session_and_desk_queues_are_isolated_leave_task_status_and_refuse
         )
     });
 
+    // A stopped interactive run is retained in memory for review, but may no longer use the session queue.
+    spoof.lock().unwrap().run = Some(interactive_run.clone());
+    let stopped_err = fixture
+        .client()
+        .call::<_, SessionQueueListResult>(
+            "session_queue.list",
+            &SessionQueueListParams {},
+            Some(ANSWER),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(stopped_err, ClientError::Rpc(ref e) if e.code == code::NOT_PERMITTED && e.message.contains("not a live interactive session")),
+        "stopped interactive run must be refused: {stopped_err:?}"
+    );
+    spoof.lock().unwrap().run = None;
+
     // 4. Workflow (headless) run's agent is refused for add, done, list, and next.
     let task_key_2 = create_scratch_task(&fixture, "Headless task");
     let headless_run = start_run(&fixture, &task_key_2, RunMode::Headless);

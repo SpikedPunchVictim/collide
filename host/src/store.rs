@@ -1280,31 +1280,45 @@ impl Store {
             .map_err(|e| {
                 SessionQueueStoreError::Store(sql_error("starting session queue next", e))
             })?;
-        let active: Option<i64> = tx
-            .query_row(
-                "SELECT seq FROM session_queue_entries
-                 WHERE session = ?1 AND status = 'in_progress'
-                 ORDER BY position ASC, seq ASC
-                 LIMIT 1",
-                params![session],
-                |row| row.get(0),
-            )
-            .ok();
+        let active: Option<i64> = match tx.query_row(
+            "SELECT seq FROM session_queue_entries
+             WHERE session = ?1 AND status = 'in_progress'
+             ORDER BY position ASC, seq ASC
+             LIMIT 1",
+            params![session],
+            |row| row.get(0),
+        ) {
+            Ok(seq) => Some(seq),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => {
+                return Err(SessionQueueStoreError::Store(sql_error(
+                    "checking active session queue entry",
+                    e,
+                )));
+            }
+        };
         if let Some(seq) = active {
             return Err(SessionQueueStoreError::AlreadyInProgress(format!(
                 "sq-{seq}"
             )));
         }
-        let next_seq: Option<i64> = tx
-            .query_row(
-                "SELECT seq FROM session_queue_entries
-                 WHERE session = ?1 AND status = 'queued'
-                 ORDER BY position ASC, seq ASC
-                 LIMIT 1",
-                params![session],
-                |row| row.get(0),
-            )
-            .ok();
+        let next_seq: Option<i64> = match tx.query_row(
+            "SELECT seq FROM session_queue_entries
+             WHERE session = ?1 AND status = 'queued'
+             ORDER BY position ASC, seq ASC
+             LIMIT 1",
+            params![session],
+            |row| row.get(0),
+        ) {
+            Ok(seq) => Some(seq),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => {
+                return Err(SessionQueueStoreError::Store(sql_error(
+                    "reading next queued session queue entry",
+                    e,
+                )));
+            }
+        };
         let Some(seq) = next_seq else {
             return Ok(None);
         };
@@ -1350,25 +1364,41 @@ impl Store {
             })?;
         let target_seq = match seq {
             Some(seq) => {
-                let exists: Option<i64> = tx
-                    .query_row(
-                        "SELECT seq FROM session_queue_entries WHERE seq = ?1 AND session = ?2",
-                        params![seq, session],
-                        |row| row.get(0),
-                    )
-                    .ok();
+                let exists: Option<i64> = match tx.query_row(
+                    "SELECT seq FROM session_queue_entries WHERE seq = ?1 AND session = ?2",
+                    params![seq, session],
+                    |row| row.get(0),
+                ) {
+                    Ok(seq) => Some(seq),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => None,
+                    Err(e) => {
+                        return Err(SessionQueueStoreError::Store(sql_error(
+                            "checking session queue entry",
+                            e,
+                        )));
+                    }
+                };
                 exists.ok_or_else(|| SessionQueueStoreError::NotFound(format!("sq-{seq}")))?
             }
-            None => tx
-                .query_row(
-                    "SELECT seq FROM session_queue_entries
-                     WHERE session = ?1 AND status = 'in_progress'
-                     ORDER BY position ASC, seq ASC
-                     LIMIT 1",
-                    params![session],
-                    |row| row.get(0),
-                )
-                .map_err(|_| SessionQueueStoreError::NoneInProgress)?,
+            None => match tx.query_row(
+                "SELECT seq FROM session_queue_entries
+                 WHERE session = ?1 AND status = 'in_progress'
+                 ORDER BY position ASC, seq ASC
+                 LIMIT 1",
+                params![session],
+                |row| row.get(0),
+            ) {
+                Ok(seq) => seq,
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    return Err(SessionQueueStoreError::NoneInProgress);
+                }
+                Err(e) => {
+                    return Err(SessionQueueStoreError::Store(sql_error(
+                        "finding active session queue entry",
+                        e,
+                    )));
+                }
+            },
         };
         let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
         tx.execute(
