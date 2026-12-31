@@ -146,14 +146,14 @@ export interface Loop {
   cancelAccept(): void
   /** Moves a private follow-up to the shared root of the checkout (the plan pack's `move`), as the person. */
   keepFollowUp(key: string): Promise<void>
-  /** Folds a follow-up task into `into`, and links `carries` from the run's task to `into` (0.10, Task flow). */
-  foldFollowUp(key: string, into: string): Promise<void>
+  /** Folds a follow-up task into `into`, and links `carries` from the run's task to `into` (0.10, Task flow). Returns true when applied. */
+  foldFollowUp(key: string, into: string): Promise<boolean>
   /** Carries a private follow-up: Keep plus a `carries` link from the run's task to it (0.10, Task flow). */
   carryFollowUp(key: string): Promise<void>
-  /** Dismisses a follow-up (`setStatus` to `dropped`, optional `reason`), leaving it private. */
-  dismissFollowUp(key: string, reason?: string): Promise<void>
-  /** Answers several open follow-ups at once with the same answer. */
-  answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<void>
+  /** Dismisses a follow-up (`setStatus` to `dropped`, optional `reason`), leaving it private. Returns true when applied. */
+  dismissFollowUp(key: string, reason?: string): Promise<boolean>
+  /** Answers several open follow-ups at once with the same answer. Returns true when all targets were applied. */
+  answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<boolean>
   /** Resolves a follow-up question with `choice`. Returns an error message, or null on success. */
   resolveFollowUpQuestion(key: string, choice: string): Promise<string | null>
   /** Drops a confirmation the CLI asked for, which writes nothing. */
@@ -808,19 +808,19 @@ class LoopController implements Loop {
     await this.answerFollowUps([key], { kind: 'keep' })
   }
 
-  async foldFollowUp(key: string, into: string): Promise<void> {
-    await this.answerFollowUps([key], { kind: 'fold', into })
+  async foldFollowUp(key: string, into: string): Promise<boolean> {
+    return this.answerFollowUps([key], { kind: 'fold', into })
   }
 
   async carryFollowUp(key: string): Promise<void> {
     await this.answerFollowUps([key], { kind: 'carry' })
   }
 
-  async dismissFollowUp(key: string, reason?: string): Promise<void> {
-    await this.answerFollowUps([key], { kind: 'dismiss', ...(reason === undefined ? {} : { reason }) })
+  async dismissFollowUp(key: string, reason?: string): Promise<boolean> {
+    return this.answerFollowUps([key], { kind: 'dismiss', ...(reason === undefined ? {} : { reason }) })
   }
 
-  async answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<void> {
+  async answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<boolean> {
     const taskOnly = answer.kind === 'fold' || answer.kind === 'carry'
     const targets = this.state.followUps.filter(
       (each) =>
@@ -829,19 +829,20 @@ class LoopController implements Loop {
         isOpenFollowUp(each) &&
         (!taskOnly || isTaskFollowUp(each)),
     )
-    if (targets.length === 0 || this.state.sending) return
+    if (targets.length === 0 || this.state.sending) return false
     this.dispatch({ type: 'sending' })
     for (const followUp of targets) {
       const problem = await this.applyOneFollowUp(followUp, answer)
       if (problem !== null) {
         this.dispatch({ type: 'refused', message: problem })
         await this.reload(false)
-        return
+        return false
       }
       this.dispatch({ type: 'follow_up_answered', key: followUp.key, answer })
     }
     this.dispatch({ type: 'answered', notice: null, sentBack: false })
     await this.reload(false)
+    return true
   }
 
   async resolveFollowUpQuestion(key: string, choice: string): Promise<string | null> {

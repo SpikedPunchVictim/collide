@@ -1,8 +1,72 @@
 // Follow-ups Task flow (ts-0390-zc; 0.10, Task flow): reducer tests per answer (Keep, Fold into…, Carry, Dismiss,
 // Resolve), loop controller tests verifying exact RPC payloads, folded-after-start diffing, and view render tests for
 // suggestions, batch checkboxes, question options, and Re-prompt with the answer.
+import { Fragment, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+
+// Minimal hook harness scoped to tests that drive Queue's inline/batch forms interactively without jsdom.
+// When `activeHarness` is null, `useState` and `useMemo` pass straight through to React (e.g. renderToStaticMarkup).
+interface HookSlot {
+  value: unknown
+  deps?: readonly unknown[]
+}
+interface Harness {
+  slots: Map<string, HookSlot[]>
+  currentPath: string
+  cursor: number
+}
+let activeHarness: Harness | null = null
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState<T>(init: T | (() => T)) {
+      if (activeHarness === null) return actual.useState(init)
+      const h = activeHarness
+      const path = h.currentPath
+      const index = h.cursor++
+      let list = h.slots.get(path)
+      if (list === undefined) {
+        list = []
+        h.slots.set(path, list)
+      }
+      if (index >= list.length) {
+        const initial = typeof init === 'function' ? (init as () => T)() : init
+        list.push({ value: initial })
+      }
+      const slot = list[index]!
+      const setState = (next: T | ((prev: T) => T)) => {
+        slot.value = typeof next === 'function' ? (next as (prev: T) => T)(slot.value as T) : next
+      }
+      return [slot.value as T, setState] as const
+    },
+    useMemo<T>(factory: () => T, deps: readonly unknown[]) {
+      if (activeHarness === null) return actual.useMemo(factory, deps)
+      const h = activeHarness
+      const path = h.currentPath
+      const index = h.cursor++
+      let list = h.slots.get(path)
+      if (list === undefined) {
+        list = []
+        h.slots.set(path, list)
+      }
+      const prev = list[index]
+      const changed =
+        prev === undefined ||
+        prev.deps === undefined ||
+        prev.deps.length !== deps.length ||
+        deps.some((d, i) => !Object.is(d, prev.deps![i]))
+      if (changed) {
+        const value = factory()
+        list[index] = { value, deps }
+        return value
+      }
+      return prev.value as T
+    },
+  }
+})
 import { Queue, type QueueActions } from '../src/loop/Queue.tsx'
 import { parseBudget } from '../src/loop/budget.ts'
 import {
@@ -29,6 +93,7 @@ const RUN_TASK = 'plan:ts-0002-bb'
 const OTHER_TASK = 'ts-0009-zz'
 
 const none = async () => {}
+const ok = async () => true
 const noopActions: QueueActions = {
   allowOnce: none,
   deny: none,
@@ -40,10 +105,10 @@ const noopActions: QueueActions = {
   keepAndAccept: none,
   cancelAccept: () => {},
   keepFollowUp: none,
-  foldFollowUp: none,
+  foldFollowUp: ok,
   carryFollowUp: none,
-  dismissFollowUp: none,
-  answerFollowUps: none,
+  dismissFollowUp: ok,
+  answerFollowUps: ok,
   resolveFollowUpQuestion: async () => null,
   dismiss: none,
   retry: none,
@@ -591,7 +656,8 @@ describe('loop controller Task flow operations', () => {
       filed('ts-0301-bb', 'Fold source'),
       filed('ts-0302-cc', 'Private target'),
     ])
-    await loop.foldFollowUp('plan:ts-0301-bb', 'ts-0302-cc')
+    const applied = await loop.foldFollowUp('plan:ts-0301-bb', 'ts-0302-cc')
+    expect(applied).toBe(false)
     expect(world.callsTo('task.apply')).toEqual([])
     expect(loop.getState().refusal).toContain('ts-0002-bb would link to ts-0302-cc, which is private')
     expect(loop.getState().followUps.find((each) => each.id === 'ts-0301-bb')).toMatchObject({
@@ -599,6 +665,70 @@ describe('loop controller Task flow operations', () => {
       status: 'ready',
       category: 'ready',
     })
+  })
+
+  test('foldFollowUp, dismissFollowUp, and answerFollowUps report true on success and false on refusal, conflict, or empty batch', async () => {
+    const { world, loop } = await openPlanReview([
+      filed('ts-0301-bb', 'First'),
+      filed('ts-0302-cc', 'Second'),
+    ])
+
+    // Refused fold returns false.
+    world.refuseFold = 'cannot fold right now'
+    expect(await loop.foldFollowUp('plan:ts-0301-bb', OTHER_TASK)).toBe(false)
+    expect(loop.getState().refusal).toBe('cannot fold right now')
+    world.refuseFold = null
+
+    // Version conflict on dismiss returns false.
+    world.listing = world.listing.map((each) =>
+      each.key === 'plan:ts-0301-bb' ? { ...each, version: 'v-stale-elsewhere' } : each,
+    )
+    expect(await loop.dismissFollowUp('plan:ts-0301-bb', 'not needed')).toBe(false)
+    expect(loop.getState().refusal).toContain('changed since the page read it')
+
+    // Partial batch failure applies the first item, fails on the second, and returns false.
+    const partial = await openPlanReview([
+      filed('ts-0301-bb', 'First'),
+      filed('ts-0302-cc', 'Second'),
+    ])
+    let dismissCount = 0
+    const origApply = partial.world.owner.rpc.bind(partial.world.owner)
+    partial.world.owner.rpc = (async (method: string, params: unknown) => {
+      if (method === 'task.apply' && (params as TaskApplyParamsInput).apply.op === 'setStatus') {
+        dismissCount += 1
+        if (dismissCount === 2) partial.world.refuseDismiss = 'second refused'
+      }
+      return origApply(method as never, params as never)
+    }) as typeof partial.world.owner.rpc
+    expect(
+      await partial.loop.answerFollowUps(['plan:ts-0301-bb', 'plan:ts-0302-cc'], {
+        kind: 'dismiss',
+        reason: 'cleanup',
+      }),
+    ).toBe(false)
+    expect(partial.loop.getState().refusal).toBe('second refused')
+    expect(partial.loop.getState().followUps.find((each) => each.id === 'ts-0301-bb')).toMatchObject({
+      status: 'dropped',
+      category: 'dropped',
+    })
+    expect(partial.loop.getState().followUps.find((each) => each.id === 'ts-0302-cc')).toMatchObject({
+      status: 'ready',
+      category: 'ready',
+    })
+
+    // Retrying the failed item succeeds and returns true.
+    partial.world.refuseDismiss = null
+    expect(
+      await partial.loop.dismissFollowUp('plan:ts-0302-cc', 'cleanup'),
+    ).toBe(true)
+    expect(partial.loop.getState().followUps.find((each) => each.id === 'ts-0302-cc')).toMatchObject({
+      status: 'dropped',
+      category: 'dropped',
+      reason: 'cleanup',
+    })
+
+    // Empty / non-matching target list returns false.
+    expect(await partial.loop.answerFollowUps(['plan:ts-9999-zz'], { kind: 'keep' })).toBe(false)
   })
 
   test('foldInPlan still allows folding a private task into another private task on a private run task', async () => {
@@ -713,5 +843,265 @@ describe('Queue review follow-ups view', () => {
     expect(formatQuestionReprompt(answered, 'File')).toBe(
       'Answer to question qu-0305-ee (Which backend?): File',
     )
+  })
+})
+
+describe('Queue inline and batch follow-up forms preserve draft state on refusal', () => {
+  type NodeProps = Record<string, unknown> & { children?: ReactNode }
+
+  function textOf(node: ReactNode): string {
+    if (node == null || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(textOf).join('')
+    if (isValidElement<NodeProps>(node)) return textOf(node.props.children)
+    return ''
+  }
+
+  function renderTree(element: ReactNode, harness: Harness, path = 'root'): ReactNode {
+    if (element == null || typeof element === 'boolean' || typeof element === 'string' || typeof element === 'number') {
+      return element
+    }
+    if (Array.isArray(element)) {
+      return element.map((child, idx) => renderTree(child, harness, `${path}[${idx}]`))
+    }
+    if (!isValidElement<NodeProps>(element)) return element
+    const key = element.key != null ? `${path}:${String(element.key)}` : path
+    if (element.type === Fragment) {
+      return renderTree(element.props.children, harness, `${key}.frag`)
+    }
+    if (typeof element.type === 'function') {
+      const fn = element.type as (props: NodeProps) => ReactNode
+      const name = fn.name || 'anon'
+      const compPath = `${key}.${name}`
+      harness.currentPath = compPath
+      harness.cursor = 0
+      activeHarness = harness
+      let rendered: ReactNode
+      try {
+        rendered = fn(element.props)
+      } finally {
+        activeHarness = null
+      }
+      return { ...element, props: { ...element.props, children: renderTree(rendered, harness, compPath) } }
+    }
+    if (element.props.children !== undefined) {
+      return {
+        ...element,
+        props: { ...element.props, children: renderTree(element.props.children, harness, `${key}.${String(element.type)}`) },
+      }
+    }
+    return element
+  }
+
+  function findAll(node: ReactNode, predicate: (el: ReactElement<NodeProps>) => boolean): ReactElement<NodeProps>[] {
+    const found: ReactElement<NodeProps>[] = []
+    const visit = (cur: ReactNode) => {
+      if (cur == null || typeof cur === 'boolean' || typeof cur === 'string' || typeof cur === 'number') return
+      if (Array.isArray(cur)) {
+        cur.forEach(visit)
+        return
+      }
+      if (!isValidElement<NodeProps>(cur)) return
+      if (predicate(cur)) found.push(cur)
+      visit(cur.props.children)
+    }
+    visit(node)
+    return found
+  }
+
+  const findInput = (tree: ReactNode, ariaLabel: string) =>
+    findAll(tree, (el) => el.type === 'input' && el.props['aria-label'] === ariaLabel)[0]
+
+  const findButton = (tree: ReactNode, label: string) =>
+    findAll(tree, (el) => el.type === 'button' && textOf(el.props.children).trim() === label)[0]
+
+  const mountQueue = (followUps: readonly FollowUp[], actions: Partial<QueueActions>) => {
+    const harness: Harness = { slots: new Map(), currentPath: '', cursor: 0 }
+    const render = () =>
+      renderTree(
+        <Queue
+          open={reviewItem('q-review', 'r-1', RUN_TASK)}
+          others={[]}
+          diff={diff()}
+          diffProblem={null}
+          followUps={followUps}
+          followUpsProblem={null}
+          askingAccept={false}
+          picked={null}
+          patch={null}
+          sending={false}
+          hostRefusal={null}
+          sourceFacts={{}}
+          confirmingDiscard={false}
+          budget={parseBudget('')}
+          record={null}
+          actions={{ ...noopActions, ...actions }}
+        />,
+        harness,
+      )
+    return { render }
+  }
+
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+  const changeInput = (input: ReactElement<NodeProps>, value: string) => {
+    ;(input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } })
+  }
+
+  const submitForm = (form: ReactElement<NodeProps>) => {
+    ;(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => {} })
+  }
+
+  const toggleCheckbox = (input: ReactElement<NodeProps>) => {
+    ;(input.props.onChange as () => void)()
+  }
+
+  test('inline Fold keeps form open and preserves draft target on refusal, and closes on success', async () => {
+    let nextResult = false
+    const calls: Array<{ key: string; into: string }> = []
+    const app = mountQueue([privateTask('ts-0301-bb', 'Fold me')], {
+      foldFollowUp: async (key, into) => {
+        calls.push({ key, into })
+        return nextResult
+      },
+    })
+
+    let tree = app.render()
+    ;(findButton(tree, 'Fold into…')!.props.onClick as () => void)()
+    tree = app.render()
+    changeInput(findInput(tree, 'Fold ts-0301-bb into task')!, 'ts-0009-zz')
+    tree = app.render()
+
+    const form = findAll(tree, (el) => el.type === 'form')[0]!
+    submitForm(form)
+    await flush()
+    tree = app.render()
+
+    expect(calls).toEqual([{ key: 'plan:ts-0301-bb', into: 'ts-0009-zz' }])
+    expect(findInput(tree, 'Fold ts-0301-bb into task')?.props.value).toBe('ts-0009-zz')
+
+    nextResult = true
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Fold ts-0301-bb into task')).toBeUndefined()
+  })
+
+  test('inline Dismiss keeps form open and preserves draft reason on refusal, and clears/closes on success', async () => {
+    let nextResult = false
+    const calls: Array<{ key: string; reason: string | undefined }> = []
+    const app = mountQueue([privateTask('ts-0301-bb', 'Dismiss me')], {
+      dismissFollowUp: async (key, reason) => {
+        calls.push({ key, reason })
+        return nextResult
+      },
+    })
+
+    let tree = app.render()
+    ;(findButton(tree, 'Dismiss')!.props.onClick as () => void)()
+    tree = app.render()
+    changeInput(findInput(tree, 'Reason for dismissing ts-0301-bb')!, 'out of scope')
+    tree = app.render()
+
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(calls).toEqual([{ key: 'plan:ts-0301-bb', reason: 'out of scope' }])
+    expect(findInput(tree, 'Reason for dismissing ts-0301-bb')?.props.value).toBe('out of scope')
+
+    nextResult = true
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Reason for dismissing ts-0301-bb')).toBeUndefined()
+    // Reopening Dismiss confirms the draft reason was cleared on success.
+    ;(findButton(tree, 'Dismiss')!.props.onClick as () => void)()
+    tree = app.render()
+    expect(findInput(tree, 'Reason for dismissing ts-0301-bb')?.props.value).toBe('')
+  })
+
+  test('batch Fold and Dismiss keep form open, draft input, and selection on refusal, and clear/close on success', async () => {
+    let nextResult = false
+    const app = mountQueue(
+      [privateTask('ts-0301-bb', 'One'), privateTask('ts-0302-cc', 'Two')],
+      {
+        answerFollowUps: async () => nextResult,
+      },
+    )
+
+    let tree = app.render()
+    toggleCheckbox(findInput(tree, 'Select follow-up ts-0301-bb')!)
+    toggleCheckbox(findInput(tree, 'Select follow-up ts-0302-cc')!)
+    tree = app.render()
+
+    // Batch Fold refusal preserves form, target, and selection.
+    ;(findButton(tree, 'Fold selected…')!.props.onClick as () => void)()
+    tree = app.render()
+    changeInput(findInput(tree, 'Fold selected into task')!, 'ts-0009-zz')
+    tree = app.render()
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Fold selected into task')?.props.value).toBe('ts-0009-zz')
+    expect(findInput(tree, 'Select follow-up ts-0301-bb')?.props.checked).toBe(true)
+    expect(findInput(tree, 'Select follow-up ts-0302-cc')?.props.checked).toBe(true)
+
+    // Batch Fold success closes form, clears target, and clears selection.
+    nextResult = true
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Fold selected into task')).toBeUndefined()
+    expect(findInput(tree, 'Select follow-up ts-0301-bb')?.props.checked).toBe(false)
+    expect(findInput(tree, 'Select follow-up ts-0302-cc')?.props.checked).toBe(false)
+
+    // Reselect for batch Dismiss refusal and success checks.
+    nextResult = false
+    toggleCheckbox(findInput(tree, 'Select follow-up ts-0301-bb')!)
+    toggleCheckbox(findInput(tree, 'Select follow-up ts-0302-cc')!)
+    tree = app.render()
+
+    // Reopening Fold confirms the draft target was cleared on success.
+    ;(findButton(tree, 'Fold selected…')!.props.onClick as () => void)()
+    tree = app.render()
+    expect(findInput(tree, 'Fold selected into task')?.props.value).toBe('')
+
+    // Batch Dismiss refusal preserves form, reason, and selection.
+    ;(findButton(tree, 'Dismiss selected')!.props.onClick as () => void)()
+    tree = app.render()
+    changeInput(findInput(tree, 'Reason for dismissing selected')!, 'not now')
+    tree = app.render()
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Reason for dismissing selected')?.props.value).toBe('not now')
+    expect(findInput(tree, 'Select follow-up ts-0301-bb')?.props.checked).toBe(true)
+    expect(findInput(tree, 'Select follow-up ts-0302-cc')?.props.checked).toBe(true)
+
+    // Batch Dismiss success closes form, clears draft reason, and clears selection.
+    nextResult = true
+    submitForm(findAll(tree, (el) => el.type === 'form')[0]!)
+    await flush()
+    tree = app.render()
+
+    expect(findInput(tree, 'Reason for dismissing selected')).toBeUndefined()
+    expect(findInput(tree, 'Select follow-up ts-0301-bb')?.props.checked).toBe(false)
+    expect(findInput(tree, 'Select follow-up ts-0302-cc')?.props.checked).toBe(false)
+
+    // Reselecting and opening Fold/Dismiss confirms both batch drafts were cleared.
+    toggleCheckbox(findInput(tree, 'Select follow-up ts-0301-bb')!)
+    tree = app.render()
+    ;(findButton(tree, 'Fold selected…')!.props.onClick as () => void)()
+    tree = app.render()
+    expect(findInput(tree, 'Fold selected into task')?.props.value).toBe('')
+    ;(findButton(tree, 'Dismiss selected')!.props.onClick as () => void)()
+    tree = app.render()
+    expect(findInput(tree, 'Reason for dismissing selected')?.props.value).toBe('')
   })
 })

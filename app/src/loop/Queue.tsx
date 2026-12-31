@@ -62,10 +62,10 @@ export interface QueueActions extends HostActions, SourceCheckActions, StatusChe
   readonly keepAndAccept: (item: string) => Promise<void>
   readonly cancelAccept: () => void
   readonly keepFollowUp: (key: string) => Promise<void>
-  readonly foldFollowUp?: (key: string, into: string) => Promise<void>
+  readonly foldFollowUp?: (key: string, into: string) => Promise<boolean>
   readonly carryFollowUp?: (key: string) => Promise<void>
-  readonly dismissFollowUp?: (key: string, reason?: string) => Promise<void>
-  readonly answerFollowUps?: (keys: readonly string[], answer: FollowUpAnswer) => Promise<void>
+  readonly dismissFollowUp?: (key: string, reason?: string) => Promise<boolean>
+  readonly answerFollowUps?: (keys: readonly string[], answer: FollowUpAnswer) => Promise<boolean>
   readonly resolveFollowUpQuestion?: (key: string, choice: string) => Promise<string | null>
   readonly dismiss: (item: string) => Promise<void>
   readonly proceed?: (item: string) => Promise<void>
@@ -674,15 +674,19 @@ function FollowUpRow({
     event.preventDefault()
     const target = foldTarget.trim()
     if (target === '' || actions.foldFollowUp === undefined) return
-    void actions.foldFollowUp(each.key, target).then(() => setMode('none'))
+    void actions.foldFollowUp(each.key, target).then((ok) => {
+      if (ok) setMode('none')
+    })
   }
   const submitDismiss = (event: FormEvent) => {
     event.preventDefault()
     if (actions.dismissFollowUp === undefined) return
     const reason = dismissReason.trim()
-    void actions.dismissFollowUp(each.key, reason === '' ? undefined : reason).then(() => {
-      setMode('none')
-      setDismissReason('')
+    void actions.dismissFollowUp(each.key, reason === '' ? undefined : reason).then((ok) => {
+      if (ok) {
+        setMode('none')
+        setDismissReason('')
+      }
     })
   }
   const sendQuestionAnswer = (choice: string) => {
@@ -931,7 +935,8 @@ function FollowUps({
   const allSelected = openPrivate.length > 0 && activeSelected.length === openPrivate.length
   const applyBatch = (keys: readonly string[], answer: FollowUpAnswer) => {
     if (keys.length === 0 || actions.answerFollowUps === undefined) return
-    void actions.answerFollowUps(keys, answer).then(() => {
+    void actions.answerFollowUps(keys, answer).then((ok) => {
+      if (!ok) return
       setSelectedKeys((prev) => prev.filter((k) => !keys.includes(k)))
       setBatchMode('none')
       setBatchFoldTarget('')
