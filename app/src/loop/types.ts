@@ -62,8 +62,8 @@ export interface Followed {
 
 /**
  * An item a run left for the person (ts-0240-fu). `private` is one its agent filed, which is in no branch and no diff
- * and can be kept. `kept` is one that was, now in the checkout and not committed. `branch` is a plan item the run's
- * branch adds, which comes with Accept as any file of the branch does.
+ * and can be kept, folded, carried or dismissed. `kept` is one that was, now in the checkout and not committed.
+ * `branch` is a plan item the run's branch adds, which comes with Accept as any file of the branch does.
  */
 export interface FollowUp {
   /** The item's key, as the daemon takes it: `plan:ts-0001-aa`. */
@@ -75,6 +75,39 @@ export interface FollowUp {
   readonly where: 'private' | 'kept' | 'branch'
   /** Where the file is, as the provider reports it. */
   readonly path: string | null
-  /** The version read, which a Keep sends back. */
+  /** The version read, which a Keep, Fold, Carry, Dismiss or Resolve sends back. */
   readonly version: string
+  /** The item's kind (`task`, `question`, etc.). Defaults to `task` when absent. */
+  readonly kind?: string
+  /** The item's status (`ready`, `dropped`, `resolved`, etc.). */
+  readonly status?: string
+  /** The item's category (`ready`, `done`, `dropped`, etc.). */
+  readonly category?: 'backlog' | 'ready' | 'active' | 'review' | 'done' | 'dropped'
+  /** What the agent suggested (`keep`, `carry`, `dismiss`, or `fold:<id>`). */
+  readonly suggest?: string | null
+  /** A question's options, with the recommended one first when it is in the list. */
+  readonly options?: readonly string[]
+  /** A question's recommended option, when present in `options`. */
+  readonly recommended?: string | null
+  /** A resolved question's answer (from its `## Decision` section). */
+  readonly decision?: string | null
+  /** Why the item moved (`fields.reason`), e.g. a dismiss reason or `folded into <id>`. */
+  readonly reason?: string | null
+  /** Target item id from a `folded-into` link, when folded. */
+  readonly foldedInto?: string | null
 }
+
+/** A line folded into the run's task's `## Success criteria` after the run started (0.10, Task flow). */
+export interface FoldedLine {
+  readonly line: string
+  readonly date: string
+  readonly id: string
+  readonly title: string
+}
+
+/** One of the four answers of 0.10's Task flow for a found-work follow-up. */
+export type FollowUpAnswer =
+  | { readonly kind: 'keep' }
+  | { readonly kind: 'fold'; readonly into: string }
+  | { readonly kind: 'carry' }
+  | { readonly kind: 'dismiss'; readonly reason?: string }

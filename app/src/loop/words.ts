@@ -146,6 +146,19 @@ export const NO_BOARD_WORDS = 'Choose a repository first.'
 export const keepChangedWords = (id: string): string =>
   `${id} changed since the page read it. It is read again: press Keep in the plan again.`
 
+export const foldChangedWords = (id: string): string =>
+  `${id} changed since the page read it. It is read again: try Fold into… again.`
+
+export const dismissChangedWords = (id: string): string =>
+  `${id} changed since the page read it. It is read again: try Dismiss again.`
+
+export const resolveChangedWords = (id: string): string =>
+  `${id} changed since the page read it. It is read again: answer it again.`
+
+/** What a re-prompt built from a resolved follow-up question sends to the next run. */
+export const formatQuestionReprompt = (followUp: Pick<FollowUp, 'id' | 'title'>, answer: string): string =>
+  `Answer to question ${followUp.id} (${followUp.title}): ${answer.trim()}`
+
 /** The question Accept asks when the run filed follow-ups that are not in the plan. `count` is above zero. */
 export const acceptQuestionWords = (count: number): string =>
   `This run filed ${countOf(count, 'follow-up')} that ${count === 1 ? 'is' : 'are'} not in your plan.`

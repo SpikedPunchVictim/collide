@@ -6,8 +6,10 @@ import type {
   BoardSummary,
   DiffResult,
   FilePatch,
+  FoldedLine,
   Followed,
   FollowUp,
+  FollowUpAnswer,
   GuardFacts,
   GuardMode,
   GuardRead,
@@ -63,6 +65,8 @@ export interface LoopState {
   readonly followUps: readonly FollowUp[]
   /** Why the follow-ups could not be read, when they could not. Accept then asks nothing about them. */
   readonly followUpsProblem: string | null
+  /** Lines folded into the run's task's `## Success criteria` after the run started (0.10, Task flow). */
+  readonly foldedAfterStart: readonly FoldedLine[]
   readonly picked: string | null
   readonly patch: FilePatch | null
   /** A start or an answer is on its way. */
@@ -121,6 +125,7 @@ export function initialLoopState(): LoopState {
     diffProblem: null,
     followUps: [],
     followUpsProblem: null,
+    foldedAfterStart: [],
     picked: null,
     patch: null,
     sending: false,
@@ -154,6 +159,7 @@ export type LoopAction =
       diffProblem: string | null
       followUps: readonly FollowUp[]
       followUpsProblem: string | null
+      foldedAfterStart?: readonly FoldedLine[]
     }
   | { type: 'sync_failed'; problem: string }
   | { type: 'connection'; state: 'live' | 'lost' }
@@ -181,6 +187,9 @@ export type LoopAction =
   | { type: 'discard_kept' }
   | { type: 'accept_asked' }
   | { type: 'accept_cancelled' }
+  | { type: 'follow_up_answered'; key: string; answer: FollowUpAnswer; path?: string | null }
+  | { type: 'question_answered'; key: string; answer: string; path?: string | null }
+  | { type: 'folded_after_start_read'; lines: readonly FoldedLine[] }
   | { type: 'refusal_dismissed' }
 
 export function loopReducer(state: LoopState, action: LoopAction): LoopState {
@@ -271,6 +280,27 @@ export function loopReducer(state: LoopState, action: LoopAction): LoopState {
       return { ...state, askingAccept: true, confirmingDiscard: false }
     case 'accept_cancelled':
       return { ...state, askingAccept: false }
+    case 'follow_up_answered': {
+      const followUps = state.followUps.map((each) => (each.key === action.key ? applyFollowUpAnswer(each, action) : each))
+      return { ...state, followUps, askingAccept: state.askingAccept && unkept(followUps) > 0 }
+    }
+    case 'question_answered': {
+      const followUps = state.followUps.map((each) =>
+        each.key === action.key
+          ? {
+              ...each,
+              status: 'resolved',
+              category: 'done' as const,
+              decision: action.answer,
+              where: each.where === 'private' ? ('kept' as const) : each.where,
+              ...(action.path === undefined ? {} : { path: action.path }),
+            }
+          : each,
+      )
+      return { ...state, followUps, askingAccept: state.askingAccept && unkept(followUps) > 0 }
+    }
+    case 'folded_after_start_read':
+      return { ...state, foldedAfterStart: action.lines }
     case 'refusal_dismissed':
       return { ...state, refusal: null, refusalItem: null }
   }
@@ -289,6 +319,7 @@ function afterRunChange(state: LoopState): LoopState {
     diffProblem: null,
     followUps: [],
     followUpsProblem: null,
+    foldedAfterStart: [],
     picked: null,
     patch: null,
     notice: state.sentBack === null ? null : state.notice,
@@ -341,6 +372,7 @@ function synced(state: LoopState, action: Extract<LoopAction, { type: 'synced' }
     diffProblem: action.diffProblem,
     followUps: action.followUps,
     followUpsProblem: action.followUpsProblem,
+    foldedAfterStart: action.foldedAfterStart ?? base.foldedAfterStart,
     picked,
     patch: picked === null ? null : base.patch,
     // A reload that leaves the run as it was leaves what the person was told about it.
@@ -373,4 +405,40 @@ function reachedPerson(
 /** Whether a review item waits on the run, which is what a question about discarding is about. */
 function reviewWaits(items: readonly QueueItem[], run: RunSummary | null): boolean {
   return items.some((i) => i.kind === 'review' && i.run === run?.id)
+}
+
+/** Updates one follow-up in state after a Keep, Fold, Carry or Dismiss succeeded. */
+function applyFollowUpAnswer(
+  each: FollowUp,
+  action: Extract<LoopAction, { type: 'follow_up_answered' }>,
+): FollowUp {
+  const { answer } = action
+  switch (answer.kind) {
+    case 'keep':
+    case 'carry':
+      return {
+        ...each,
+        where: 'kept',
+        ...(action.path === undefined ? {} : { path: action.path }),
+      }
+    case 'fold': {
+      const target = answer.into.trim()
+      return {
+        ...each,
+        status: 'dropped',
+        category: 'dropped',
+        foldedInto: target,
+        reason: `folded into ${target}`,
+      }
+    }
+    case 'dismiss': {
+      const trimmed = answer.reason?.trim() ?? ''
+      return {
+        ...each,
+        status: 'dropped',
+        category: 'dropped',
+        reason: trimmed === '' ? null : trimmed,
+      }
+    }
+  }
 }

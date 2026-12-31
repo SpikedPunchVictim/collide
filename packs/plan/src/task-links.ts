@@ -22,6 +22,9 @@ export function taskLinkRefusal(type: string, source: FoundItem, scan: Scan, to:
   const target = scan.items.find((other) => other.item.id === to)
   if (target === undefined) return `there is no item ${to} to ${verb}`
   if (target.item.kind !== 'task') return `${to} is ${article(target.item.kind)}; ${rule}`
+  if (type === CARRIES && source.root === 'shared' && target.root === 'private') {
+    return `${id} would link to ${to}, which is private; keep ${to} first, or carry a task in the shared plan`
+  }
   const folded = links.find((link) => link.type === FOLDED_INTO)
   if (type === FOLDED_INTO && folded !== undefined && folded.to !== to) {
     return `${id} is already folded into ${folded.to}; an item is folded once`

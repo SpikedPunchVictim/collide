@@ -59,6 +59,7 @@ export function Cards({ state, actions, onTrust = null, loadingDelayMs }: RunPag
       diffProblem={open?.kind === 'review' ? state.diffProblem : null}
       followUps={open?.kind === 'review' ? state.followUps : []}
       followUpsProblem={open?.kind === 'review' ? state.followUpsProblem : null}
+      foldedAfterStart={open?.kind === 'review' ? state.foldedAfterStart : []}
       askingAccept={state.askingAccept}
       picked={state.picked}
       patch={state.patch}

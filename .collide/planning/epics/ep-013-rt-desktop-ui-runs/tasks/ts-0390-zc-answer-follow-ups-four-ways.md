@@ -1,7 +1,7 @@
 ---
 id: ts-0390-zc
 kind: task
-status: review
+status: done
 title: "Answer a run's follow-ups with Keep, Fold, Carry or Dismiss"
 owners: []
 links:
@@ -26,3 +26,4 @@ Complete follow-ups on review (0.10; revision 24). Keep is built.
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9a: Launch, Queue and accept.
+- Merged from `run-1798707973665-509` (`c1f6708a`, outcome `closed`, all 3 acceptance criteria `met`).

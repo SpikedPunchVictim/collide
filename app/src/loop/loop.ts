@@ -16,6 +16,7 @@ import type {
   DiffResult,
   Followed,
   FollowUp,
+  FollowUpAnswer,
   GuardFacts,
   GuardMode,
   ItemAnswer,
@@ -27,7 +28,20 @@ import type {
 import type { ExternalGrantWireInput } from '../owner/generated.ts'
 import { parseBudget } from './budget.ts'
 import { readSourceFacts } from './source-facts.ts'
-import { type FollowUpRead, NO_FOLLOW_UPS, keepInPlan, readFollowUps, unkept } from './follow-ups.ts'
+import {
+  type FollowUpRead,
+  NO_FOLLOW_UPS,
+  carryInPlan,
+  dismissInPlan,
+  foldInPlan,
+  isOpenFollowUp,
+  isTaskFollowUp,
+  keepInPlan,
+  readFoldedAfterStart,
+  readFollowUps,
+  resolveQuestionInPlan,
+  unkept,
+} from './follow-ups.ts'
 import {
   ACCEPTED_WORDS,
   ALLOWED_ONCE_WORDS,
@@ -132,6 +146,16 @@ export interface Loop {
   cancelAccept(): void
   /** Moves a private follow-up to the shared root of the checkout (the plan pack's `move`), as the person. */
   keepFollowUp(key: string): Promise<void>
+  /** Folds a follow-up task into `into`, and links `carries` from the run's task to `into` (0.10, Task flow). Returns true when applied. */
+  foldFollowUp(key: string, into: string): Promise<boolean>
+  /** Carries a private follow-up: Keep plus a `carries` link from the run's task to it (0.10, Task flow). */
+  carryFollowUp(key: string): Promise<void>
+  /** Dismisses a follow-up (`setStatus` to `dropped`, optional `reason`), leaving it private. Returns true when applied. */
+  dismissFollowUp(key: string, reason?: string): Promise<boolean>
+  /** Answers several open follow-ups at once with the same answer. Returns true when all targets were applied. */
+  answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<boolean>
+  /** Resolves a follow-up question with `choice`. Returns an error message, or null on success. */
+  resolveFollowUpQuestion(key: string, choice: string): Promise<string | null>
   /** Drops a confirmation the CLI asked for, which writes nothing. */
   dismiss(item: string): Promise<void>
   /** Looks at a source that could not be checked, now (`queue.answer` retry). */
@@ -254,6 +278,11 @@ class LoopController implements Loop {
     this.keepAndAccept = this.keepAndAccept.bind(this)
     this.cancelAccept = this.cancelAccept.bind(this)
     this.keepFollowUp = this.keepFollowUp.bind(this)
+    this.foldFollowUp = this.foldFollowUp.bind(this)
+    this.carryFollowUp = this.carryFollowUp.bind(this)
+    this.dismissFollowUp = this.dismissFollowUp.bind(this)
+    this.answerFollowUps = this.answerFollowUps.bind(this)
+    this.resolveFollowUpQuestion = this.resolveFollowUpQuestion.bind(this)
     this.dismiss = this.dismiss.bind(this)
     this.proceed = this.proceed.bind(this)
     this.stopItem = this.stopItem.bind(this)
@@ -383,7 +412,7 @@ class LoopController implements Loop {
     const record = target === null ? null : await this.recordOf(target.run.id)
     const { diff, problem: diffProblem } =
       target === null ? { diff: null, problem: null } : await this.diffOf(target.run.id, items)
-    const { followUps, problem: followUpsProblem } =
+    const { followUps, problem: followUpsProblem, foldedAfterStart } =
       target === null ? NO_FOLLOW_UPS : await this.followUpsOf(target, items, diff)
     // A run held back stays unseen, so it takes the card once the item is gone.
     if (runId === newest) this.newestSeen = newest
@@ -402,6 +431,7 @@ class LoopController implements Loop {
       diffProblem,
       followUps,
       followUpsProblem,
+      foldedAfterStart,
     })
     if (full) await this.refreshGuard()
   }
@@ -516,15 +546,18 @@ class LoopController implements Loop {
     }
   }
 
-  /** What the run left for the person, read while its review waits: it is the card's, and no other run's. */
+  /** What the run left for the person, read while its review waits, plus any fold lines added after start. */
   private async followUpsOf(
     target: { run: RunSummary; followed: Followed },
     items: readonly QueueItem[],
     diff: DiffResult | null,
   ): Promise<FollowUpRead> {
     const waiting = items.some((i) => i.run === target.run.id && i.kind === 'review')
-    if (!waiting) return NO_FOLLOW_UPS
     const { board, task } = target.followed
+    if (!waiting) {
+      const folded = await readFoldedAfterStart(this.owner, board, task, target.run.workspace)
+      return folded.length === 0 ? NO_FOLLOW_UPS : { followUps: [], problem: null, foldedAfterStart: folded }
+    }
     return readFollowUps(this.owner, { board, task, run: target.run, diff })
   }
 
@@ -756,7 +789,7 @@ class LoopController implements Loop {
   async keepAndAccept(item: string): Promise<void> {
     if (this.state.sending) return
     this.dispatch({ type: 'sending' })
-    for (const followUp of this.state.followUps.filter((each) => each.where === 'private')) {
+    for (const followUp of this.state.followUps.filter((each) => each.where === 'private' && isOpenFollowUp(each))) {
       const problem = await this.keepOne(followUp)
       if (problem !== null) {
         this.dispatch({ type: 'refused', message: problem })
@@ -772,24 +805,94 @@ class LoopController implements Loop {
   }
 
   async keepFollowUp(key: string): Promise<void> {
-    const found = this.state.followUps.find((each) => each.key === key && each.where === 'private')
-    if (found === undefined || this.state.sending) return
+    await this.answerFollowUps([key], { kind: 'keep' })
+  }
+
+  async foldFollowUp(key: string, into: string): Promise<boolean> {
+    return this.answerFollowUps([key], { kind: 'fold', into })
+  }
+
+  async carryFollowUp(key: string): Promise<void> {
+    await this.answerFollowUps([key], { kind: 'carry' })
+  }
+
+  async dismissFollowUp(key: string, reason?: string): Promise<boolean> {
+    return this.answerFollowUps([key], { kind: 'dismiss', ...(reason === undefined ? {} : { reason }) })
+  }
+
+  async answerFollowUps(keys: readonly string[], answer: FollowUpAnswer): Promise<boolean> {
+    const taskOnly = answer.kind === 'fold' || answer.kind === 'carry'
+    const targets = this.state.followUps.filter(
+      (each) =>
+        keys.includes(each.key) &&
+        each.where === 'private' &&
+        isOpenFollowUp(each) &&
+        (!taskOnly || isTaskFollowUp(each)),
+    )
+    if (targets.length === 0 || this.state.sending) return false
     this.dispatch({ type: 'sending' })
-    const problem = await this.keepOne(found)
-    if (problem === null) this.dispatch({ type: 'answered', notice: null, sentBack: false })
-    else this.dispatch({ type: 'refused', message: problem })
+    for (const followUp of targets) {
+      const problem = await this.applyOneFollowUp(followUp, answer)
+      if (problem !== null) {
+        this.dispatch({ type: 'refused', message: problem })
+        await this.reload(false)
+        return false
+      }
+      this.dispatch({ type: 'follow_up_answered', key: followUp.key, answer })
+    }
+    this.dispatch({ type: 'answered', notice: null, sentBack: false })
     await this.reload(false)
+    return true
+  }
+
+  async resolveFollowUpQuestion(key: string, choice: string): Promise<string | null> {
+    const found = this.state.followUps.find(
+      (each) => each.key === key && each.where !== 'branch' && isOpenFollowUp(each),
+    )
+    if (found === undefined || this.state.sending) return null
+    const board = this.state.followed?.board ?? null
+    if (board === null) return 'Collide does not know which board this run is on.'
+    this.dispatch({ type: 'sending' })
+    let problem: string | null
+    try {
+      problem = await resolveQuestionInPlan(this.owner, board, found, choice)
+    } catch (failure) {
+      problem = toOwnerError(failure).message
+    }
+    if (problem === null) {
+      this.dispatch({ type: 'question_answered', key: found.key, answer: choice.trim() })
+      this.dispatch({ type: 'answered', notice: null, sentBack: false })
+    } else {
+      this.dispatch({ type: 'refused', message: problem })
+    }
+    await this.reload(false)
+    return problem
+  }
+
+  /** Applies one of the four Task flow answers as the person: null on success, else the words to show. */
+  private async applyOneFollowUp(followUp: FollowUp, answer: FollowUpAnswer): Promise<string | null> {
+    const board = this.state.followed?.board ?? null
+    if (board === null) return 'Collide does not know which board this run is on.'
+    const runTaskKey = this.state.followed?.task ?? null
+    try {
+      switch (answer.kind) {
+        case 'keep':
+          return await keepInPlan(this.owner, board, followUp)
+        case 'fold':
+          return await foldInPlan(this.owner, board, followUp, answer.into, runTaskKey)
+        case 'carry':
+          return await carryInPlan(this.owner, board, followUp, runTaskKey)
+        case 'dismiss':
+          return await dismissInPlan(this.owner, board, followUp, answer.reason)
+      }
+    } catch (failure) {
+      return toOwnerError(failure).message
+    }
   }
 
   /** Keeps one follow-up, as the person: null when it moved, else the words to show. */
   private async keepOne(followUp: FollowUp): Promise<string | null> {
-    const board = this.state.followed?.board ?? null
-    if (board === null) return 'Collide does not know which board this run is on.'
-    try {
-      return await keepInPlan(this.owner, board, followUp)
-    } catch (failure) {
-      return toOwnerError(failure).message
-    }
+    return this.applyOneFollowUp(followUp, { kind: 'keep' })
   }
 
   dismiss(item: string): Promise<void> {
