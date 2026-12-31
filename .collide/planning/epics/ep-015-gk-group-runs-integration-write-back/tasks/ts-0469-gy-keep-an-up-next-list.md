@@ -1,7 +1,7 @@
 ---
 id: ts-0469-gy
 kind: task
-status: ready
+status: active
 title: "Keep an Up next list in the daemon"
 owners: []
 links:
