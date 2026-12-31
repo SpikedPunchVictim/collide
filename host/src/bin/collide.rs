@@ -139,7 +139,7 @@ fn main() -> ExitCode {
         }
         Some("help" | "--help" | "-h") => {
             println!(
-                "{}\n\n{USAGE}\n{}\n\n{HELP}\n\n{}\n\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "{}\n\n{USAGE}\n{}\n\n{HELP}\n\n{}\n\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 commands::tree_text(),
                 collide_host::run_cli::USAGE,
                 collide_host::run_cli::HELP,
@@ -148,6 +148,7 @@ fn main() -> ExitCode {
                 collide_host::pack_cli::USAGE,
                 collide_host::board_cli::USAGE,
                 collide_host::runs_cli::USAGE,
+                collide_host::next_cli::USAGE,
                 collide_host::view_cli::USAGE,
                 collide_host::call_cli::USAGE
             );
@@ -179,7 +180,7 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Some(word @ ("runs" | "start" | "accept" | "queue" | "view" | "call")) => {
+        Some(word @ ("runs" | "start" | "accept" | "queue" | "next" | "view" | "call")) => {
             let paths = match DaemonPaths::from_env(
                 std::env::var(ROOT_ENV).ok().as_deref(),
                 std::env::var("HOME").ok().as_deref(),
@@ -191,6 +192,20 @@ fn main() -> ExitCode {
                 }
             };
             let (out, err) = (&mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+            if word == "next" {
+                return match std::env::current_dir() {
+                    Ok(cwd) => ExitCode::from(collide_host::next_cli::run_with(
+                        &paths, rest, &cwd, out, err,
+                    )),
+                    Err(error) => {
+                        let _ = writeln!(
+                            err,
+                            "collide next: cannot read the working directory: {error}"
+                        );
+                        ExitCode::from(exit::FAILED)
+                    }
+                };
+            }
             if word == "view" {
                 let env = |name: &str| std::env::var(name).ok();
                 return ExitCode::from(collide_host::view_cli::run_with(

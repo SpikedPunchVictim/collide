@@ -51,6 +51,282 @@ pub enum SessionQueueStoreError {
     Store(StoreError),
 }
 
+/// What went wrong when updating a board's Up next list (ts-0469-gy).
+#[derive(Debug)]
+pub enum UpNextStoreError {
+    Invalid(String),
+    NotFound(String),
+    Conflict(String),
+    Store(StoreError),
+}
+
+/// Parameters for inserting a new entry into `up_next_entries` (ts-0469-gy).
+#[derive(Debug, Clone)]
+pub struct UpNextNewEntry {
+    pub board: String,
+    pub kind: collide_core::owner::UpNextKind,
+    pub label: Option<String>,
+    pub tasks: Vec<String>,
+    pub blocked_by: Vec<String>,
+    pub mode: Option<collide_core::owner::UpNextGroupMode>,
+    pub workflow: Option<String>,
+    pub added_by: collide_core::owner::UpNextAddedBy,
+    pub now_ms: u64,
+}
+
+fn up_next_added_by_str(v: collide_core::owner::UpNextAddedBy) -> &'static str {
+    use collide_core::owner::UpNextAddedBy;
+    match v {
+        UpNextAddedBy::Person => "person",
+        UpNextAddedBy::Autopilot => "autopilot",
+        UpNextAddedBy::Agent => "agent",
+    }
+}
+
+fn parse_up_next_added_by(s: &str) -> collide_core::owner::UpNextAddedBy {
+    use collide_core::owner::UpNextAddedBy;
+    match s {
+        "autopilot" => UpNextAddedBy::Autopilot,
+        "agent" => UpNextAddedBy::Agent,
+        _ => UpNextAddedBy::Person,
+    }
+}
+
+fn up_next_kind_str(v: collide_core::owner::UpNextKind) -> &'static str {
+    match v {
+        collide_core::owner::UpNextKind::Task => "task",
+        collide_core::owner::UpNextKind::Group => "group",
+    }
+}
+
+fn parse_up_next_kind(s: &str) -> collide_core::owner::UpNextKind {
+    if s == "group" {
+        collide_core::owner::UpNextKind::Group
+    } else {
+        collide_core::owner::UpNextKind::Task
+    }
+}
+
+fn up_next_mode_str(v: collide_core::owner::UpNextGroupMode) -> &'static str {
+    use collide_core::owner::UpNextGroupMode;
+    match v {
+        UpNextGroupMode::PerTask => "per_task",
+        UpNextGroupMode::Whole => "whole",
+        UpNextGroupMode::Tested => "tested",
+    }
+}
+
+fn parse_up_next_mode(s: &str) -> Option<collide_core::owner::UpNextGroupMode> {
+    use collide_core::owner::UpNextGroupMode;
+    match s {
+        "per_task" => Some(UpNextGroupMode::PerTask),
+        "whole" => Some(UpNextGroupMode::Whole),
+        "tested" => Some(UpNextGroupMode::Tested),
+        _ => None,
+    }
+}
+
+fn parse_up_next_status(s: &str) -> collide_core::owner::UpNextStatus {
+    use collide_core::owner::UpNextStatus;
+    match s {
+        "running" => UpNextStatus::Running,
+        "landed" => UpNextStatus::Landed,
+        "paused" => UpNextStatus::Paused,
+        "skipped" => UpNextStatus::Skipped,
+        _ => UpNextStatus::Pending,
+    }
+}
+
+fn read_up_next_entry_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<collide_core::owner::UpNextEntry> {
+    let seq: i64 = row.get(0)?;
+    let board: String = row.get(1)?;
+    let position: i64 = row.get(2)?;
+    let kind_raw: String = row.get(3)?;
+    let label: Option<String> = row.get(4)?;
+    let tasks_json: String = row.get(5)?;
+    let blocked_by_json: String = row.get(6)?;
+    let mode_raw: Option<String> = row.get(7)?;
+    let workflow: Option<String> = row.get(8)?;
+    let added_by_raw: String = row.get(9)?;
+    let status_raw: String = row.get(10)?;
+    let run_id: Option<String> = row.get(11)?;
+    let group_id: Option<String> = row.get(12)?;
+    let merge_commit: Option<String> = row.get(13)?;
+    let pause_reason: Option<String> = row.get(14)?;
+    let created_ms: i64 = row.get(15)?;
+    let updated_ms: i64 = row.get(16)?;
+    let tasks: Vec<String> = serde_json::from_str(&tasks_json).unwrap_or_default();
+    let blocked_by: Vec<String> = serde_json::from_str(&blocked_by_json).unwrap_or_default();
+    Ok(collide_core::owner::UpNextEntry {
+        id: format!("un-{seq}"),
+        board,
+        position: u32::try_from(position).unwrap_or(u32::MAX),
+        kind: parse_up_next_kind(&kind_raw),
+        label,
+        tasks,
+        blocked_by,
+        mode: mode_raw.as_deref().and_then(parse_up_next_mode),
+        workflow,
+        added_by: parse_up_next_added_by(&added_by_raw),
+        status: parse_up_next_status(&status_raw),
+        run_id,
+        group_id,
+        merge_commit,
+        pause_reason,
+        created_ms: u64::try_from(created_ms).unwrap_or(0),
+        updated_ms: u64::try_from(updated_ms).unwrap_or(0),
+    })
+}
+
+fn parse_up_next_seq_raw(id: &str) -> Result<i64, UpNextStoreError> {
+    let raw = id.trim();
+    let digits = raw.strip_prefix("un-").unwrap_or(raw);
+    digits
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| UpNextStoreError::Invalid(format!("`{raw}` is not a valid Up next entry id")))
+}
+
+fn ensure_up_next_list_row(conn: &Connection, board: &str, now: i64) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO up_next_lists (board, overlap, cap, updated_ms)
+         VALUES (?1, 0, 2, ?2)",
+        params![board, now],
+    )
+    .map_err(|e| sql_error("ensuring up_next_lists row", e))?;
+    Ok(())
+}
+
+fn read_up_next_entries(
+    conn: &Connection,
+    board: &str,
+) -> Result<Vec<collide_core::owner::UpNextEntry>, StoreError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT seq, board, position, kind, label, tasks_json, blocked_by_json, mode,
+                    workflow, added_by, status, run_id, group_id, merge_commit, pause_reason,
+                    created_ms, updated_ms
+             FROM up_next_entries
+             WHERE board = ?1
+             ORDER BY position ASC, seq ASC",
+        )
+        .map_err(|e| sql_error("preparing up_next entries query", e))?;
+    let rows = stmt
+        .query_map(params![board], read_up_next_entry_row)
+        .map_err(|e| sql_error("querying up_next entries", e))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| sql_error("reading up_next entry row", e))?);
+    }
+    Ok(out)
+}
+
+fn read_up_next_list(
+    conn: &Connection,
+    board: &str,
+) -> Result<collide_core::owner::UpNextList, StoreError> {
+    let meta: Option<(i64, i64, Option<String>, Option<String>, Option<String>, Option<i64>)> =
+        match conn.query_row(
+            "SELECT overlap, cap, paused_reason, paused_entry_id, paused_run, paused_since_ms
+             FROM up_next_lists WHERE board = ?1",
+            params![board],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        ) {
+            Ok(row) => Some(row),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(sql_error("reading up_next_lists row", e)),
+        };
+    let entries = read_up_next_entries(conn, board)?;
+    let (overlap, cap, paused_reason, paused_entry, paused_run, paused_since_ms) =
+        meta.unwrap_or((0, 2, None, None, None, None));
+    let paused = paused_reason.is_some();
+    Ok(collide_core::owner::UpNextList {
+        board: board.to_string(),
+        overlap: overlap != 0,
+        cap: u32::try_from(cap).unwrap_or(2).max(1),
+        paused,
+        paused_reason,
+        paused_entry,
+        paused_run,
+        paused_since_ms: paused_since_ms.and_then(|v| u64::try_from(v).ok()),
+        entries,
+    })
+}
+
+fn reindex_up_next_entries(
+    conn: &Connection,
+    entries: &[collide_core::owner::UpNextEntry],
+    now: i64,
+) -> Result<(), StoreError> {
+    for (idx, entry) in entries.iter().enumerate() {
+        let seq = parse_up_next_seq_raw(&entry.id).map_err(|e| match e {
+            UpNextStoreError::Store(s) => s,
+            UpNextStoreError::Invalid(m)
+            | UpNextStoreError::NotFound(m)
+            | UpNextStoreError::Conflict(m) => StoreError::Io {
+                context: "reindexing up_next entries".to_string(),
+                source: io::Error::new(io::ErrorKind::InvalidData, m),
+            },
+        })?;
+        conn.execute(
+            "UPDATE up_next_entries SET position = ?1, updated_ms = ?2 WHERE seq = ?3",
+            params![i64::try_from(idx).unwrap_or(i64::MAX), now, seq],
+        )
+        .map_err(|e| sql_error("reindexing up_next entry", e))?;
+    }
+    Ok(())
+}
+
+fn resolve_paused_entry_id(
+    list: &collide_core::owner::UpNextList,
+    target_seq: Option<i64>,
+) -> Result<Option<String>, UpNextStoreError> {
+    match target_seq {
+        Some(seq) => {
+            let id = format!("un-{seq}");
+            let Some(entry) = list.entries.iter().find(|e| e.id == id) else {
+                return Err(UpNextStoreError::NotFound(id));
+            };
+            if entry.status != collide_core::owner::UpNextStatus::Paused {
+                return Err(UpNextStoreError::Conflict(format!(
+                    "entry {id} is not paused"
+                )));
+            }
+            Ok(Some(id))
+        }
+        None => {
+            if let Some(id) = &list.paused_entry {
+                Ok(Some(id.clone()))
+            } else if let Some(entry) = list
+                .entries
+                .iter()
+                .find(|e| e.status == collide_core::owner::UpNextStatus::Paused)
+            {
+                Ok(Some(entry.id.clone()))
+            } else if list.paused {
+                Ok(None)
+            } else {
+                Err(UpNextStoreError::Conflict(format!(
+                    "Up next for board {} is not paused",
+                    list.board
+                )))
+            }
+        }
+    }
+}
+
 fn read_session_queue_row(
     row: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<collide_core::owner::SessionQueueEntry> {
@@ -111,7 +387,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 27] = [
+pub const MIGRATIONS: [Migration; 28] = [
     Migration {
         version: 1,
         name: "events",
@@ -284,7 +560,47 @@ pub const MIGRATIONS: [Migration; 27] = [
         name: "session_queue_entries",
         sql: SESSION_QUEUE_SQL,
     },
+    Migration {
+        version: 28,
+        name: "up_next_lists",
+        sql: UP_NEXT_SQL,
+    },
 ];
+
+/// Daemon-held per-board Up next lists (0.11, Up next; revision 21; ts-0469-gy).
+/// One list row per board plus ordered entries; both survive daemon restarts.
+const UP_NEXT_SQL: &str = "
+    CREATE TABLE up_next_lists (
+        board           TEXT PRIMARY KEY,
+        overlap         INTEGER NOT NULL DEFAULT 0,
+        cap             INTEGER NOT NULL DEFAULT 2,
+        paused_reason   TEXT,
+        paused_entry_id TEXT,
+        paused_run      TEXT,
+        paused_since_ms INTEGER,
+        updated_ms      INTEGER NOT NULL
+    );
+    CREATE TABLE up_next_entries (
+        seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+        board           TEXT NOT NULL,
+        position        INTEGER NOT NULL,
+        kind            TEXT NOT NULL,
+        label           TEXT,
+        tasks_json      TEXT NOT NULL,
+        blocked_by_json TEXT NOT NULL,
+        mode            TEXT,
+        workflow        TEXT,
+        added_by        TEXT NOT NULL,
+        status          TEXT NOT NULL,
+        run_id          TEXT,
+        group_id        TEXT,
+        merge_commit    TEXT,
+        pause_reason    TEXT,
+        created_ms      INTEGER NOT NULL,
+        updated_ms      INTEGER NOT NULL
+    );
+    CREATE INDEX up_next_entries_by_board ON up_next_entries (board, position, seq);
+";
 
 /// Daemon-held work queues for interactive sessions (0.11, Session queues; revision 35; ts-0463-jg).
 /// Entries belong to a single session and survive daemon restarts.
@@ -860,6 +1176,42 @@ impl Store {
             .collect()
     }
 
+    /// Returns the commit recorded by the newest succeeded `Integrate` step outcome for `run`, if any.
+    pub fn last_merge_commit(&self, run: &str) -> Result<Option<String>, StoreError> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare("SELECT seq, json FROM events ORDER BY seq DESC")
+            .map_err(|e| sql_error("preparing last merge commit query", e))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|e| sql_error("querying events for merge commit", e))?;
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| sql_error("reading event row for merge commit", e))?
+        {
+            let line: String = row
+                .get(1)
+                .map_err(|e| sql_error("reading event json for merge commit", e))?;
+            // Quick pre-filter before full JSON deserialization.
+            if !line.contains(run) || !line.contains("integrate") {
+                continue;
+            }
+            if let Ok(event) = serde_json::from_str::<Event>(&line)
+                && event.actor.run.as_deref() == Some(run)
+                && let EventBody::StepOutcome {
+                    kind: collide_core::events::StepKind::Integrate,
+                    result: collide_core::events::StepResult::Succeeded,
+                    detail,
+                    ..
+                } = event.body
+                && !detail.is_empty()
+            {
+                return Ok(Some(detail));
+            }
+        }
+        Ok(None)
+    }
+
     /// Records the decisions read from `log`, one of `run`'s egress logs, each with its line number.
     pub fn record_egress(
         &self,
@@ -1424,6 +1776,383 @@ impl Store {
             SessionQueueStoreError::Store(sql_error("committing session queue done", e))
         })?;
         Ok(entry)
+    }
+
+    /// Loads one board's Up next list, returning an empty default list if none has been written yet.
+    pub fn up_next_list(&self, board: &str) -> Result<collide_core::owner::UpNextList, StoreError> {
+        let conn = self.connect()?;
+        read_up_next_list(&conn, board)
+    }
+
+    /// Returns every board's Up next list that is currently paused (used to derive `QueueKind::UpNextPaused` items).
+    pub fn up_next_paused_lists(
+        &self,
+        board: Option<&str>,
+    ) -> Result<Vec<collide_core::owner::UpNextList>, StoreError> {
+        let conn = self.connect()?;
+        let boards: Vec<String> = match board {
+            Some(board) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT board FROM up_next_lists
+                         WHERE board = ?1 AND paused_reason IS NOT NULL",
+                    )
+                    .map_err(|e| sql_error("preparing paused up_next query", e))?;
+                stmt.query_map(params![board], |row| row.get(0))
+                    .map_err(|e| sql_error("querying paused up_next lists", e))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| sql_error("reading paused up_next board", e))?
+            }
+            None => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT board FROM up_next_lists
+                         WHERE paused_reason IS NOT NULL
+                         ORDER BY paused_since_ms ASC, board ASC",
+                    )
+                    .map_err(|e| sql_error("preparing paused up_next query", e))?;
+                stmt.query_map([], |row| row.get(0))
+                    .map_err(|e| sql_error("querying paused up_next lists", e))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| sql_error("reading paused up_next board", e))?
+            }
+        };
+        let mut out = Vec::with_capacity(boards.len());
+        for b in boards {
+            out.push(read_up_next_list(&conn, &b)?);
+        }
+        Ok(out)
+    }
+
+    /// Appends a new `pending` entry to `entry.board`'s Up next list.
+    pub fn up_next_add(
+        &self,
+        entry: &UpNextNewEntry,
+    ) -> Result<collide_core::owner::UpNextEntry, StoreError> {
+        let mut conn = self.connect()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sql_error("starting up_next add", e))?;
+        let now = i64::try_from(entry.now_ms).unwrap_or(i64::MAX);
+        ensure_up_next_list_row(&tx, &entry.board, now)?;
+        let next_pos: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM up_next_entries WHERE board = ?1",
+                params![entry.board],
+                |row| row.get(0),
+            )
+            .map_err(|e| sql_error("reading up_next position", e))?;
+        let tasks_json = serde_json::to_string(&entry.tasks).unwrap_or_else(|_| "[]".to_string());
+        let blocked_by_json =
+            serde_json::to_string(&entry.blocked_by).unwrap_or_else(|_| "[]".to_string());
+        let mode = entry.mode.map(up_next_mode_str);
+        tx.execute(
+            "INSERT INTO up_next_entries
+             (board, position, kind, label, tasks_json, blocked_by_json, mode, workflow, added_by,
+              status, created_ms, updated_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pending', ?10, ?10)",
+            params![
+                entry.board,
+                next_pos,
+                up_next_kind_str(entry.kind),
+                entry.label,
+                tasks_json,
+                blocked_by_json,
+                mode,
+                entry.workflow,
+                up_next_added_by_str(entry.added_by),
+                now
+            ],
+        )
+        .map_err(|e| sql_error("inserting up_next entry", e))?;
+        let seq = tx.last_insert_rowid();
+        let inserted = tx
+            .query_row(
+                "SELECT seq, board, position, kind, label, tasks_json, blocked_by_json, mode,
+                        workflow, added_by, status, run_id, group_id, merge_commit, pause_reason,
+                        created_ms, updated_ms
+                 FROM up_next_entries WHERE seq = ?1",
+                params![seq],
+                read_up_next_entry_row,
+            )
+            .map_err(|e| sql_error("reading inserted up_next entry", e))?;
+        tx.commit()
+            .map_err(|e| sql_error("committing up_next add", e))?;
+        Ok(inserted)
+    }
+
+    /// Reorders a `pending` entry on `board` to 0-based `target_position`.
+    pub fn up_next_move(
+        &self,
+        board: &str,
+        seq: i64,
+        target_position: usize,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::UpNextList, UpNextStoreError> {
+        let mut conn = self.connect().map_err(UpNextStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| UpNextStoreError::Store(sql_error("starting up_next move", e)))?;
+        let mut entries = read_up_next_entries(&tx, board).map_err(UpNextStoreError::Store)?;
+        let id = format!("un-{seq}");
+        let Some(from_idx) = entries.iter().position(|e| e.id == id) else {
+            return Err(UpNextStoreError::NotFound(id));
+        };
+        if entries[from_idx].status != collide_core::owner::UpNextStatus::Pending {
+            return Err(UpNextStoreError::Conflict(format!(
+                "entry {id} has already started and cannot be moved"
+            )));
+        }
+        let item = entries.remove(from_idx);
+        let to_idx = target_position.min(entries.len());
+        entries.insert(to_idx, item);
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        reindex_up_next_entries(&tx, &entries, now).map_err(UpNextStoreError::Store)?;
+        let list = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        tx.commit()
+            .map_err(|e| UpNextStoreError::Store(sql_error("committing up_next move", e)))?;
+        Ok(list)
+    }
+
+    /// Removes a `pending` or `paused` entry from `board`. Removing the paused entry clears the list's pause state.
+    pub fn up_next_remove(
+        &self,
+        board: &str,
+        seq: i64,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::UpNextList, UpNextStoreError> {
+        let mut conn = self.connect().map_err(UpNextStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| UpNextStoreError::Store(sql_error("starting up_next remove", e)))?;
+        let mut entries = read_up_next_entries(&tx, board).map_err(UpNextStoreError::Store)?;
+        let id = format!("un-{seq}");
+        let Some(idx) = entries.iter().position(|e| e.id == id) else {
+            return Err(UpNextStoreError::NotFound(id));
+        };
+        match entries[idx].status {
+            collide_core::owner::UpNextStatus::Pending
+            | collide_core::owner::UpNextStatus::Paused => {}
+            _ => {
+                return Err(UpNextStoreError::Conflict(format!(
+                    "entry {id} cannot be removed after it has started"
+                )));
+            }
+        }
+        tx.execute(
+            "DELETE FROM up_next_entries WHERE seq = ?1 AND board = ?2",
+            params![seq, board],
+        )
+        .map_err(|e| UpNextStoreError::Store(sql_error("deleting up_next entry", e)))?;
+        entries.remove(idx);
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        reindex_up_next_entries(&tx, &entries, now).map_err(UpNextStoreError::Store)?;
+        tx.execute(
+            "UPDATE up_next_lists
+             SET paused_reason = NULL, paused_entry_id = NULL, paused_run = NULL,
+                 paused_since_ms = NULL, updated_ms = ?1
+             WHERE board = ?2 AND paused_entry_id = ?3",
+            params![now, board, id],
+        )
+        .map_err(|e| UpNextStoreError::Store(sql_error("clearing up_next pause on remove", e)))?;
+        let list = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        tx.commit()
+            .map_err(|e| UpNextStoreError::Store(sql_error("committing up_next remove", e)))?;
+        Ok(list)
+    }
+
+    /// Updates `overlap` and/or `cap` for `board`'s Up next list.
+    pub fn up_next_set_options(
+        &self,
+        board: &str,
+        overlap: Option<bool>,
+        cap: Option<u32>,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::UpNextList, UpNextStoreError> {
+        if cap == Some(0) {
+            return Err(UpNextStoreError::Invalid(
+                "the concurrency cap must be at least 1".to_string(),
+            ));
+        }
+        let mut conn = self.connect().map_err(UpNextStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| UpNextStoreError::Store(sql_error("starting up_next set_options", e)))?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        ensure_up_next_list_row(&tx, board, now).map_err(UpNextStoreError::Store)?;
+        if let Some(overlap) = overlap {
+            tx.execute(
+                "UPDATE up_next_lists SET overlap = ?1, updated_ms = ?2 WHERE board = ?3",
+                params![i64::from(overlap), now, board],
+            )
+            .map_err(|e| UpNextStoreError::Store(sql_error("updating up_next overlap", e)))?;
+        }
+        if let Some(cap) = cap {
+            tx.execute(
+                "UPDATE up_next_lists SET cap = ?1, updated_ms = ?2 WHERE board = ?3",
+                params![i64::from(cap), now, board],
+            )
+            .map_err(|e| UpNextStoreError::Store(sql_error("updating up_next cap", e)))?;
+        }
+        let list = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        tx.commit()
+            .map_err(|e| UpNextStoreError::Store(sql_error("committing up_next set_options", e)))?;
+        Ok(list)
+    }
+
+    /// Marks an entry as `running` with either `run_id` or `group_id`.
+    pub fn up_next_mark_running(
+        &self,
+        board: &str,
+        seq: i64,
+        run_id: Option<&str>,
+        group_id: Option<&str>,
+        now_ms: u64,
+    ) -> Result<(), StoreError> {
+        let conn = self.connect()?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        conn.execute(
+            "UPDATE up_next_entries
+             SET status = 'running', run_id = ?1, group_id = ?2, pause_reason = NULL, updated_ms = ?3
+             WHERE seq = ?4 AND board = ?5",
+            params![run_id, group_id, now, seq, board],
+        )
+        .map_err(|e| sql_error("marking up_next entry running", e))?;
+        Ok(())
+    }
+
+    /// Marks an entry as `landed` with its optional `merge_commit`.
+    pub fn up_next_mark_landed(
+        &self,
+        board: &str,
+        seq: i64,
+        merge_commit: Option<&str>,
+        now_ms: u64,
+    ) -> Result<(), StoreError> {
+        let conn = self.connect()?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        conn.execute(
+            "UPDATE up_next_entries
+             SET status = 'landed', merge_commit = ?1, pause_reason = NULL, updated_ms = ?2
+             WHERE seq = ?3 AND board = ?4",
+            params![merge_commit, now, seq, board],
+        )
+        .map_err(|e| sql_error("marking up_next entry landed", e))?;
+        Ok(())
+    }
+
+    /// Marks an entry as `paused` and pauses the board's Up next list until the person resumes, skips, or removes it.
+    pub fn up_next_pause(
+        &self,
+        board: &str,
+        seq: i64,
+        reason: &str,
+        run_id: Option<&str>,
+        now_ms: u64,
+    ) -> Result<(), StoreError> {
+        let mut conn = self.connect()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sql_error("starting up_next pause", e))?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        ensure_up_next_list_row(&tx, board, now)?;
+        let id = format!("un-{seq}");
+        tx.execute(
+            "UPDATE up_next_entries
+             SET status = 'paused', pause_reason = ?1, updated_ms = ?2
+             WHERE seq = ?3 AND board = ?4",
+            params![reason, now, seq, board],
+        )
+        .map_err(|e| sql_error("marking up_next entry paused", e))?;
+        tx.execute(
+            "UPDATE up_next_lists
+             SET paused_reason = ?1, paused_entry_id = ?2, paused_run = ?3,
+                 paused_since_ms = ?4, updated_ms = ?4
+             WHERE board = ?5",
+            params![reason, id, run_id, now, board],
+        )
+        .map_err(|e| sql_error("pausing up_next list", e))?;
+        tx.commit()
+            .map_err(|e| sql_error("committing up_next pause", e))?;
+        Ok(())
+    }
+
+    /// Resumes a paused Up next list by clearing the pause and resetting the paused entry to `pending`.
+    pub fn up_next_resume(
+        &self,
+        board: &str,
+        target_seq: Option<i64>,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::UpNextList, UpNextStoreError> {
+        let mut conn = self.connect().map_err(UpNextStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| UpNextStoreError::Store(sql_error("starting up_next resume", e)))?;
+        let list = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        let entry_id = resolve_paused_entry_id(&list, target_seq)?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        if let Some(id) = &entry_id
+            && let Ok(seq) = parse_up_next_seq_raw(id)
+        {
+            tx.execute(
+                "UPDATE up_next_entries
+                 SET status = 'pending', run_id = NULL, group_id = NULL, pause_reason = NULL, updated_ms = ?1
+                 WHERE seq = ?2 AND board = ?3",
+                params![now, seq, board],
+            )
+            .map_err(|e| UpNextStoreError::Store(sql_error("resetting paused up_next entry", e)))?;
+        }
+        tx.execute(
+            "UPDATE up_next_lists
+             SET paused_reason = NULL, paused_entry_id = NULL, paused_run = NULL,
+                 paused_since_ms = NULL, updated_ms = ?1
+             WHERE board = ?2",
+            params![now, board],
+        )
+        .map_err(|e| UpNextStoreError::Store(sql_error("clearing up_next pause", e)))?;
+        let updated = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        tx.commit()
+            .map_err(|e| UpNextStoreError::Store(sql_error("committing up_next resume", e)))?;
+        Ok(updated)
+    }
+
+    /// Skips the paused entry and clears the pause so later entries can proceed.
+    pub fn up_next_skip(
+        &self,
+        board: &str,
+        target_seq: Option<i64>,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::UpNextList, UpNextStoreError> {
+        let mut conn = self.connect().map_err(UpNextStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| UpNextStoreError::Store(sql_error("starting up_next skip", e)))?;
+        let list = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        let entry_id = resolve_paused_entry_id(&list, target_seq)?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        if let Some(id) = &entry_id
+            && let Ok(seq) = parse_up_next_seq_raw(id)
+        {
+            tx.execute(
+                "UPDATE up_next_entries
+                 SET status = 'skipped', pause_reason = NULL, updated_ms = ?1
+                 WHERE seq = ?2 AND board = ?3",
+                params![now, seq, board],
+            )
+            .map_err(|e| UpNextStoreError::Store(sql_error("skipping paused up_next entry", e)))?;
+        }
+        tx.execute(
+            "UPDATE up_next_lists
+             SET paused_reason = NULL, paused_entry_id = NULL, paused_run = NULL,
+                 paused_since_ms = NULL, updated_ms = ?1
+             WHERE board = ?2",
+            params![now, board],
+        )
+        .map_err(|e| UpNextStoreError::Store(sql_error("clearing up_next pause on skip", e)))?;
+        let updated = read_up_next_list(&tx, board).map_err(UpNextStoreError::Store)?;
+        tx.commit()
+            .map_err(|e| UpNextStoreError::Store(sql_error("committing up_next skip", e)))?;
+        Ok(updated)
     }
 
     /// Stores a question a run asked a person (0.8, Question; ts-0391-ep). Every ask inserts its own row so

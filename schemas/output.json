@@ -11432,6 +11432,11 @@
           "const": "questions_keep",
           "description": "A source whose pack declares `questions: ask` with no value in the user's or repo's settings yet: one item per\nboard and source, answered with `notes`, `items`, `local`, or `none` (0.7, 0.8; ts-0392-wd).",
           "type": "string"
+        },
+        {
+          "const": "up_next_paused",
+          "description": "A board's Up next list paused because a run failed, was stopped, or was refused (0.11, Up next; revision 21;\nts-0469-gy). Answered with `resume`, `proceed` (skip), or `discard` (remove).",
+          "type": "string"
         }
       ]
     },
@@ -18424,6 +18429,424 @@
       ],
       "type": "object"
     },
+    "UpNextAddParams": {
+      "additionalProperties": false,
+      "description": "`up_next.add` params (0.11, Up next; ts-0469-gy). The daemon records who added the entry from the connection.",
+      "properties": {
+        "blocked_by": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "board": {
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpNextKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpNextGroupMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tasks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workflow": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board",
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "UpNextAddedBy": {
+      "description": "Who added an entry to a board's Up next list (0.11, Up next; revision 25; ts-0469-gy).",
+      "enum": [
+        "person",
+        "autopilot",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "UpNextAdvanceParams": {
+      "additionalProperties": false,
+      "description": "`up_next.advance` params (0.11, Up next; ts-0469-gy): reconciles running entries and starts ready ones.",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "UpNextEntry": {
+      "additionalProperties": false,
+      "description": "One entry in a board's daemon-held Up next list (0.11, Up next; revision 21; ts-0469-gy).",
+      "properties": {
+        "added_by": {
+          "$ref": "#/$defs/UpNextAddedBy"
+        },
+        "blocked_by": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "board": {
+          "type": "string"
+        },
+        "created_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "group_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/UpNextKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merge_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpNextGroupMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pause_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/UpNextStatus"
+        },
+        "tasks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "updated_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workflow": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "board",
+        "position",
+        "kind",
+        "tasks",
+        "added_by",
+        "status",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "UpNextEntryResult": {
+      "additionalProperties": false,
+      "description": "Result for `up_next.add`.",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/UpNextEntry"
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "type": "object"
+    },
+    "UpNextGroupMode": {
+      "description": "How a group entry in Up next runs (0.11, Up next; revision 25; ts-0469-gy).",
+      "enum": [
+        "per_task",
+        "whole",
+        "tested"
+      ],
+      "type": "string"
+    },
+    "UpNextKind": {
+      "description": "Whether an Up next entry is a single task or a group of tasks (0.11, Up next; ts-0469-gy).",
+      "enum": [
+        "task",
+        "group"
+      ],
+      "type": "string"
+    },
+    "UpNextList": {
+      "additionalProperties": false,
+      "description": "Full state of one board's Up next list (0.11, Up next; ts-0469-gy).",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "cap": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/UpNextEntry"
+          },
+          "type": "array"
+        },
+        "overlap": {
+          "type": "boolean"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "paused_entry": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paused_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paused_run": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paused_since_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board",
+        "overlap",
+        "cap",
+        "paused",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "UpNextListParams": {
+      "additionalProperties": false,
+      "description": "`up_next.list` params (0.11, Up next; ts-0469-gy).",
+      "properties": {
+        "board": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "UpNextListResult": {
+      "additionalProperties": false,
+      "description": "Result for `up_next.list`, `up_next.move`, `up_next.remove`, `up_next.set_options`, `up_next.resume`,\n`up_next.skip`, and `up_next.advance`.",
+      "properties": {
+        "list": {
+          "$ref": "#/$defs/UpNextList"
+        }
+      },
+      "required": [
+        "list"
+      ],
+      "type": "object"
+    },
+    "UpNextMoveParams": {
+      "additionalProperties": false,
+      "description": "`up_next.move` params (0.11, Up next; ts-0469-gy): moves a pending entry to 0-based `position`.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "position": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "board",
+        "id",
+        "position"
+      ],
+      "type": "object"
+    },
+    "UpNextRemoveParams": {
+      "additionalProperties": false,
+      "description": "`up_next.remove` params (0.11, Up next; ts-0469-gy). Removes a pending or paused entry.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "board",
+        "id"
+      ],
+      "type": "object"
+    },
+    "UpNextResumeParams": {
+      "additionalProperties": false,
+      "description": "`up_next.resume` params (0.11, Up next; ts-0469-gy): clears the pause and puts the paused entry back to pending.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "UpNextSetOptionsParams": {
+      "additionalProperties": false,
+      "description": "`up_next.set_options` params (0.11, Up next; ts-0469-gy): toggles independent entry overlap and/or sets the cap.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "cap": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "overlap": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "UpNextSkipParams": {
+      "additionalProperties": false,
+      "description": "`up_next.skip` params (0.11, Up next; ts-0469-gy): clears the pause and marks the paused entry skipped.",
+      "properties": {
+        "board": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "board"
+      ],
+      "type": "object"
+    },
+    "UpNextStatus": {
+      "description": "Current state of one Up next entry (0.11, Up next; ts-0469-gy).",
+      "enum": [
+        "pending",
+        "running",
+        "landed",
+        "paused",
+        "skipped"
+      ],
+      "type": "string"
+    },
     "Usage": {
       "additionalProperties": false,
       "description": "What an agent spent (0.3, Usage). Every number is an `Option`: a figure the agent did not report is `None`, never\n0, and is left out of the JSON. `cache_write_1h` and `cache_write_5m` split `cache_write` by tier, where the tool\nreports the tiers (capability `usage_report.cache_write_tiers`). `model_time_ms` is the time the model call or calls\ntook, when the agent reports it (0.13: a turn's is a difference of a running total).",
@@ -20938,6 +21361,36 @@
     },
     "UiToolsTokenResult": {
       "$ref": "#/$defs/UiToolsTokenResult"
+    },
+    "UpNextAddParams": {
+      "$ref": "#/$defs/UpNextAddParams"
+    },
+    "UpNextAdvanceParams": {
+      "$ref": "#/$defs/UpNextAdvanceParams"
+    },
+    "UpNextEntryResult": {
+      "$ref": "#/$defs/UpNextEntryResult"
+    },
+    "UpNextListParams": {
+      "$ref": "#/$defs/UpNextListParams"
+    },
+    "UpNextListResult": {
+      "$ref": "#/$defs/UpNextListResult"
+    },
+    "UpNextMoveParams": {
+      "$ref": "#/$defs/UpNextMoveParams"
+    },
+    "UpNextRemoveParams": {
+      "$ref": "#/$defs/UpNextRemoveParams"
+    },
+    "UpNextResumeParams": {
+      "$ref": "#/$defs/UpNextResumeParams"
+    },
+    "UpNextSetOptionsParams": {
+      "$ref": "#/$defs/UpNextSetOptionsParams"
+    },
+    "UpNextSkipParams": {
+      "$ref": "#/$defs/UpNextSkipParams"
     },
     "Usage": {
       "$ref": "#/$defs/Usage"

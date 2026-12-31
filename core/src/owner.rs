@@ -435,6 +435,7 @@ pub enum Family {
     Desk,
     Queue,
     SessionQueue,
+    UpNext,
     Workspace,
     Config,
 }
@@ -449,6 +450,7 @@ impl Family {
             Family::Desk => "desk",
             Family::Queue => "queue",
             Family::SessionQueue => "session_queue",
+            Family::UpNext => "up_next",
             Family::Workspace => "workspace",
             Family::Config => "config",
         }
@@ -817,6 +819,30 @@ methods! {
     SessionQueueList, "session_queue.list", SessionQueue,
         "collide queue list, 0.11, Session queues: list entries in the caller's own interactive session queue",
         SessionQueueListParams, SessionQueueListResult;
+    UpNextAdd, "up_next.add", UpNext,
+        "collide next add, 0.11, Up next: append a task or group entry to a board's Up next list",
+        UpNextAddParams, UpNextEntryResult;
+    UpNextList, "up_next.list", UpNext,
+        "collide next list, 0.11, Up next: read a board's Up next list and pause state",
+        UpNextListParams, UpNextListResult;
+    UpNextMove, "up_next.move", UpNext,
+        "collide next move, 0.11, Up next: move a pending entry to a new position",
+        UpNextMoveParams, UpNextListResult;
+    UpNextRemove, "up_next.remove", UpNext,
+        "collide next remove, 0.11, Up next: remove a pending or paused entry from a board's Up next list",
+        UpNextRemoveParams, UpNextListResult;
+    UpNextSetOptions, "up_next.set_options", UpNext,
+        "collide next options, 0.11, Up next: set overlap and concurrency cap for a board's Up next list",
+        UpNextSetOptionsParams, UpNextListResult;
+    UpNextResume, "up_next.resume", UpNext,
+        "collide next resume, 0.11, Up next: resume a paused Up next list",
+        UpNextResumeParams, UpNextListResult;
+    UpNextSkip, "up_next.skip", UpNext,
+        "collide next skip, 0.11, Up next: skip the paused entry and clear the pause",
+        UpNextSkipParams, UpNextListResult;
+    UpNextAdvance, "up_next.advance", UpNext,
+        "collide next advance, 0.11, Up next: reconcile running entries and start ready ones",
+        UpNextAdvanceParams, UpNextListResult;
     WorkspaceList, "workspace.list", Workspace,
         "0.8, Workspace: the checkouts, with what holds each",
         WorkspaceListParams, WorkspaceListResult;

@@ -65,6 +65,9 @@ pub enum QueueKind {
     /// A source whose pack declares `questions: ask` with no value in the user's or repo's settings yet: one item per
     /// board and source, answered with `notes`, `items`, `local`, or `none` (0.7, 0.8; ts-0392-wd).
     QuestionsKeep,
+    /// A board's Up next list paused because a run failed, was stopped, or was refused (0.11, Up next; revision 21;
+    /// ts-0469-gy). Answered with `resume`, `proceed` (skip), or `discard` (remove).
+    UpNextPaused,
 }
 
 /// What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
@@ -387,4 +390,184 @@ pub struct SessionQueueNextResult {
 pub struct SessionQueueListResult {
     pub session: String,
     pub entries: Vec<SessionQueueEntry>,
+}
+
+/// Who added an entry to a board's Up next list (0.11, Up next; revision 25; ts-0469-gy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UpNextAddedBy {
+    Person,
+    Autopilot,
+    Agent,
+}
+
+/// Whether an Up next entry is a single task or a group of tasks (0.11, Up next; ts-0469-gy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UpNextKind {
+    Task,
+    Group,
+}
+
+/// How a group entry in Up next runs (0.11, Up next; revision 25; ts-0469-gy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UpNextGroupMode {
+    PerTask,
+    Whole,
+    Tested,
+}
+
+/// Current state of one Up next entry (0.11, Up next; ts-0469-gy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UpNextStatus {
+    Pending,
+    Running,
+    Landed,
+    Paused,
+    Skipped,
+}
+
+/// One entry in a board's daemon-held Up next list (0.11, Up next; revision 21; ts-0469-gy).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextEntry {
+    pub id: String,
+    pub board: String,
+    pub position: u32,
+    pub kind: UpNextKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub tasks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<UpNextGroupMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    pub added_by: UpNextAddedBy,
+    pub status: UpNextStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_reason: Option<String>,
+    pub created_ms: u64,
+    pub updated_ms: u64,
+}
+
+/// Full state of one board's Up next list (0.11, Up next; ts-0469-gy).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextList {
+    pub board: String,
+    pub overlap: bool,
+    pub cap: u32,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_since_ms: Option<u64>,
+    pub entries: Vec<UpNextEntry>,
+}
+
+/// `up_next.add` params (0.11, Up next; ts-0469-gy). The daemon records who added the entry from the connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextAddParams {
+    pub board: String,
+    pub tasks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<UpNextKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<UpNextGroupMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+}
+
+/// `up_next.list` params (0.11, Up next; ts-0469-gy).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextListParams {
+    pub board: String,
+}
+
+/// `up_next.move` params (0.11, Up next; ts-0469-gy): moves a pending entry to 0-based `position`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextMoveParams {
+    pub board: String,
+    pub id: String,
+    pub position: u32,
+}
+
+/// `up_next.remove` params (0.11, Up next; ts-0469-gy). Removes a pending or paused entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextRemoveParams {
+    pub board: String,
+    pub id: String,
+}
+
+/// `up_next.set_options` params (0.11, Up next; ts-0469-gy): toggles independent entry overlap and/or sets the cap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextSetOptionsParams {
+    pub board: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<u32>,
+}
+
+/// `up_next.resume` params (0.11, Up next; ts-0469-gy): clears the pause and puts the paused entry back to pending.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextResumeParams {
+    pub board: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// `up_next.skip` params (0.11, Up next; ts-0469-gy): clears the pause and marks the paused entry skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextSkipParams {
+    pub board: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// `up_next.advance` params (0.11, Up next; ts-0469-gy): reconciles running entries and starts ready ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextAdvanceParams {
+    pub board: String,
+}
+
+/// Result for `up_next.add`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextEntryResult {
+    pub entry: UpNextEntry,
+}
+
+/// Result for `up_next.list`, `up_next.move`, `up_next.remove`, `up_next.set_options`, `up_next.resume`,
+/// `up_next.skip`, and `up_next.advance`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpNextListResult {
+    pub list: UpNextList,
 }

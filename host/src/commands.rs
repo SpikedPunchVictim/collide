@@ -57,7 +57,7 @@ pub struct Command {
 }
 
 /// The tree, in the order `collide --help` lists it.
-pub const COMMANDS: [Command; 21] = [
+pub const COMMANDS: [Command; 22] = [
     Command {
         name: "run",
         summary: "start one agent phase on a task, in a new worktree, and record it",
@@ -86,6 +86,11 @@ pub const COMMANDS: [Command; 21] = [
     Command {
         name: "queue",
         summary: "list what waits for a person, or manage the caller's interactive session queue (`add`, `next`, `done`, `list`)",
+        build: Build::Built,
+    },
+    Command {
+        name: "next",
+        summary: "manage a board's Up next list (`add`, `list`, `move`, `remove`, `resume`, `skip`, `options`, `advance`)",
         build: Build::Built,
     },
     Command {
@@ -307,7 +312,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "run", "stop", "runs", "start", "accept", "queue", "view", "desk", "call", "tasks",
+                "run", "stop", "runs", "start", "accept", "queue", "next", "view", "desk", "call", "tasks",
                 "task", "schema", "report", "config", "pack", "init", "trust", "board", "disk",
                 "sections", "guide"
             ]
@@ -318,7 +323,7 @@ mod tests {
     fn the_built_commands_are_not_run_as_stubs() {
         for name in [
             "run", "stop", "tasks", "task", "schema", "report", "sections", "config", "pack",
-            "init", "trust", "board", "disk", "guide", "runs", "start", "accept", "queue", "view",
+            "init", "trust", "board", "disk", "guide", "runs", "start", "accept", "queue", "next", "view",
             "desk", "call", "nonsense",
         ] {
             assert_eq!(execute_stub(name, &[]), None, "{name}");
