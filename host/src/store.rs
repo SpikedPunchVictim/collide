@@ -42,6 +42,43 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// What went wrong when advancing or completing a session queue entry (ts-0463-jg).
+#[derive(Debug)]
+pub enum SessionQueueStoreError {
+    AlreadyInProgress(String),
+    NotFound(String),
+    NoneInProgress,
+    Store(StoreError),
+}
+
+fn read_session_queue_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<collide_core::owner::SessionQueueEntry> {
+    let seq: i64 = row.get(0)?;
+    let session: String = row.get(1)?;
+    let position: i64 = row.get(2)?;
+    let task: Option<String> = row.get(3)?;
+    let text: String = row.get(4)?;
+    let status_raw: String = row.get(5)?;
+    let created_ms: i64 = row.get(6)?;
+    let updated_ms: i64 = row.get(7)?;
+    let status = match status_raw.as_str() {
+        "in_progress" => collide_core::owner::SessionQueueStatus::InProgress,
+        "done" => collide_core::owner::SessionQueueStatus::Done,
+        _ => collide_core::owner::SessionQueueStatus::Queued,
+    };
+    Ok(collide_core::owner::SessionQueueEntry {
+        id: format!("sq-{seq}"),
+        session,
+        position: u32::try_from(position).unwrap_or(u32::MAX),
+        task,
+        text,
+        status,
+        created_ms: u64::try_from(created_ms).unwrap_or(0),
+        updated_ms: u64::try_from(updated_ms).unwrap_or(0),
+    })
+}
+
 /// The database file in the store's folder. Its WAL files are this name with `-wal` and `-shm` added.
 pub const DB_FILE: &str = "store.db";
 
@@ -74,7 +111,7 @@ pub struct Migration {
 /// written with, and `line` is its JSON. `run_warnings` holds what a run did that the person should look at
 /// (ts-0104-gx): one JSON row for each warning, in the order they were written. `queue_items.payload` holds what a
 /// queued write needs to be applied later (ts-0114-hr), so the item and its write are one row.
-pub const MIGRATIONS: [Migration; 26] = [
+pub const MIGRATIONS: [Migration; 27] = [
     Migration {
         version: 1,
         name: "events",
@@ -242,7 +279,28 @@ pub const MIGRATIONS: [Migration; 26] = [
         name: "run_questions_kept",
         sql: "ALTER TABLE run_questions ADD COLUMN kept_ms INTEGER",
     },
+    Migration {
+        version: 27,
+        name: "session_queue_entries",
+        sql: SESSION_QUEUE_SQL,
+    },
 ];
+
+/// Daemon-held work queues for interactive sessions (0.11, Session queues; revision 35; ts-0463-jg).
+/// Entries belong to a single session and survive daemon restarts.
+const SESSION_QUEUE_SQL: &str = "
+    CREATE TABLE session_queue_entries (
+        seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+        session    TEXT NOT NULL,
+        position   INTEGER NOT NULL,
+        task       TEXT,
+        text       TEXT NOT NULL,
+        status     TEXT NOT NULL,
+        created_ms INTEGER NOT NULL,
+        updated_ms INTEGER NOT NULL
+    );
+    CREATE INDEX session_queue_by_session ON session_queue_entries (session, position, seq);
+";
 
 /// Imported past Claude sessions used as a baseline (0.13, ts-0447-mw). Their figures live in the existing metrics
 /// tables under `run`; no row is written to `runs`, so Collide run lists and `run.usage` totals stay separate.
@@ -1141,6 +1199,231 @@ impl Store {
             "SELECT id, json FROM queue_items ORDER BY rowid",
             "reading the queue items",
         )
+    }
+
+    /// Appends an entry to an interactive session's queue with status `queued` (0.11, Session queues; ts-0463-jg).
+    pub fn session_queue_add(
+        &self,
+        session: &str,
+        task: Option<&str>,
+        text: &str,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::SessionQueueEntry, StoreError> {
+        let mut conn = self.connect()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sql_error("starting session queue add", e))?;
+        let next_pos: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM session_queue_entries WHERE session = ?1",
+                params![session],
+                |row| row.get(0),
+            )
+            .map_err(|e| sql_error("reading session queue position", e))?;
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        tx.execute(
+            "INSERT INTO session_queue_entries (session, position, task, text, status, created_ms, updated_ms)
+             VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?5)",
+            params![session, next_pos, task, text, now],
+        )
+        .map_err(|e| sql_error("inserting session queue entry", e))?;
+        let seq = tx.last_insert_rowid();
+        tx.commit()
+            .map_err(|e| sql_error("committing session queue add", e))?;
+        Ok(collide_core::owner::SessionQueueEntry {
+            id: format!("sq-{seq}"),
+            session: session.to_string(),
+            position: u32::try_from(next_pos).unwrap_or(u32::MAX),
+            task: task.map(str::to_string),
+            text: text.to_string(),
+            status: collide_core::owner::SessionQueueStatus::Queued,
+            created_ms: now_ms,
+            updated_ms: now_ms,
+        })
+    }
+
+    /// Lists every entry of `session` in queue order.
+    pub fn session_queue_list(
+        &self,
+        session: &str,
+    ) -> Result<Vec<collide_core::owner::SessionQueueEntry>, StoreError> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT seq, session, position, task, text, status, created_ms, updated_ms
+                 FROM session_queue_entries
+                 WHERE session = ?1
+                 ORDER BY position ASC, seq ASC",
+            )
+            .map_err(|e| sql_error("preparing session queue list", e))?;
+        let rows = stmt
+            .query_map(params![session], read_session_queue_row)
+            .map_err(|e| sql_error("querying session queue list", e))?;
+        let mut entries = Vec::new();
+        for row in rows {
+            entries.push(row.map_err(|e| sql_error("reading session queue row", e))?);
+        }
+        Ok(entries)
+    }
+
+    /// Marks the first `queued` entry of `session` as `in_progress`, enforcing at most one `in_progress` entry per
+    /// session inside a single transaction. Returns `Err(SessionQueueError::AlreadyInProgress(id))` if one is already
+    /// in progress, or `Ok(None)` when the queue has no queued entry.
+    pub fn session_queue_next(
+        &self,
+        session: &str,
+        now_ms: u64,
+    ) -> Result<Option<collide_core::owner::SessionQueueEntry>, SessionQueueStoreError> {
+        let mut conn = self.connect().map_err(SessionQueueStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| {
+                SessionQueueStoreError::Store(sql_error("starting session queue next", e))
+            })?;
+        let active: Option<i64> = match tx.query_row(
+            "SELECT seq FROM session_queue_entries
+             WHERE session = ?1 AND status = 'in_progress'
+             ORDER BY position ASC, seq ASC
+             LIMIT 1",
+            params![session],
+            |row| row.get(0),
+        ) {
+            Ok(seq) => Some(seq),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => {
+                return Err(SessionQueueStoreError::Store(sql_error(
+                    "checking active session queue entry",
+                    e,
+                )));
+            }
+        };
+        if let Some(seq) = active {
+            return Err(SessionQueueStoreError::AlreadyInProgress(format!(
+                "sq-{seq}"
+            )));
+        }
+        let next_seq: Option<i64> = match tx.query_row(
+            "SELECT seq FROM session_queue_entries
+             WHERE session = ?1 AND status = 'queued'
+             ORDER BY position ASC, seq ASC
+             LIMIT 1",
+            params![session],
+            |row| row.get(0),
+        ) {
+            Ok(seq) => Some(seq),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => {
+                return Err(SessionQueueStoreError::Store(sql_error(
+                    "reading next queued session queue entry",
+                    e,
+                )));
+            }
+        };
+        let Some(seq) = next_seq else {
+            return Ok(None);
+        };
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        tx.execute(
+            "UPDATE session_queue_entries SET status = 'in_progress', updated_ms = ?1
+             WHERE seq = ?2 AND session = ?3",
+            params![now, seq, session],
+        )
+        .map_err(|e| {
+            SessionQueueStoreError::Store(sql_error("updating session queue entry", e))
+        })?;
+        let entry = tx
+            .query_row(
+                "SELECT seq, session, position, task, text, status, created_ms, updated_ms
+                 FROM session_queue_entries
+                 WHERE seq = ?1 AND session = ?2",
+                params![seq, session],
+                read_session_queue_row,
+            )
+            .map_err(|e| {
+                SessionQueueStoreError::Store(sql_error("reading updated session queue entry", e))
+            })?;
+        tx.commit().map_err(|e| {
+            SessionQueueStoreError::Store(sql_error("committing session queue next", e))
+        })?;
+        Ok(Some(entry))
+    }
+
+    /// Marks an entry of `session` as `done` without touching any task status.
+    /// Scoped strictly by `session`: an entry id belonging to another session yields `NotFound`.
+    pub fn session_queue_done(
+        &self,
+        session: &str,
+        seq: Option<i64>,
+        now_ms: u64,
+    ) -> Result<collide_core::owner::SessionQueueEntry, SessionQueueStoreError> {
+        let mut conn = self.connect().map_err(SessionQueueStoreError::Store)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| {
+                SessionQueueStoreError::Store(sql_error("starting session queue done", e))
+            })?;
+        let target_seq = match seq {
+            Some(seq) => {
+                let exists: Option<i64> = match tx.query_row(
+                    "SELECT seq FROM session_queue_entries WHERE seq = ?1 AND session = ?2",
+                    params![seq, session],
+                    |row| row.get(0),
+                ) {
+                    Ok(seq) => Some(seq),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => None,
+                    Err(e) => {
+                        return Err(SessionQueueStoreError::Store(sql_error(
+                            "checking session queue entry",
+                            e,
+                        )));
+                    }
+                };
+                exists.ok_or_else(|| SessionQueueStoreError::NotFound(format!("sq-{seq}")))?
+            }
+            None => match tx.query_row(
+                "SELECT seq FROM session_queue_entries
+                 WHERE session = ?1 AND status = 'in_progress'
+                 ORDER BY position ASC, seq ASC
+                 LIMIT 1",
+                params![session],
+                |row| row.get(0),
+            ) {
+                Ok(seq) => seq,
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    return Err(SessionQueueStoreError::NoneInProgress);
+                }
+                Err(e) => {
+                    return Err(SessionQueueStoreError::Store(sql_error(
+                        "finding active session queue entry",
+                        e,
+                    )));
+                }
+            },
+        };
+        let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+        tx.execute(
+            "UPDATE session_queue_entries SET status = 'done', updated_ms = ?1
+             WHERE seq = ?2 AND session = ?3",
+            params![now, target_seq, session],
+        )
+        .map_err(|e| {
+            SessionQueueStoreError::Store(sql_error("marking session queue entry done", e))
+        })?;
+        let entry = tx
+            .query_row(
+                "SELECT seq, session, position, task, text, status, created_ms, updated_ms
+                 FROM session_queue_entries
+                 WHERE seq = ?1 AND session = ?2",
+                params![target_seq, session],
+                read_session_queue_row,
+            )
+            .map_err(|e| {
+                SessionQueueStoreError::Store(sql_error("reading done session queue entry", e))
+            })?;
+        tx.commit().map_err(|e| {
+            SessionQueueStoreError::Store(sql_error("committing session queue done", e))
+        })?;
+        Ok(entry)
     }
 
     /// Stores a question a run asked a person (0.8, Question; ts-0391-ep). Every ask inserts its own row so

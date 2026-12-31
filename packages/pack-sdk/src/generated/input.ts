@@ -1290,6 +1290,10 @@ export type RunStartResult =
       problems: LaunchProblem[]
     }
 /**
+ * Status of an entry in an interactive session's daemon-held queue (0.11, Session queues; revision 35).
+ */
+export type SessionQueueStatus = 'queued' | 'in_progress' | 'done'
+/**
  * How a session starts (0.3). Claude supports `assign` and `resume`; ACP supports `agent_assigned` and `resume`.
  * The id is then recorded on [`AgentEvent::SessionBound`].
  */
@@ -1737,6 +1741,13 @@ export interface Schemas {
   RunTerminalResizeParams?: RunTerminalResizeParams
   SectionUse?: SectionUse
   Sections?: Sections
+  SessionQueueAddParams?: SessionQueueAddParams
+  SessionQueueDoneParams?: SessionQueueDoneParams
+  SessionQueueEntryResult?: SessionQueueEntryResult
+  SessionQueueListParams?: SessionQueueListParams
+  SessionQueueListResult?: SessionQueueListResult
+  SessionQueueNextParams?: SessionQueueNextParams
+  SessionQueueNextResult?: SessionQueueNextResult
   SessionStart?: SessionStart
   ShimMessage?: ShimMessage
   SourceRedeclare?: SourceRedeclare
@@ -6419,6 +6430,60 @@ export interface SectionUse {
 export interface Sections {
   nearDuplicates: NearDuplicateGroup[]
   sections: SectionUse[]
+}
+/**
+ * `session_queue.add` params. Always targets the caller's own session; cannot name another.
+ */
+export interface SessionQueueAddParams {
+  task?: string | null
+  text?: string
+}
+/**
+ * `session_queue.done` params. Always targets the caller's own session; cannot name another.
+ * When `id` is omitted, marks the caller session's current `in_progress` entry done.
+ */
+export interface SessionQueueDoneParams {
+  id?: string | null
+}
+/**
+ * Result for `session_queue.add` and `session_queue.done`.
+ */
+export interface SessionQueueEntryResult {
+  entry: SessionQueueEntry
+}
+/**
+ * One entry in an interactive session's daemon-held queue.
+ */
+export interface SessionQueueEntry {
+  created_ms: number
+  id: string
+  position: number
+  session: string
+  status: SessionQueueStatus
+  task?: string | null
+  text: string
+  updated_ms: number
+}
+/**
+ * `session_queue.list` params. Always targets the caller's own session; cannot name another.
+ */
+export interface SessionQueueListParams {}
+/**
+ * Result for `session_queue.list`.
+ */
+export interface SessionQueueListResult {
+  entries: SessionQueueEntry[]
+  session: string
+}
+/**
+ * `session_queue.next` params. Always targets the caller's own session; cannot name another.
+ */
+export interface SessionQueueNextParams {}
+/**
+ * Result for `session_queue.next`: `None` when the queue has no queued entries.
+ */
+export interface SessionQueueNextResult {
+  entry?: SessionQueueEntry | null
 }
 /**
  * `source.redeclare`: what the source would declare at `initialize` has changed, so the host starts its provider

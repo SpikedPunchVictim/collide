@@ -1,7 +1,7 @@
 ---
 id: ts-0463-jg
 kind: task
-status: review
+status: done
 title: "Keep a queue for each interactive session"
 owners: []
 links:
@@ -26,3 +26,4 @@ Build the daemon-held queue and its commands (0.11; revision 35).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9e: The Desk.
+- Merged from `run-1798708024239-510` (`c0cb79d2`, outcome `closed`, both acceptance criteria `met`).

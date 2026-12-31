@@ -15209,6 +15209,160 @@
       ],
       "type": "object"
     },
+    "SessionQueueAddParams": {
+      "additionalProperties": false,
+      "description": "`session_queue.add` params. Always targets the caller's own session; cannot name another.",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "SessionQueueDoneParams": {
+      "additionalProperties": false,
+      "description": "`session_queue.done` params. Always targets the caller's own session; cannot name another.\nWhen `id` is omitted, marks the caller session's current `in_progress` entry done.",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SessionQueueEntry": {
+      "additionalProperties": false,
+      "description": "One entry in an interactive session's daemon-held queue.",
+      "properties": {
+        "created_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "position": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SessionQueueStatus"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "updated_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "session",
+        "position",
+        "text",
+        "status",
+        "created_ms",
+        "updated_ms"
+      ],
+      "type": "object"
+    },
+    "SessionQueueEntryResult": {
+      "additionalProperties": false,
+      "description": "Result for `session_queue.add` and `session_queue.done`.",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/SessionQueueEntry"
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "type": "object"
+    },
+    "SessionQueueListParams": {
+      "additionalProperties": false,
+      "description": "`session_queue.list` params. Always targets the caller's own session; cannot name another.",
+      "type": "object"
+    },
+    "SessionQueueListResult": {
+      "additionalProperties": false,
+      "description": "Result for `session_queue.list`.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/SessionQueueEntry"
+          },
+          "type": "array"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "SessionQueueNextParams": {
+      "additionalProperties": false,
+      "description": "`session_queue.next` params. Always targets the caller's own session; cannot name another.",
+      "type": "object"
+    },
+    "SessionQueueNextResult": {
+      "additionalProperties": false,
+      "description": "Result for `session_queue.next`: `None` when the queue has no queued entries.",
+      "properties": {
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionQueueEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "type": "object"
+    },
+    "SessionQueueStatus": {
+      "description": "Status of an entry in an interactive session's daemon-held queue (0.11, Session queues; revision 35).",
+      "enum": [
+        "queued",
+        "in_progress",
+        "done"
+      ],
+      "type": "string"
+    },
     "SessionResume": {
       "description": "How a session resumes: `none`, `replay` (the agent replays its history as updates) or `silent`.",
       "enum": [
@@ -20595,6 +20749,27 @@
     },
     "Sections": {
       "$ref": "#/$defs/Sections"
+    },
+    "SessionQueueAddParams": {
+      "$ref": "#/$defs/SessionQueueAddParams"
+    },
+    "SessionQueueDoneParams": {
+      "$ref": "#/$defs/SessionQueueDoneParams"
+    },
+    "SessionQueueEntryResult": {
+      "$ref": "#/$defs/SessionQueueEntryResult"
+    },
+    "SessionQueueListParams": {
+      "$ref": "#/$defs/SessionQueueListParams"
+    },
+    "SessionQueueListResult": {
+      "$ref": "#/$defs/SessionQueueListResult"
+    },
+    "SessionQueueNextParams": {
+      "$ref": "#/$defs/SessionQueueNextParams"
+    },
+    "SessionQueueNextResult": {
+      "$ref": "#/$defs/SessionQueueNextResult"
     },
     "SessionStart": {
       "$ref": "#/$defs/SessionStart"

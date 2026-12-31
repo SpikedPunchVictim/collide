@@ -668,6 +668,26 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "outcome": "done" }),
         ),
         (
+            Method::SessionQueueAdd,
+            json!({ "task": "plan:ts-0463-jg", "text": "check store" }),
+            json!({ "entry": { "id": "sq-1", "session": "desk-board-1", "position": 1, "task": "plan:ts-0463-jg", "text": "check store", "status": "queued", "created_ms": 1, "updated_ms": 1 } }),
+        ),
+        (
+            Method::SessionQueueNext,
+            json!({}),
+            json!({ "entry": { "id": "sq-1", "session": "desk-board-1", "position": 1, "task": "plan:ts-0463-jg", "text": "check store", "status": "in_progress", "created_ms": 1, "updated_ms": 2 } }),
+        ),
+        (
+            Method::SessionQueueDone,
+            json!({ "id": "sq-1" }),
+            json!({ "entry": { "id": "sq-1", "session": "desk-board-1", "position": 1, "task": "plan:ts-0463-jg", "text": "check store", "status": "done", "created_ms": 1, "updated_ms": 3 } }),
+        ),
+        (
+            Method::SessionQueueList,
+            json!({}),
+            json!({ "session": "desk-board-1", "entries": [{ "id": "sq-1", "session": "desk-board-1", "position": 1, "task": "plan:ts-0463-jg", "text": "check store", "status": "done", "created_ms": 1, "updated_ms": 3 }] }),
+        ),
+        (
             Method::WorkspaceList,
             json!({ "board": "bd-1" }),
             json!({ "workspaces": [workspace()] }),

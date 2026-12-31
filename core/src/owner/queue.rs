@@ -313,3 +313,78 @@ pub struct QueueChanged {
     #[serde(default)]
     pub removed: Vec<String>,
 }
+
+/// Status of an entry in an interactive session's daemon-held queue (0.11, Session queues; revision 35).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionQueueStatus {
+    Queued,
+    InProgress,
+    Done,
+}
+
+/// One entry in an interactive session's daemon-held queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueEntry {
+    pub id: String,
+    pub session: String,
+    pub position: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    pub text: String,
+    pub status: SessionQueueStatus,
+    pub created_ms: u64,
+    pub updated_ms: u64,
+}
+
+/// `session_queue.add` params. Always targets the caller's own session; cannot name another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueAddParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// `session_queue.next` params. Always targets the caller's own session; cannot name another.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueNextParams {}
+
+/// `session_queue.done` params. Always targets the caller's own session; cannot name another.
+/// When `id` is omitted, marks the caller session's current `in_progress` entry done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueDoneParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// `session_queue.list` params. Always targets the caller's own session; cannot name another.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueListParams {}
+
+/// Result for `session_queue.add` and `session_queue.done`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueEntryResult {
+    pub entry: SessionQueueEntry,
+}
+
+/// Result for `session_queue.next`: `None` when the queue has no queued entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueNextResult {
+    pub entry: Option<SessionQueueEntry>,
+}
+
+/// Result for `session_queue.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueListResult {
+    pub session: String,
+    pub entries: Vec<SessionQueueEntry>,
+}

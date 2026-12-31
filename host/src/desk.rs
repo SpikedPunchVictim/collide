@@ -149,7 +149,7 @@ fn open_as(
     let base =
         (host.base)().ok_or_else(|| "the base environment was not captured in time".to_string())?;
     // One at a time: the list is locked until the session is in it, so two windows open one Desk.
-    host.desks.while_starting(|| {
+    host.desks.while_starting_session(run, || {
         if let Some(live) = live_session(&host.phases, run)? {
             return Ok((live, None));
         }
@@ -216,7 +216,10 @@ pub fn adopted_desk(phases: &Phases, key: &PhaseKey) -> Option<AdoptedDesk> {
 pub fn know_again(phases: &Phases, desks: &Desks) -> Vec<PhaseKey> {
     let mut unknown = Vec::new();
     for key in phases.live_keys().into_iter().filter(is_desk) {
-        if !phases.shim_pid(&key).is_some_and(|pid| desks.add(pid)) {
+        if !phases
+            .shim_pid(&key)
+            .is_some_and(|pid| desks.add_session(pid, &key.run))
+        {
             unknown.push(key);
         }
     }
