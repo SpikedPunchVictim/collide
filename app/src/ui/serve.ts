@@ -1,6 +1,7 @@
 // The window's answer to the endpoint (0.2): each `ui_tools.request` the shell sends is a `tools/call` an agent made.
 // `serveTools` reads the call, applies it to the live UI state and sends the result with the rpc `ui_tools.reply`.
 // It holds no React, so a test drives it over a fake owner; `useUiTools` mounts it for the life of the window.
+import type { QueueItem, RunSummary } from '../loop/types.ts'
 import type { Task } from '../tasks/types.ts'
 import type { OwnerClient, Unsubscribe } from '../owner/client.ts'
 import type { UiToolsRequestOutput } from '../owner/generated.ts'
@@ -24,6 +25,14 @@ export interface ToolsView {
   readonly tasks: readonly Task[]
   /** The Tasks page's tasks through its view, before the filter bar; every task when it is left out. */
   readonly inView?: readonly Task[]
+  /** Every run the window holds, for `query(subject: 'runs')` and Tracks tools. */
+  readonly runs?: readonly RunSummary[]
+  /** Every Queue item the window holds, for `highlight` and `open` on the Queue. */
+  readonly queueItems?: readonly QueueItem[]
+  /** Declared phase names across the board's workflows (union of run phases when omitted). */
+  readonly phases?: readonly string[]
+  /** Wait time in ms per run id (e.g. from `run.usage`). */
+  readonly waitMsByRun?: ReadonlyMap<string, number | null>
   readonly ask?: AskLookup
   /** The board the window shows, which a body is read from. Null when none is open. */
   readonly board?: string | null
@@ -44,13 +53,30 @@ export function replyTo(
   bodies?: ReadonlyMap<string, string | null>,
 ) {
   if (now.getTime() > request.deadline) return null
-  store.dispatch({ type: 'user/corpus_loaded', corpus: corpusOf(view.tasks, view.inView) })
+  store.dispatch({
+    type: 'user/corpus_loaded',
+    corpus: corpusOf(view.tasks, view.inView, {
+      runs: view.runs,
+      queueItems: view.queueItems,
+      phases: view.phases,
+    }),
+  })
   store.dispatch({ type: 'user/tasks_scoped', scope: view.scope })
   const before = store.get().chips.length
   const reply = answerToolCall(
     store,
     { caller: request.caller, message: request.message, withheld: request.withheld },
-    { tasks: view.tasks, at: now.toISOString(), ask: view.ask, bodies },
+    {
+      tasks: view.tasks,
+      runs: view.runs,
+      queueItems: view.queueItems,
+      phases: view.phases,
+      nowMs: now.getTime(),
+      waitMsByRun: view.waitMsByRun,
+      at: now.toISOString(),
+      ask: view.ask,
+      bodies,
+    },
   )
   const chips = store.get().chips
   const chip = chips.length > before ? (chips.at(-1) ?? null) : null

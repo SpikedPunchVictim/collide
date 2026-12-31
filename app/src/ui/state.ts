@@ -18,17 +18,18 @@ export type ViewSurface = (typeof VIEW_SURFACES)[number]
 export const GROUPS_SURFACES = ['tasks', 'tracks', 'features'] as const
 export type GroupsSurface = (typeof GROUPS_SURFACES)[number]
 
-/**
- * The surfaces a tool call may reach today. A call for another one is refused with these listed (0.11: a surface a
- * stage has not built is refused). `tracks` stays refused: runs are on the Overview, which the
- * person opens (ts-0543-rt).
- */
-export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['tasks']
-export const BUILT_GROUPS_SURFACES: readonly GroupsSurface[] = ['tasks', 'features']
-export const BUILT_SURFACES: readonly SurfaceId[] = ['tasks', 'queue', 'experiments']
+/** The surfaces that have highlights from `highlight` (0.11; Tracks and Queue items, ts-0429-af). */
+export const HIGHLIGHT_SURFACES = ['tasks', 'tracks', 'queue'] as const
+export type HighlightSurface = (typeof HIGHLIGHT_SURFACES)[number]
 
-/** What `query` may be asked for today. Runs come with Tracks (Stage 9). */
-export const BUILT_SUBJECTS = ['tasks', 'features'] as const
+/** The surfaces a tool call may reach today (0.11; Tracks and runs added in Stage 9d, ts-0429-af). */
+export const BUILT_VIEW_SURFACES: readonly ViewSurface[] = ['tasks', 'tracks']
+export const BUILT_GROUPS_SURFACES: readonly GroupsSurface[] = ['tasks', 'tracks', 'features']
+export const BUILT_HIGHLIGHT_SURFACES: readonly HighlightSurface[] = ['tasks', 'tracks', 'queue']
+export const BUILT_SURFACES: readonly SurfaceId[] = ['tasks', 'tracks', 'queue', 'experiments']
+
+/** What `query` may be asked for today. */
+export const BUILT_SUBJECTS = ['tasks', 'runs', 'features'] as const
 export const QUERY_SUBJECTS = ['tasks', 'runs', 'features'] as const
 
 export type SortDir = 'asc' | 'desc'
@@ -119,6 +120,7 @@ export interface Highlight {
 
 export type PerViewSurface<T> = { readonly [S in ViewSurface]: T }
 export type PerGroupsSurface<T> = { readonly [S in GroupsSurface]: T }
+export type PerHighlightSurface<T> = { readonly [S in HighlightSurface]: T }
 
 /**
  * Everything an agent tool call may change, and so everything a snapshot holds. A snapshot is a reference to the
@@ -131,7 +133,7 @@ export interface ScreenState {
   readonly tasks: TasksView
   readonly tracks: TracksView
   readonly lens: PerGroupsSurface<Lens | null>
-  readonly highlight: PerViewSurface<Highlight | null>
+  readonly highlight: PerHighlightSurface<Highlight | null>
 }
 
 /**
@@ -144,7 +146,11 @@ export interface Corpus {
   /** The Tasks page's tasks through its view, before the filter bar: a lens's "not grouped" is counted over them. */
   readonly inView: readonly string[]
   readonly runs: readonly string[]
+  /** Task ids attached to listed runs across all open boards, for Tracks `filter.task`. */
+  readonly runTasks: readonly string[]
   readonly phases: readonly string[]
+  /** Queue item ids the window holds, for `highlight` and `open` on the Queue. */
+  readonly queueItems: readonly string[]
   /** Feature ids (`<proposalKey>#<F<n>>`) of proposals that are not dropped, for Sort (revision 14). */
   readonly features: readonly string[]
   readonly epics: readonly string[]
@@ -157,7 +163,9 @@ export const NO_CORPUS: Corpus = {
   tasks: [],
   inView: [],
   runs: [],
+  runTasks: [],
   phases: [],
+  queueItems: [],
   features: [],
   epics: [],
   statuses: [],
@@ -185,12 +193,17 @@ export interface Chip {
    */
   readonly view?: TasksView
   /**
+   * The Tracks view as this change left it, for a `set_view` on Tracks. Saving it keeps its filter and sort, and drops
+   * its clock window (0.11, A view and a lens are two things).
+   */
+  readonly tracksView?: TracksView
+  /**
    * The lens a `show_groups` change made, or a snapshot opened again drew, so Save snapshot keeps what was drawn even
    * after a later change of the screen (ts-0204-ea). Never a view: a lens has no expression to save.
    */
   readonly lens?: Lens
-  /** Which surface a `show_groups` chip changed, so the Tasks page ignores a `features` Sort lens. */
-  readonly surface?: GroupsSurface
+  /** Which surface a chip changed, so each surface ignores chips meant for another. */
+  readonly surface?: SurfaceId | 'features'
   /** Set on the chip of a snapshot opened again: its name, and when it was saved (ISO). Its Undo is not offered. */
   readonly snapshot?: { readonly name: string; readonly savedAt: string }
   /** The person closed the chip with Keep, Close the lens or Clear the marks: no chip shows until a new change. */
@@ -230,7 +243,7 @@ export function initialState(): UiState {
       tasks: { filter: NO_FILTERS, sort: null, groupBy: null },
       tracks: { filter: {}, sort: null, window: null },
       lens: { tasks: null, tracks: null, features: null },
-      highlight: { tasks: null, tracks: null },
+      highlight: { tasks: null, tracks: null, queue: null },
     },
     tasksScope: null,
     corpus: NO_CORPUS,

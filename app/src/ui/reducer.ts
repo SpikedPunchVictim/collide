@@ -16,14 +16,15 @@ import {
   type Chip,
   type GroupsSurface,
   type TasksView,
+  type TracksView,
   type Highlight,
   type Lens,
   type ScreenState,
   SURFACES,
+  type SurfaceId,
   type ToolName,
   type TracksFilter,
   type UiState,
-  type ViewSurface,
 } from './state.ts'
 import {
   MAX_NOTE,
@@ -35,6 +36,7 @@ import {
   groupByOf,
   groupsOf,
   groupsSurfaceOf,
+  highlightSurfaceOf,
   idKindOf,
   idsOf,
   optionalWordsOf,
@@ -267,8 +269,9 @@ interface ChipText {
   readonly title: string | null
   readonly reason: string | null
   readonly view?: TasksView
+  readonly tracksView?: TracksView
   readonly lens?: Lens
-  readonly surface?: GroupsSurface
+  readonly surface?: SurfaceId | 'features'
 }
 
 /**
@@ -368,7 +371,8 @@ function applySetView(state: UiState, action: Extract<AgentAction, { type: 'agen
     statement: `set_view: ${surface.value} ${parts.join('; ')}`,
     title: title.value,
     reason: reason.value,
-    ...(surface.value === 'tasks' ? { view: next.tasks } : {}),
+    surface: surface.value,
+    ...(surface.value === 'tasks' ? { view: next.tasks } : { tracksView: next.tracks }),
   })
 }
 
@@ -424,7 +428,7 @@ function applyShowGroups(state: UiState, action: Extract<AgentAction, { type: 'a
 function applyHighlight(state: UiState, action: Extract<AgentAction, { type: 'agent/highlight' }>): ActionResult {
   const input = toolObject(action.input, 'highlight', ['surface', 'ids', 'note', 'title'])
   if (!input.ok) return refused(state, input.error)
-  const surface = viewSurfaceOf(input.value.surface, 'highlight')
+  const surface = highlightSurfaceOf(input.value.surface, 'highlight')
   if (!surface.ok) return refused(state, surface.error)
   const note = optionalWordsOf(input.value.note, 'note', MAX_NOTE)
   if (!note.ok) return refused(state, note.error)
@@ -433,12 +437,15 @@ function applyHighlight(state: UiState, action: Extract<AgentAction, { type: 'ag
   const ids = idsOf(input.value.ids, 'ids', idKindOf(surface.value), state.corpus)
   if (!ids.ok) return refused(state, ids.error)
 
+  const kind = idKindOf(surface.value)
+  const noun = kind === 'queue' ? 'queue item' : kind
   const highlight: Highlight = { ids: ids.value, note: note.value, title: title.value, source: action.source, at: action.at }
   const next: ScreenState = { ...state.screen, highlight: { ...state.screen.highlight, [surface.value]: highlight } }
   return change(state, action, 'highlight', next, {
-    statement: `highlight: ${counted(ids.value.length, nounOf(surface.value))} on ${surface.value}`,
+    statement: `highlight: ${counted(ids.value.length, noun)} on ${surface.value}`,
     title: title.value,
     reason: note.value,
+    surface: surface.value,
   })
 }
 
@@ -452,7 +459,11 @@ function applyOpen(state: UiState, action: Extract<AgentAction, { type: 'agent/o
   const id = openedId(input.value.id, surface.value, state)
   if (!id.ok) return refused(state, id.error)
 
-  const selection = id.value === null ? state.screen.selection : { ...state.screen.selection, [surface.value]: id.value }
+  const clearSelection = id.value === null && (surface.value === 'tracks' || surface.value === 'queue')
+  const selection =
+    id.value === null && !clearSelection
+      ? state.screen.selection
+      : { ...state.screen.selection, [surface.value]: id.value }
   const next: ScreenState = { ...state.screen, surface: surface.value, selection }
   return change(state, action, 'open', next, {
     statement: `open: ${surface.value}${id.value === null ? '' : `, ${id.value}`}`,
@@ -461,10 +472,10 @@ function applyOpen(state: UiState, action: Extract<AgentAction, { type: 'agent/o
   })
 }
 
-/** An id to open on a surface: a task on the Tasks page, a run on Tracks, and for the surfaces with no corpus, its shape only. */
+/** An id to open on a surface: a task on Tasks, a run on Tracks, a queue item on Queue, and shape only for experiments. */
 function openedId(raw: unknown, surface: ScreenState['surface'], state: UiState): Parsed<string | null> {
   if (raw === undefined) return { ok: true, value: null }
-  if (surface === 'tasks' || surface === 'tracks') {
+  if (surface === 'tasks' || surface === 'tracks' || surface === 'queue') {
     const ids = idsOf([raw], 'id', idKindOf(surface), state.corpus)
     return ids.ok ? { ok: true, value: ids.value[0] ?? null } : ids
   }

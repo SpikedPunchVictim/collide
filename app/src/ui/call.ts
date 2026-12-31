@@ -6,6 +6,7 @@
 // It is a pure function over the state and the rows the window holds, so a test needs no browser and no shell.
 import { distinct } from '../epics/model.ts'
 import { type Filters, NO_FILTERS } from '../filters/model.ts'
+import type { QueueItem, RunSummary } from '../loop/types.ts'
 import { sourceOf } from '../tasks/model.ts'
 import { trustedOf } from '../tasks/trust.ts'
 import type { Task } from '../tasks/types.ts'
@@ -20,9 +21,10 @@ import {
   cutBody,
   readCursor,
 } from './page.ts'
-import { type ActionSource, type Corpus, NO_CORPUS, type ToolName } from './state.ts'
+import { type ActionSource, type Corpus, NO_CORPUS, type ToolName, type TracksFilter } from './state.ts'
 import type { UiStore } from './store.ts'
 import { TOOL_NAMES } from './tools.ts'
+import { RUN_QUERY_FIELDS, type RunQueryField, matchesRun, phasesOfRuns, runRowOf } from './tracks.ts'
 import { MAX_ROWS, QUERY_FIELDS, type QueryField, queryOf } from './validate.ts'
 
 /** What the window answers with: `ui_tools.reply` without its request id. `isError` is true for a refusal (0.9). */
@@ -60,6 +62,16 @@ export interface ToolCall {
 export interface CallContext {
   /** Every task the window holds. `query` reads them, and the state's corpus is made from them (`corpusOf`). */
   readonly tasks: readonly Task[]
+  /** Every run the window holds, for `query(subject: 'runs')` and Tracks validation. */
+  readonly runs?: readonly RunSummary[]
+  /** Every Queue item the window holds, for `highlight` and `open` on the Queue. */
+  readonly queueItems?: readonly QueueItem[]
+  /** Declared phase names across the board's workflows (union of run phases when omitted). */
+  readonly phases?: readonly string[]
+  /** Current wall-clock time in ms, for durations of live runs. */
+  readonly nowMs?: number
+  /** Wait time in ms per run id (e.g. from `run.usage`). Absent or null means unknown (`null`). */
+  readonly waitMsByRun?: ReadonlyMap<string, number | null>
   /** When the call is answered, as an ISO time. It goes into the action, so the reducer stays pure. */
   readonly at: string
   /** The asks the window started. A caller that is not there is named by its id, with the model `unknown`. */
@@ -91,12 +103,29 @@ function featureItemsOf(tasks: readonly Task[]) {
     )
 }
 
-export function corpusOf(tasks: readonly Task[], inView: readonly Task[] = tasks): Corpus {
+export interface TracksCorpusInput {
+  readonly runs?: readonly RunSummary[]
+  readonly queueItems?: readonly Pick<QueueItem, 'id'>[]
+  readonly phases?: readonly string[]
+}
+
+export function corpusOf(
+  tasks: readonly Task[],
+  inView: readonly Task[] = tasks,
+  tracks: TracksCorpusInput = {},
+): Corpus {
   const unique = (values: readonly string[]) => [...new Set(values)]
+  const runs = tracks.runs ?? []
+  const queueItems = tracks.queueItems ?? []
+  const phases = unique([...(tracks.phases ?? []), ...phasesOfRuns(runs)])
   return {
     ...NO_CORPUS,
     tasks: tasks.map((task) => task.key),
     inView: inView.map((task) => task.key),
+    runs: runs.map((run) => run.id),
+    runTasks: unique(runs.flatMap((run) => run.tasks.map((task) => task.key))),
+    phases,
+    queueItems: queueItems.map((item) => item.id),
     features: unique(featureItemsOf(tasks).map((item) => item.id)),
     epics: unique(tasks.flatMap((task) => task.collections)),
     statuses: unique(tasks.map((task) => task.state.status)),
@@ -243,10 +272,58 @@ function answerFeatureQuery(
   )
 }
 
+function answerRunQuery(
+  ctx: CallContext,
+  query: {
+    readonly filter: TracksFilter
+    readonly limit: number
+    readonly fields: readonly RunQueryField[] | null
+    readonly cursor: string | null
+  },
+): ToolReply {
+  const { filter, fields, limit, cursor } = query
+  const keys = fields ?? RUN_QUERY_FIELDS
+  const found = (ctx.runs ?? []).filter((run) => matchesRun(run, filter))
+  let start = 0
+  if (cursor !== null) {
+    const read = readCursor(cursor, filter)
+    if (!read.ok) return refusal(read.message)
+    const at = found.findIndex((run) => run.id === read.after)
+    if (at < 0) return refusal(STALE_CURSOR)
+    start = at + 1
+  }
+  const rows: Record<string, unknown>[] = []
+  let bytes = envelopeBytes(found.length, null)
+  for (const run of found.slice(start, start + limit)) {
+    const whole = runRowOf(run, { nowMs: ctx.nowMs, waitMsByRun: ctx.waitMsByRun })
+    const row: Record<string, unknown> = {}
+    for (const key of RUN_QUERY_FIELDS) {
+      if (key === 'id' || keys.includes(key)) row[key] = whole[key]
+    }
+    const size = byteLength(JSON.stringify(row)) + 1
+    if (rows.length > 0 && (bytes + size) / 3 >= PAGE_TOKENS) break
+    rows.push(row)
+    bytes += size
+  }
+  const more = found.length - start - rows.length
+  const last = rows.at(-1)?.id
+  return text(
+    JSON.stringify({
+      total: found.length,
+      returned: rows.length,
+      more,
+      ...(more > 0 && typeof last === 'string' ? { next_cursor: cursorOf(filter, last) } : {}),
+      rows,
+    }),
+    false,
+  )
+}
+
 function answerQuery(store: UiStore, ctx: CallContext, call: ToolCall, input: unknown): ToolReply {
   const query = queryOf(input, store.get().corpus)
   if (!query.ok) return refusal(query.error.message)
   if (query.value.subject === 'features') return answerFeatureQuery(ctx, query.value)
+  if (query.value.subject === 'runs') return answerRunQuery(ctx, query.value)
   const { filter, fields } = query.value
   const withheldBody = withheld(call) && fields?.includes('body') === true
   const asked = fields ?? QUERY_FIELDS.filter((key) => key !== 'body')

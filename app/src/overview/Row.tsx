@@ -15,20 +15,28 @@ export interface RowProps {
   readonly state: ReactNode
   /** How far it is: its steps, its time and its cost. */
   readonly progress?: ReactNode
+  /** Whether an agent's `highlight` marked this row. */
+  readonly marked?: boolean
+  /** Whether a lens dimmed this row because it is not grouped. */
+  readonly dimmed?: boolean
   readonly onToggle: () => void
   /** Drawn only while the row is open. */
   readonly children: ReactNode
 }
 
 export function Row(props: RowProps) {
-  const { name, under, open, works = false, fromDesk = false, state, progress, onToggle, children } = props
+  const { name, under, open, works = false, fromDesk = false, state, progress, marked = false, dimmed = false, onToggle, children } = props
   return (
     <article
       aria-label={name}
       data-row={open ? 'open' : 'shut'}
+      data-marked={marked ? 'true' : undefined}
+      data-dimmed={dimmed ? 'true' : undefined}
       className={cn(
         'scroll-mt-[calc(var(--header-h,0px)+1rem)] rounded-lg border bg-card',
         fromDesk && 'border-primary/50',
+        marked && 'ring-2 ring-primary/60',
+        dimmed && 'opacity-55',
         open && 'border-ring',
         // Slow here: the page can hold many at once.
         works && 'atwork [--orbit-time:9s]',

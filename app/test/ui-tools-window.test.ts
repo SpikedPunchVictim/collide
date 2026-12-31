@@ -71,14 +71,18 @@ describe('the window answers a tools/call', () => {
       'Error: unknown task id plan:ts-9999-zz; nothing was shown. Call query for real ids.',
     )
     const surface = send('ask-1', 'set_view', { ...SET_VIEW, surface: 'settings' }) as typeof reply
-    expect(surface.content[0]?.text).toContain('unknown surface "settings" for set_view; supported: tasks')
+    expect(surface.content[0]?.text).toContain('unknown surface "settings" for set_view; supported: tasks, tracks')
     expect(store.get()).toBe(before)
   })
 
-  test('a call for Tracks is refused with the supported surfaces', async () => {
+  test('a Tracks set_view refuses task filter keys and accepts run filter keys', async () => {
     const { send } = await served()
     const reply = send('ask-1', 'set_view', { ...SET_VIEW, surface: 'tracks' }) as { content: Array<{ text: string }> }
-    expect(reply.content[0]?.text).toContain('surface "tracks" is not one set_view takes: runs are on the Overview, which the person opens; supported: tasks')
+    expect(reply.content[0]?.text).toContain('unknown filter key "epic"; known: status, task, workflow, ids')
+    const ok = send('ask-1', 'set_view', { surface: 'tracks', title: 'Quick', filter: { workflow: ['collide/quick'] } }) as {
+      isError: boolean
+    }
+    expect(ok.isError).toBe(false)
   })
 
   test('a query reads the tasks the window holds and changes no state', async () => {

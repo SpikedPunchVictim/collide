@@ -17,7 +17,19 @@ export function shownChip(state: UiState): Chip | null {
     (chip) =>
       !chip.undone &&
       chip.dismissed !== true &&
-      chip.surface !== 'features' &&
+      (chip.surface === undefined || chip.surface === 'tasks') &&
+      (TASKS_TOOLS as readonly string[]).includes(chip.tool),
+  )
+  return found.at(-1) ?? null
+}
+
+/** The chip Tracks shows: the latest Tracks or Queue change that is not undone or dismissed. */
+export function shownTracksChip(state: UiState): Chip | null {
+  const found = state.chips.filter(
+    (chip) =>
+      !chip.undone &&
+      chip.dismissed !== true &&
+      (chip.surface === 'tracks' || chip.surface === 'queue') &&
       (TASKS_TOOLS as readonly string[]).includes(chip.tool),
   )
   return found.at(-1) ?? null

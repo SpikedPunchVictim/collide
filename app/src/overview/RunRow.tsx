@@ -19,6 +19,10 @@ export interface RunRowProps {
   readonly open: boolean
   /** When shown while hidden by the Lines control, names the board and line it came from. */
   readonly hiddenLineTag?: string
+  /** Formatted value of the active Tracks sort, shown on each row of a lens band. */
+  readonly sortLabel?: string | null
+  readonly marked?: boolean
+  readonly dimmed?: boolean
   readonly onToggle: () => void
   readonly children: ReactNode
 }
@@ -52,7 +56,7 @@ function toneOf({ run, needs, quiet }: OverviewRun): {
   }
 }
 
-export function RunRow({ entry, title, nowMs, open, hiddenLineTag, onToggle, children }: RunRowProps) {
+export function RunRow({ entry, title, nowMs, open, hiddenLineTag, sortLabel = null, marked = false, dimmed = false, onToggle, children }: RunRowProps) {
   const { run, needs, quiet } = entry
   const steps = trackOf(run, nowMs)
   const at = steps.findIndex((step) => step.status === 'running' || step.status === 'paused')
@@ -73,6 +77,8 @@ export function RunRow({ entry, title, nowMs, open, hiddenLineTag, onToggle, chi
       open={open}
       works={runWorks(run, needs, nowMs)}
       fromDesk={run.from_desk === true && !runIsOver(run)}
+      marked={marked}
+      dimmed={dimmed}
       onToggle={onToggle}
       state={
         <>
@@ -134,6 +140,11 @@ export function RunRow({ entry, title, nowMs, open, hiddenLineTag, onToggle, chi
             ))}
           </span>
           <span className="min-w-0">{facts.join(' · ')}</span>
+          {sortLabel === null ? null : (
+            <Badge variant="outline" data-sort-value={sortLabel} className="shrink-0 font-mono text-xs">
+              {sortLabel}
+            </Badge>
+          )}
         </>
       }
     >

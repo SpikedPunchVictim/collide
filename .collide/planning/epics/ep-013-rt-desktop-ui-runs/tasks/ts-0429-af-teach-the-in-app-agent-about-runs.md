@@ -31,3 +31,4 @@ Give the Stage 6 tools the Tracks surface (0.11; owner, 2026-11-14).
 ## Notes
 
 - IMPLEMENTATION_PLAN.md, Stage 9d: Planning in the app, and the agent on Tracks.
+- Merged from `run-1798658777036-376` (`ef5861e4`, `c1`–`c3` `met`). Fixed Round 5 blocking finding `r5-1` post-merge (`revealedRunIds.has(each.id)` added to `openedOutsideLens` in `app/src/overview/OverviewPage.tsx`). Kept `active` for `c4` carry: saved Tracks view helpers (`savedTracksViewOf`, `saveTracksView`, `readSavedTracksViews`, `deleteSavedTracksView`, `tracksViewsKey`) have no UI callers outside `app/src/ui/` yet. Non-blocking carries: `r2-2`, `r4-3`, `r3-2`, `r3-3`, `r4-2`.
