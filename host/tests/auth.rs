@@ -31,6 +31,7 @@ struct FakeProc {
     collide_run: Option<String>,
     is_app: bool,
     is_desk: bool,
+    desk_session: Option<String>,
 }
 
 impl FakeTree {
@@ -46,6 +47,13 @@ impl FakeTree {
 
     fn desk(mut self, pid: u32) -> Self {
         self.procs.entry(pid).or_default().is_desk = true;
+        self
+    }
+
+    fn desk_session(mut self, pid: u32, session: &str) -> Self {
+        let proc = self.procs.entry(pid).or_default();
+        proc.is_desk = true;
+        proc.desk_session = Some(session.to_string());
         self
     }
 
@@ -66,6 +74,10 @@ impl ProcessTree for FakeTree {
 
     fn is_desk(&self, pid: u32) -> bool {
         self.procs.get(&pid).is_some_and(|p| p.is_desk)
+    }
+
+    fn desk_session(&self, pid: u32) -> Option<String> {
+        self.procs.get(&pid).and_then(|p| p.desk_session.clone())
     }
 
     fn is_app(&self, pid: u32) -> bool {
@@ -988,4 +1000,106 @@ mod real_files {
         assert!(text.contains(link.to_str().unwrap()), "{text}");
         let _ = fs::remove_dir_all(&root);
     }
+}
+
+// ---- caller session resolution over fake process trees (ts-0463-jg) -------------------------------------------
+
+#[test]
+fn caller_session_resolves_desk_run_precedence_and_unknown() {
+    use auth::CallerSession;
+
+    let desk_tree = FakeTree::default()
+        .with(10, None)
+        .desk_session(10, "desk-board-1")
+        .with(11, Some(10))
+        .with(12, Some(11));
+    assert_eq!(
+        auth::caller_session(&desk_tree, 12),
+        CallerSession::Desk {
+            session: "desk-board-1".into()
+        }
+    );
+    assert_eq!(auth::classify_peer(&desk_tree, 12), Caller::Desk);
+
+    // Planning session resolves to its own desk-p-* id.
+    let plan_tree = FakeTree::default()
+        .with(20, None)
+        .desk_session(20, "desk-p-deadbeef")
+        .with(21, Some(20));
+    assert_eq!(
+        auth::caller_session(&plan_tree, 21),
+        CallerSession::Desk {
+            session: "desk-p-deadbeef".into()
+        }
+    );
+
+    // COLLIDE_RUN wins over a Desk ancestor (least power / same precedence as classify_peer).
+    let both_tree = FakeTree::default()
+        .with(30, None)
+        .desk_session(30, "desk-board-1")
+        .with(31, Some(30))
+        .run(31, "run-42")
+        .with(32, Some(31));
+    assert_eq!(
+        auth::caller_session(&both_tree, 32),
+        CallerSession::Run {
+            run: "run-42".into()
+        }
+    );
+    assert_eq!(
+        auth::classify_peer(&both_tree, 32),
+        Caller::RunAgent {
+            run: "run-42".into()
+        }
+    );
+
+    // UnknownDesk when is_desk is true without a session id.
+    let unknown_desk = FakeTree::default().with(40, None).desk(40).with(41, Some(40));
+    assert_eq!(
+        auth::caller_session(&unknown_desk, 41),
+        CallerSession::UnknownDesk
+    );
+
+    // App and plain CLI belong to no session.
+    let app_tree = FakeTree::default().with(50, None).app(50).with(51, Some(50));
+    assert_eq!(auth::caller_session(&app_tree, 51), CallerSession::None);
+    let cli_tree = FakeTree::default().with(60, None).with(61, Some(60));
+    assert_eq!(auth::caller_session(&cli_tree, 61), CallerSession::None);
+
+    // Cycle stops cleanly.
+    let cycle_tree = FakeTree::default().with(70, Some(71)).with(71, Some(70));
+    assert_eq!(auth::caller_session(&cycle_tree, 70), CallerSession::None);
+}
+
+#[test]
+fn run_token_overrides_desk_session() {
+    let tree = FakeTree::default()
+        .with(10, None)
+        .desk_session(10, "desk-board-1")
+        .with(11, Some(10));
+    let admitted = auth::admit(DAEMON_UID, &FakePeer::new(DAEMON_UID, 11), &tree).unwrap();
+    let session = admitted
+        .initialize_with_runs(
+            || OwnerInitializeParams {
+                protocol: collide_core::owner::OWNER_PROTOCOL,
+                token: Some("run-secret".into()),
+                client: Some("collide".into()),
+                defaults: false,
+            },
+            "owner-secret",
+            &|tok| (tok == "run-secret").then(|| "run-99".into()),
+        )
+        .unwrap();
+    assert_eq!(
+        session.caller_session(),
+        &auth::CallerSession::Run {
+            run: "run-99".into()
+        }
+    );
+    assert_eq!(
+        session.caller(),
+        &Caller::RunAgent {
+            run: "run-99".into()
+        }
+    );
 }

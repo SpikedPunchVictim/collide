@@ -434,6 +434,7 @@ pub enum Family {
     Run,
     Desk,
     Queue,
+    SessionQueue,
     Workspace,
     Config,
 }
@@ -447,6 +448,7 @@ impl Family {
             Family::Run => "run",
             Family::Desk => "desk",
             Family::Queue => "queue",
+            Family::SessionQueue => "session_queue",
             Family::Workspace => "workspace",
             Family::Config => "config",
         }
@@ -803,6 +805,18 @@ methods! {
     QueueAnswer, "queue.answer", Queue,
         "0.11, Queue: allow, deny, proceed, stop, retry, accept, discard and the rest",
         QueueAnswerParams, QueueAnswerResult;
+    SessionQueueAdd, "session_queue.add", SessionQueue,
+        "collide queue add, 0.11, Session queues: append an entry to the caller's own interactive session queue",
+        SessionQueueAddParams, SessionQueueEntryResult;
+    SessionQueueNext, "session_queue.next", SessionQueue,
+        "collide queue next, 0.11, Session queues: mark the caller session's first queued entry in progress",
+        SessionQueueNextParams, SessionQueueNextResult;
+    SessionQueueDone, "session_queue.done", SessionQueue,
+        "collide queue done, 0.11, Session queues: mark an entry of the caller's session queue done without changing task status",
+        SessionQueueDoneParams, SessionQueueEntryResult;
+    SessionQueueList, "session_queue.list", SessionQueue,
+        "collide queue list, 0.11, Session queues: list entries in the caller's own interactive session queue",
+        SessionQueueListParams, SessionQueueListResult;
     WorkspaceList, "workspace.list", Workspace,
         "0.8, Workspace: the checkouts, with what holds each",
         WorkspaceListParams, WorkspaceListResult;

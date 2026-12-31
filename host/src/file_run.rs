@@ -1099,6 +1099,13 @@ impl FileRuns {
         path.is_dir().then_some(path)
     }
 
+    /// Whether a live run is headless or an interactive session, when known here.
+    pub fn run_mode(&self, run: &str) -> Option<RunMode> {
+        let live = locked(&self.live).get(run)?.clone();
+        let mode = locked(&live).ctx.mode;
+        Some(mode)
+    }
+
     /// The run whose workspace is the worktree at `path`, or `None` when no run's is (the owner records each run's
     /// workspace, so a worktree someone else made has no run). When a re-prompt took over a worktree, several runs
     /// share it and the newest is named: the run that most recently worked in it.

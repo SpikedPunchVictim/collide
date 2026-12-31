@@ -126,6 +126,19 @@ impl Caller {
     }
 }
 
+/// The interactive session a connection's process tree belongs to (0.2; 0.11, Session queues).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallerSession {
+    /// A Desk or planning session registered in [`Desks`].
+    Desk { session: String },
+    /// A run's agent (`COLLIDE_RUN` in its tree). The daemon checks whether `run` is an interactive session.
+    Run { run: String },
+    /// A Desk process whose session id was not provided.
+    UnknownDesk,
+    /// Outside any session (the app or a terminal CLI).
+    None,
+}
+
 /// What the system says about a process. The real one ([`SystemProcessTree`]) reads it with `sysctl` and
 /// `proc_pidinfo`; a test gives a table.
 pub trait ProcessTree {
@@ -137,6 +150,10 @@ pub trait ProcessTree {
     /// Whether `pid` is a process the daemon started as a Desk. No environment variable says so, since any process can
     /// set one.
     fn is_desk(&self, pid: u32) -> bool;
+    /// The Desk session id (`desk-<board>` or `desk-p-<hash>`) that `pid` runs as, when known.
+    fn desk_session(&self, _pid: u32) -> Option<String> {
+        None
+    }
     /// Whether `pid` is the app's process.
     fn is_app(&self, pid: u32) -> bool;
 }
@@ -153,7 +170,7 @@ pub fn classify_peer(tree: &dyn ProcessTree, peer_pid: u32) -> Caller {
         if let Some(run) = tree.run_marker(pid) {
             return Caller::RunAgent { run };
         }
-        found_desk |= tree.is_desk(pid);
+        found_desk |= tree.is_desk(pid) || tree.desk_session(pid).is_some();
         found_app |= tree.is_app(pid);
         next = tree.parent(pid);
     }
@@ -162,6 +179,31 @@ pub fn classify_peer(tree: &dyn ProcessTree, peer_pid: u32) -> Caller {
         (false, true) => Caller::App,
         (false, false) => Caller::Cli,
     }
+}
+
+/// Reads the caller's session from `peer_pid` by walking its parents, using the same depth limit and precedence as
+/// [`classify_peer`]: `COLLIDE_RUN` always wins over a Desk ancestor.
+pub fn caller_session(tree: &dyn ProcessTree, peer_pid: u32) -> CallerSession {
+    let mut seen = HashSet::new();
+    let mut desk: Option<CallerSession> = None;
+    let mut next = Some(peer_pid);
+    while let Some(pid) = next {
+        if seen.len() >= MAX_TREE_DEPTH || !seen.insert(pid) {
+            break;
+        }
+        if let Some(run) = tree.run_marker(pid) {
+            return CallerSession::Run { run };
+        }
+        if desk.is_none() {
+            if let Some(session) = tree.desk_session(pid) {
+                desk = Some(CallerSession::Desk { session });
+            } else if tree.is_desk(pid) {
+                desk = Some(CallerSession::UnknownDesk);
+            }
+        }
+        next = tree.parent(pid);
+    }
+    desk.unwrap_or(CallerSession::None)
 }
 
 // ---- the peer and the checks on a connection --------------------------------------------------------------------
@@ -185,11 +227,12 @@ fn peer_uid_checked(daemon_uid: u32, peer: &dyn PeerCredentials) -> Result<(), S
     }
 }
 
-/// A connection that passed the uid check, with the actor read from its process tree. It is the only way to reach
-/// the token check, which is how the uid check comes first.
+/// A connection that passed the uid check, with the actor and session read from its process tree. It is the only way to
+/// reach the token check, which is how the uid check comes first.
 #[derive(Debug)]
 pub struct Admitted {
     caller: Caller,
+    session: CallerSession,
 }
 
 /// Checks the peer's uid against `daemon_uid`, then classifies it. A foreign uid is [`SocketError::ForeignUid`] and
@@ -210,6 +253,7 @@ pub fn admit(
     })?;
     Ok(Admitted {
         caller: classify_peer(tree, pid),
+        session: caller_session(tree, pid),
     })
 }
 
@@ -224,7 +268,8 @@ impl Admitted {
     /// no one else, whatever it signs in with.
     pub fn of_run(run: String) -> Admitted {
         Admitted {
-            caller: Caller::RunAgent { run },
+            caller: Caller::RunAgent { run: run.clone() },
+            session: CallerSession::Run { run },
         }
     }
 
@@ -253,8 +298,8 @@ impl Admitted {
         run_of_token: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Session, RpcError> {
         let params = read();
-        let caller = match check_initialize(&params, expected_token) {
-            Ok(()) => self.caller,
+        let (caller, session) = match check_initialize(&params, expected_token) {
+            Ok(()) => (self.caller, self.session),
             Err(refused) if refused.code == code::TOKEN_REFUSED => {
                 let given = params.token.as_deref().unwrap_or_default();
                 let Some(run) = run_of_token(given) else {
@@ -262,27 +307,37 @@ impl Admitted {
                 };
                 // The token is the run's, so this checks the version and nothing else.
                 check_initialize(&params, given)?;
-                Caller::RunAgent { run }
+                (
+                    Caller::RunAgent { run: run.clone() },
+                    CallerSession::Run { run },
+                )
             }
             Err(other) => return Err(other),
         };
         Ok(Session {
             caller,
+            session,
             defaults: params.defaults,
         })
     }
 }
 
-/// A connection that has initialized: its caller is fixed for the connection's life.
+/// A connection that has initialized: its caller and session are fixed for the connection's life.
 #[derive(Debug)]
 pub struct Session {
     caller: Caller,
+    session: CallerSession,
     defaults: bool,
 }
 
 impl Session {
     pub fn caller(&self) -> &Caller {
         &self.caller
+    }
+
+    /// The interactive session candidate read from the peer's process tree (or run token / mailbox).
+    pub fn caller_session(&self) -> &CallerSession {
+        &self.session
     }
 
     /// The connection asked for Start with defaults at `initialize`: it reads only the Default layer, the built-in
@@ -649,19 +704,41 @@ pub struct SystemProcessTree {
     desks: Arc<Desks>,
 }
 
+#[derive(Debug, Clone)]
+struct DeskEntry {
+    unique_id: u64,
+    session: Option<String>,
+}
+
 /// The processes the daemon started as Desks. Each is kept with its `p_uniqueid`, which macOS never gives to a second
 /// process, so one that gets the pid of a Desk that ended is not the Desk.
 #[derive(Debug, Default)]
-pub struct Desks(Mutex<HashMap<u32, u64>>);
+pub struct Desks(Mutex<HashMap<u32, DeskEntry>>);
 
 impl Desks {
     /// Takes the running process `pid` to be a Desk. `false` when the system does not know the pid.
     #[must_use = "a Desk that is not known is taken for a person at a terminal"]
     pub fn add(&self, pid: u32) -> bool {
+        self.add_entry(pid, None)
+    }
+
+    /// Takes the running process `pid` to be the Desk session `session`. `false` when the system does not know the pid.
+    #[must_use = "a Desk that is not known is taken for a person at a terminal"]
+    pub fn add_session(&self, pid: u32, session: &str) -> bool {
+        self.add_entry(pid, Some(session.to_string()))
+    }
+
+    fn add_entry(&self, pid: u32, session: Option<String>) -> bool {
         let Some(record) = sysproc::record_of(pid) else {
             return false;
         };
-        self.known().insert(pid, record.unique_id);
+        self.known().insert(
+            pid,
+            DeskEntry {
+                unique_id: record.unique_id,
+                session,
+            },
+        );
         true
     }
 
@@ -671,12 +748,35 @@ impl Desks {
         &self,
         start: impl FnOnce() -> Result<(T, Option<u32>), String>,
     ) -> Result<T, String> {
+        self.while_starting_entry(None, start)
+    }
+
+    /// As [`Desks::while_starting`], also recording the Desk's session id (`desk-<board>` or `desk-p-<hash>`).
+    pub fn while_starting_session<T>(
+        &self,
+        session: &str,
+        start: impl FnOnce() -> Result<(T, Option<u32>), String>,
+    ) -> Result<T, String> {
+        self.while_starting_entry(Some(session.to_string()), start)
+    }
+
+    fn while_starting_entry<T>(
+        &self,
+        session: Option<String>,
+        start: impl FnOnce() -> Result<(T, Option<u32>), String>,
+    ) -> Result<T, String> {
         let mut known = self.known();
         let (started, pid) = start()?;
         if let Some(pid) = pid {
             let record = sysproc::record_of(pid)
                 .ok_or_else(|| "the Desk ended as it started".to_string())?;
-            known.insert(pid, record.unique_id);
+            known.insert(
+                pid,
+                DeskEntry {
+                    unique_id: record.unique_id,
+                    session,
+                },
+            );
         }
         Ok(started)
     }
@@ -686,11 +786,19 @@ impl Desks {
     }
 
     pub fn has(&self, pid: u32) -> bool {
-        let known = self.known().get(&pid).copied();
+        let known = self.known().get(&pid).map(|e| e.unique_id);
         known.is_some_and(|id| sysproc::record_of(pid).is_some_and(|now| now.unique_id == id))
     }
 
-    fn known(&self) -> std::sync::MutexGuard<'_, HashMap<u32, u64>> {
+    /// The Desk session id of `pid` when it is registered and its `p_uniqueid` still matches.
+    pub fn session_of(&self, pid: u32) -> Option<String> {
+        let entry = self.known().get(&pid).cloned()?;
+        sysproc::record_of(pid)
+            .is_some_and(|now| now.unique_id == entry.unique_id)
+            .then_some(entry.session)?
+    }
+
+    fn known(&self) -> std::sync::MutexGuard<'_, HashMap<u32, DeskEntry>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -788,6 +896,10 @@ impl ProcessTree for SystemProcessTree {
         self.desks.has(pid)
     }
 
+    fn desk_session(&self, pid: u32) -> Option<String> {
+        self.desks.session_of(pid)
+    }
+
     fn is_app(&self, pid: u32) -> bool {
         let app = self.app_executable.clone().or_else(|| {
             // Read at each check, so a daemon the CLI started first knows an app that came later.
@@ -815,11 +927,13 @@ mod tests {
     fn a_process_that_got_the_pid_of_a_desk_that_ended_is_not_the_desk() {
         let desks = Desks::default();
         let pid = std::process::id();
-        assert!(desks.add(pid));
+        assert!(desks.add_session(pid, "desk-board-1"));
         assert!(desks.has(pid));
+        assert_eq!(desks.session_of(pid).as_deref(), Some("desk-board-1"));
 
-        *desks.known().get_mut(&pid).unwrap() += 1;
+        desks.known().get_mut(&pid).unwrap().unique_id += 1;
         assert!(!desks.has(pid));
+        assert_eq!(desks.session_of(pid), None);
     }
 
     #[test]

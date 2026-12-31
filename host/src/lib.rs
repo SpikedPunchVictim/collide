@@ -115,6 +115,7 @@ pub mod scratch_store;
 pub mod secret_store;
 pub mod section_view;
 pub mod session_import;
+pub mod session_queue;
 pub mod set_aside;
 pub mod settings_files;
 pub mod shim;

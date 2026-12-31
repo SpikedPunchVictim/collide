@@ -31,7 +31,10 @@ use collide_core::agent::AgentEvent;
 use collide_core::owner::{
     QueueItem, QueueListParams, QueueListResult, RunAskAcceptParams, RunAskAcceptResult,
     RunDiffParams, RunDiffResult, RunGetParams, RunGetResult, RunListParams, RunListResult,
-    RunOutputParams, RunOutputResult, RunScope, RunStartResult, RunSummary, TaskListResult,
+    RunOutputParams, RunOutputResult, RunScope, RunStartResult, RunSummary,
+    SessionQueueAddParams, SessionQueueDoneParams, SessionQueueEntry, SessionQueueEntryResult,
+    SessionQueueListParams, SessionQueueListResult, SessionQueueNextParams, SessionQueueNextResult,
+    SessionQueueStatus, TaskListResult,
 };
 use collide_core::short_id::{Lookup, resolve};
 use collide_core::state::RunState;
@@ -47,7 +50,11 @@ usage: collide runs [--live | --finished] [--json]
        collide runs <run> [show | output | diff [<path>] | wait [--timeout <secs>]] [--json]
        collide start <task>... [--workflow <pack/name>] [--profile <name>] [--budget <usd>] [--away] [--json]
        collide accept <run> [--json]
-       collide queue [<run>] [--json]";
+       collide queue [<run>] [--json]
+       collide queue add [--task <task>] [<text>...] [--json]
+       collide queue next [--json]
+       collide queue done [<id>] [--json]
+       collide queue list [--json]";
 
 /// How often `wait` asks for the run.
 const POLL: Duration = Duration::from_millis(500);
@@ -64,6 +71,10 @@ enum Asked {
     Start(Vec<String>, Value),
     Accept(String),
     Queue(Option<String>),
+    SessionQueueAdd { task: Option<String>, text: String },
+    SessionQueueNext,
+    SessionQueueDone(Option<String>),
+    SessionQueueList,
 }
 
 /// Takes `flag` out of `words`; true when it was there.
@@ -95,16 +106,72 @@ fn parse(word: &str, args: &[String]) -> Result<(Asked, bool), String> {
             [run] => Asked::Accept(run.clone()),
             _ => return Err("name one run".to_string()),
         },
-        "queue" => match &words[..] {
-            [] => Asked::Queue(None),
-            [run] => Asked::Queue(Some(run.clone())),
-            _ => return Err("name one run, or none".to_string()),
-        },
+        "queue" => parse_queue(&mut words)?,
         _ => parse_runs(&mut words)?,
     };
     match words.iter().find(|word| word.starts_with("--")) {
         Some(option) => Err(format!("unknown option `{option}`")),
         None => Ok((asked, as_json)),
+    }
+}
+
+fn parse_queue(words: &mut Vec<String>) -> Result<Asked, String> {
+    let Some(first) = words.first().cloned() else {
+        return Ok(Asked::Queue(None));
+    };
+    match first.as_str() {
+        "add" => {
+            words.remove(0);
+            let task = take_value(words, "--task")?
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if let Some(option) = words.iter().find(|word| word.starts_with("--")) {
+                return Err(format!("unknown option `{option}`"));
+            }
+            let text = words.join(" ").trim().to_string();
+            if task.is_none() && text.is_empty() {
+                return Err("give --task <task> or text for the entry".to_string());
+            }
+            words.clear();
+            Ok(Asked::SessionQueueAdd { task, text })
+        }
+        "next" => {
+            words.remove(0);
+            if let Some(option) = words.iter().find(|word| word.starts_with("--")) {
+                return Err(format!("unknown option `{option}`"));
+            }
+            if !words.is_empty() {
+                return Err("queue next takes no session or extra arguments".to_string());
+            }
+            Ok(Asked::SessionQueueNext)
+        }
+        "done" => {
+            words.remove(0);
+            if let Some(option) = words.iter().find(|word| word.starts_with("--")) {
+                return Err(format!("unknown option `{option}`"));
+            }
+            let id = match &words[..] {
+                [] => None,
+                [id] => Some(id.clone()),
+                _ => return Err("queue done takes at most one entry id".to_string()),
+            };
+            words.clear();
+            Ok(Asked::SessionQueueDone(id))
+        }
+        "list" => {
+            words.remove(0);
+            if let Some(option) = words.iter().find(|word| word.starts_with("--")) {
+                return Err(format!("unknown option `{option}`"));
+            }
+            if !words.is_empty() {
+                return Err("queue list takes no session or extra arguments".to_string());
+            }
+            Ok(Asked::SessionQueueList)
+        }
+        _ => match &words[..] {
+            [run] => Ok(Asked::Queue(Some(run.clone()))),
+            _ => Err("name one run, or use add, next, done, or list".to_string()),
+        },
     }
 }
 
@@ -319,6 +386,45 @@ fn queue_text(items: &[QueueItem]) -> String {
         .collect()
 }
 
+fn session_queue_status_word(status: SessionQueueStatus) -> &'static str {
+    match status {
+        SessionQueueStatus::Queued => "queued",
+        SessionQueueStatus::InProgress => "in progress",
+        SessionQueueStatus::Done => "done",
+    }
+}
+
+fn session_queue_entry_line(entry: &SessionQueueEntry) -> String {
+    let task = entry.task.as_deref().unwrap_or("-");
+    let text = one_line(&entry.text);
+    if text.is_empty() {
+        format!(
+            "{}  {}  {}\n",
+            entry.id,
+            session_queue_status_word(entry.status),
+            one_line(task)
+        )
+    } else {
+        format!(
+            "{}  {}  {}  {text}\n",
+            entry.id,
+            session_queue_status_word(entry.status),
+            one_line(task)
+        )
+    }
+}
+
+fn session_queue_list_text(listed: &SessionQueueListResult) -> String {
+    if listed.entries.is_empty() {
+        return "session queue is empty\n".to_string();
+    }
+    listed
+        .entries
+        .iter()
+        .map(session_queue_entry_line)
+        .collect()
+}
+
 /// Every entry of every phase of `run`, a page at a time.
 fn output(session: &mut Session, run: &str) -> Result<(), Failed> {
     let phases = session.get(run)?.summary.phases;
@@ -522,6 +628,29 @@ fn answer(session: &mut Session, board: Option<String>, asked: Asked) -> Result<
             let listed = session.queue(board, run)?;
             session.print(&listed, |listed| queue_text(&listed.items));
         }
+        Asked::SessionQueueAdd { task, text } => {
+            let result: SessionQueueEntryResult =
+                session.call("session_queue.add", &SessionQueueAddParams { task, text })?;
+            session.print(&result, |result| session_queue_entry_line(&result.entry));
+        }
+        Asked::SessionQueueNext => {
+            let result: SessionQueueNextResult =
+                session.call("session_queue.next", &SessionQueueNextParams {})?;
+            session.print(&result, |result| match &result.entry {
+                Some(entry) => session_queue_entry_line(entry),
+                None => "session queue is empty\n".to_string(),
+            });
+        }
+        Asked::SessionQueueDone(id) => {
+            let result: SessionQueueEntryResult =
+                session.call("session_queue.done", &SessionQueueDoneParams { id })?;
+            session.print(&result, |result| session_queue_entry_line(&result.entry));
+        }
+        Asked::SessionQueueList => {
+            let result: SessionQueueListResult =
+                session.call("session_queue.list", &SessionQueueListParams {})?;
+            session.print(&result, session_queue_list_text);
+        }
     }
     Ok(exit::OK)
 }
@@ -641,6 +770,56 @@ mod tests {
             ("accept", &["a", "b"]),
         ] {
             assert!(read(word, words).is_err(), "{word} {words:?}");
+        }
+    }
+
+    #[test]
+    fn the_session_queue_forms_are_read_and_cannot_name_a_session() {
+        assert_eq!(
+            read("queue", &["add", "--task", "plan:ts-1", "do", "it"]),
+            Ok((
+                Asked::SessionQueueAdd {
+                    task: Some("plan:ts-1".into()),
+                    text: "do it".into(),
+                },
+                false
+            ))
+        );
+        assert_eq!(
+            read("queue", &["add", "just text", "--json"]),
+            Ok((
+                Asked::SessionQueueAdd {
+                    task: None,
+                    text: "just text".into(),
+                },
+                true
+            ))
+        );
+        assert_eq!(read("queue", &["next"]), Ok((Asked::SessionQueueNext, false)));
+        assert_eq!(
+            read("queue", &["done"]),
+            Ok((Asked::SessionQueueDone(None), false))
+        );
+        assert_eq!(
+            read("queue", &["done", "sq-4", "--json"]),
+            Ok((Asked::SessionQueueDone(Some("sq-4".into())), true))
+        );
+        assert_eq!(
+            read("queue", &["list", "--json"]),
+            Ok((Asked::SessionQueueList, true))
+        );
+        for bad in [
+            &["add"][..],
+            &["add", "--task"][..],
+            &["add", "--session", "desk-1", "hi"][..],
+            &["next", "--session", "desk-1"][..],
+            &["next", "desk-1"][..],
+            &["done", "--session", "desk-1"][..],
+            &["done", "sq-1", "sq-2"][..],
+            &["list", "--session", "desk-1"][..],
+            &["list", "desk-1"][..],
+        ] {
+            assert!(read("queue", bad).is_err(), "queue {bad:?}");
         }
     }
 

@@ -85,7 +85,7 @@ pub const COMMANDS: [Command; 21] = [
     },
     Command {
         name: "queue",
-        summary: "list what waits for a person, who answers in the app",
+        summary: "list what waits for a person, or manage the caller's interactive session queue (`add`, `next`, `done`, `list`)",
         build: Build::Built,
     },
     Command {

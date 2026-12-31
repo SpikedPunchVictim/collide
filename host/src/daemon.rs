@@ -117,7 +117,8 @@ use crate::ask_runner::{
 use crate::ask_test;
 use crate::ask_usage;
 use crate::auth::{
-    self, Admitted, Caller, Desks, ProcessTree, Session, StdFs, SystemProcessTree, UnixPeer,
+    self, Admitted, Caller, CallerSession, Desks, ProcessTree, Session, StdFs, SystemProcessTree,
+    UnixPeer,
     Verdict,
 };
 use crate::base_env::{BaseEnvironment, CaptureOptions, CaptureSessions, EnvSource};
@@ -241,6 +242,8 @@ use collide_core::owner::{
     RunRewindParams, RunQuestion, RunQuestionKind, RunScope, RunSeenChanged, RunSeenGetParams, RunSeenResult, RunSeenSetParams,
     RunStartFileParams, RunStartParams, RunStartResult, RunStopParams, RunStopResult, RunSummary,
     RunTakeOverParams, RunTakeOverResult, RunTerminalInputParams, RunTerminalResizeParams,
+    SessionQueueAddParams, SessionQueueDoneParams, SessionQueueEntryResult,
+    SessionQueueListParams, SessionQueueListResult, SessionQueueNextParams, SessionQueueNextResult,
     StoreHealth, Survivor, TASK_BODIES_MAX, TaskApplyParams, TaskApplyResult, TaskBodiesParams,
     TaskBodiesResult, TaskBody, TaskChangesParams, TaskChangesResult, TaskCreateParams,
     TaskDeleteSnapshotParams, TaskDiffParams, TaskDiffResult, TaskGetParams, TaskGetResult,
@@ -3929,6 +3932,10 @@ fn call(
         Method::RunGet => run_get(shared, params),
         Method::QueueList => queue_list(shared, params),
         Method::QueueAnswer => queue_answer(shared, session, params),
+        Method::SessionQueueAdd => session_queue_add(shared, session, params),
+        Method::SessionQueueNext => session_queue_next(shared, session, params),
+        Method::SessionQueueDone => session_queue_done(shared, session, params),
+        Method::SessionQueueList => session_queue_list(shared, session, params),
         Method::RunRevokeHost => run_revoke_host(shared, session, params),
         Method::RunRewind => run_rewind(shared, session, params),
         Method::RunPause => run_pause(shared, session, params, true),
@@ -5500,6 +5507,113 @@ fn run_get(shared: &Shared, params: &serde_json::Value) -> Result<serde_json::Va
         annotations: Vec::new(),
     };
     Ok(serde_json::to_value(result).expect("a result is JSON"))
+}
+
+fn resolve_caller_session(shared: &Shared, session: &Session) -> Result<String, RpcError> {
+    match session.caller_session() {
+        CallerSession::Desk { session } => Ok(session.clone()),
+        CallerSession::Run { run } => match shared.file_runs.run_mode(run) {
+            Some(collide_core::owner::RunMode::Interactive) => Ok(run.clone()),
+            Some(collide_core::owner::RunMode::Headless) => Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!(
+                    "run {run} is a workflow run, not an interactive session; only the Desk, a planning session, or a New session has a session queue"
+                ),
+            )),
+            None => Err(RpcError::new(
+                code::NOT_PERMITTED,
+                format!(
+                    "run {run} is not a live interactive session; only the Desk, a planning session, or a New session has a session queue"
+                ),
+            )),
+        },
+        CallerSession::UnknownDesk => Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "the Desk session could not be identified from its process tree",
+        )),
+        CallerSession::None => Err(RpcError::new(
+            code::NOT_PERMITTED,
+            "session queue commands must run inside an interactive session (the Desk, a planning session, or a New session)",
+        )),
+    }
+}
+
+fn session_queue_rpc_error(error: crate::session_queue::SessionQueueError) -> RpcError {
+    use crate::session_queue::SessionQueueError;
+    let code = match error {
+        SessionQueueError::Invalid(_) => code::INVALID_PARAMS,
+        SessionQueueError::NotFound(_) => code::NOT_FOUND,
+        SessionQueueError::Conflict(_) => code::CONFLICT,
+        SessionQueueError::Store(_) => code::INTERNAL_ERROR,
+    };
+    RpcError::new(code, error.to_string())
+}
+
+fn session_queue_now_ms(shared: &Shared) -> u64 {
+    shared.clocks.read(Clock::Wall).nanos / 1_000_000
+}
+
+fn session_queue_add(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: SessionQueueAddParams = read_params("session_queue.add", params)?;
+    let owner = resolve_caller_session(shared, session)?;
+    let queue = crate::session_queue::SessionQueue::new(shared.store.clone());
+    let entry = queue
+        .add(
+            &owner,
+            params.task.as_deref(),
+            &params.text,
+            session_queue_now_ms(shared),
+        )
+        .map_err(session_queue_rpc_error)?;
+    Ok(serde_json::to_value(SessionQueueEntryResult { entry }).expect("a result is JSON"))
+}
+
+fn session_queue_next(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let _: SessionQueueNextParams = read_params("session_queue.next", params)?;
+    let owner = resolve_caller_session(shared, session)?;
+    let queue = crate::session_queue::SessionQueue::new(shared.store.clone());
+    let entry = queue
+        .next(&owner, session_queue_now_ms(shared))
+        .map_err(session_queue_rpc_error)?;
+    Ok(serde_json::to_value(SessionQueueNextResult { entry }).expect("a result is JSON"))
+}
+
+fn session_queue_done(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let params: SessionQueueDoneParams = read_params("session_queue.done", params)?;
+    let owner = resolve_caller_session(shared, session)?;
+    let queue = crate::session_queue::SessionQueue::new(shared.store.clone());
+    let entry = queue
+        .done(&owner, params.id.as_deref(), session_queue_now_ms(shared))
+        .map_err(session_queue_rpc_error)?;
+    Ok(serde_json::to_value(SessionQueueEntryResult { entry }).expect("a result is JSON"))
+}
+
+fn session_queue_list(
+    shared: &Shared,
+    session: &Session,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, RpcError> {
+    let _: SessionQueueListParams = read_params("session_queue.list", params)?;
+    let owner = resolve_caller_session(shared, session)?;
+    let queue = crate::session_queue::SessionQueue::new(shared.store.clone());
+    let entries = queue.list(&owner).map_err(session_queue_rpc_error)?;
+    Ok(serde_json::to_value(SessionQueueListResult {
+        session: owner,
+        entries,
+    })
+    .expect("a result is JSON"))
 }
 
 /// `queue.list`: the Queue items the daemon holds, so far those of a paused file-task run, by run and kind.
