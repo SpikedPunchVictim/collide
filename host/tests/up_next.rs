@@ -1650,3 +1650,178 @@ fn skipping_or_removing_paused_group_entry_prevents_group_advance_from_launching
         );
     }
 }
+
+#[test]
+fn group_advance_skips_paused_up_next_groups_and_still_advances_standalone_groups() {
+    let fixture = runnable_setup();
+    let board = fixture.board();
+    let mut client = fixture.client();
+    let svc = UpNext::new(fixture.daemon.store());
+
+    let task_stopped = create_scratch_task(&fixture, "paused group stopped member");
+    let task_pending = create_scratch_task(&fixture, "paused group pending member");
+    let task_overlap = create_scratch_task(&fixture, "same paused board overlap member");
+    let task_standalone = create_scratch_task(&fixture, "standalone group member");
+
+    let e_paused: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec![task_stopped.clone(), task_pending.clone()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    let e_overlap: UpNextEntryResult = client
+        .call(
+            "up_next.add",
+            &UpNextAddParams {
+                board: board.clone(),
+                tasks: vec![task_overlap.clone()],
+                kind: Some(UpNextKind::Group),
+                label: None,
+                blocked_by: vec![],
+                mode: None,
+                workflow: None,
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+
+    let mut paused_state = GroupState::plan(
+        vec![
+            GroupTask {
+                key: task_stopped.clone(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+            GroupTask {
+                key: task_pending.clone(),
+                status: "ready".into(),
+                blocked_by: vec![],
+            },
+        ],
+        1,
+    )
+    .unwrap();
+    paused_state.mark_running(&task_stopped, "run-paused-stop".into());
+    record_run_transition(&fixture, "run-paused-stop", None, RunState::Running {});
+    record_run_transition(
+        &fixture,
+        "run-paused-stop",
+        Some(RunState::Running {}),
+        RunState::Stopped {},
+    );
+
+    let overlap_state = GroupState::plan(
+        vec![GroupTask {
+            key: task_overlap.clone(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+
+    let standalone_state = GroupState::plan(
+        vec![GroupTask {
+            key: task_standalone.clone(),
+            status: "ready".into(),
+            blocked_by: vec![],
+        }],
+        1,
+    )
+    .unwrap();
+
+    write_groups(
+        &fixture,
+        &[
+            serde_json::json!({
+                "id": "grp-paused",
+                "board": board,
+                "state": paused_state,
+            }),
+            serde_json::json!({
+                "id": "grp-overlap",
+                "board": board,
+                "state": overlap_state,
+            }),
+            serde_json::json!({
+                "id": "grp-standalone",
+                "board": board,
+                "state": standalone_state,
+            }),
+        ],
+    );
+    svc.mark_running(&board, &e_paused.entry.id, None, Some("grp-paused"), 10)
+        .unwrap();
+    svc.mark_running(&board, &e_overlap.entry.id, None, Some("grp-overlap"), 11)
+        .unwrap();
+
+    // up_next.advance pauses the board because run-paused-stop stopped, leaving task_pending and
+    // task_overlap Pending in groups.json.
+    let paused_list: UpNextListResult = client
+        .call(
+            "up_next.advance",
+            &UpNextAdvanceParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(paused_list.list.paused);
+    assert_eq!(
+        paused_list.list.paused_entry.as_deref(),
+        Some(e_paused.entry.id.as_str())
+    );
+
+    // Calling group.advance while paused must not launch pending tasks from either Up next group,
+    // while still advancing the unrelated standalone group.
+    let advanced: GroupListResult = client
+        .call("group.advance", &GroupListParams {}, Some(ANSWER))
+        .unwrap();
+    let by_id: BTreeMap<_, _> = advanced.groups.iter().map(|g| (g.id.as_str(), g)).collect();
+    assert_eq!(
+        by_id["grp-paused"].states.get(&task_pending),
+        Some(&GroupItemStateWire::Pending)
+    );
+    assert_eq!(
+        by_id["grp-overlap"].states.get(&task_overlap),
+        Some(&GroupItemStateWire::Pending)
+    );
+    let standalone_run = match by_id["grp-standalone"].states.get(&task_standalone) {
+        Some(GroupItemStateWire::Running { run }) => run.clone(),
+        other => panic!("expected standalone task to launch, got {other:?}"),
+    };
+
+    // The Up next list remains paused until the person acts.
+    let still_paused: UpNextListResult = client
+        .call(
+            "up_next.list",
+            &UpNextListParams {
+                board: board.clone(),
+            },
+            Some(ANSWER),
+        )
+        .unwrap();
+    assert!(still_paused.list.paused);
+    assert_eq!(
+        still_paused.list.paused_entry.as_deref(),
+        Some(e_paused.entry.id.as_str())
+    );
+
+    let _ = client.call::<_, serde_json::Value>(
+        "run.stop",
+        &RunStopParams {
+            run: standalone_run,
+            grace_secs: None,
+        },
+        Some(ANSWER),
+    );
+}

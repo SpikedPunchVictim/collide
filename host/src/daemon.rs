@@ -7527,6 +7527,21 @@ fn group_advance(
         .group_advance_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    // Skip any group referenced by a paused Up next list (including other running groups on the same
+    // paused board in overlap mode) so group.advance never launches pending tasks while the list is paused.
+    let paused_group_ids: std::collections::BTreeSet<String> = shared
+        .store
+        .up_next_paused_lists(None)
+        .map_err(|err| {
+            RpcError::new(
+                code::INTERNAL_ERROR,
+                format!("loading paused Up next lists: {err}"),
+            )
+        })?
+        .into_iter()
+        .flat_map(|list| list.entries)
+        .filter_map(|entry| entry.group_id)
+        .collect();
     let path = shared.paths.runs_dir.with_file_name("groups.json");
     let from_desk = matches!(session.caller(), Caller::Desk);
 
@@ -7552,6 +7567,9 @@ fn group_advance(
         let mut groups: Vec<PersistedGroup> =
             load_json_or_err(&path).map_err(|err| RpcError::new(code::INTERNAL_ERROR, err))?;
         for group in &mut groups {
+            if paused_group_ids.contains(&group.id) {
+                continue;
+            }
             let root = board_root(shared, &group.board).ok();
             if reconcile_group_running(shared, root.as_deref(), &discarded, group) {
                 initial_changed = true;
