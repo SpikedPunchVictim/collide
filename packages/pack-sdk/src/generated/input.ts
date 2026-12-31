@@ -1157,6 +1157,7 @@ export type QueueKind =
   | 'source_check'
   | 'status_check'
   | 'questions_keep'
+  | 'up_next_paused'
 /**
  * What an answer is, as a tag. A Queue item lists the kinds it takes in `answers`.
  */
@@ -1494,6 +1495,22 @@ export type ToolContent = {
   type: 'text'
 }
 /**
+ * Whether an Up next entry is a single task or a group of tasks (0.11, Up next; ts-0469-gy).
+ */
+export type UpNextKind = 'task' | 'group'
+/**
+ * How a group entry in Up next runs (0.11, Up next; revision 25; ts-0469-gy).
+ */
+export type UpNextGroupMode = 'per_task' | 'whole' | 'tested'
+/**
+ * Who added an entry to a board's Up next list (0.11, Up next; revision 25; ts-0469-gy).
+ */
+export type UpNextAddedBy = 'person' | 'autopilot' | 'agent'
+/**
+ * Current state of one Up next entry (0.11, Up next; ts-0469-gy).
+ */
+export type UpNextStatus = 'pending' | 'running' | 'landed' | 'paused' | 'skipped'
+/**
  * `workspace.clear` result: cleared, or refused with the reason.
  */
 export type WorkspaceClearResult =
@@ -1804,6 +1821,16 @@ export interface Schemas {
   UiToolsStatusResult?: UiToolsStatusResult
   UiToolsTokenParams?: UiToolsTokenParams
   UiToolsTokenResult?: UiToolsTokenResult
+  UpNextAddParams?: UpNextAddParams
+  UpNextAdvanceParams?: UpNextAdvanceParams
+  UpNextEntryResult?: UpNextEntryResult
+  UpNextListParams?: UpNextListParams
+  UpNextListResult?: UpNextListResult
+  UpNextMoveParams?: UpNextMoveParams
+  UpNextRemoveParams?: UpNextRemoveParams
+  UpNextResumeParams?: UpNextResumeParams
+  UpNextSetOptionsParams?: UpNextSetOptionsParams
+  UpNextSkipParams?: UpNextSkipParams
   Usage?: Usage
   UsageQueryParams?: UsageQueryParams
   UsageQueryResult?: UsageQueryResult
@@ -7325,6 +7352,116 @@ export interface UiToolsTokenResult {
    * ([`UiToolsStatusResult::problem`]).
    */
   url?: string | null
+}
+/**
+ * `up_next.add` params (0.11, Up next; ts-0469-gy). The daemon records who added the entry from the connection.
+ */
+export interface UpNextAddParams {
+  blocked_by?: string[]
+  board: string
+  kind?: UpNextKind | null
+  label?: string | null
+  mode?: UpNextGroupMode | null
+  tasks: string[]
+  workflow?: string | null
+}
+/**
+ * `up_next.advance` params (0.11, Up next; ts-0469-gy): reconciles running entries and starts ready ones.
+ */
+export interface UpNextAdvanceParams {
+  board: string
+}
+/**
+ * Result for `up_next.add`.
+ */
+export interface UpNextEntryResult {
+  entry: UpNextEntry
+}
+/**
+ * One entry in a board's daemon-held Up next list (0.11, Up next; revision 21; ts-0469-gy).
+ */
+export interface UpNextEntry {
+  added_by: UpNextAddedBy
+  blocked_by?: string[]
+  board: string
+  created_ms: number
+  group_id?: string | null
+  id: string
+  kind: UpNextKind
+  label?: string | null
+  merge_commit?: string | null
+  mode?: UpNextGroupMode | null
+  pause_reason?: string | null
+  position: number
+  run_id?: string | null
+  status: UpNextStatus
+  tasks: string[]
+  updated_ms: number
+  workflow?: string | null
+}
+/**
+ * `up_next.list` params (0.11, Up next; ts-0469-gy).
+ */
+export interface UpNextListParams {
+  board: string
+}
+/**
+ * Result for `up_next.list`, `up_next.move`, `up_next.remove`, `up_next.set_options`, `up_next.resume`,
+ * `up_next.skip`, and `up_next.advance`.
+ */
+export interface UpNextListResult {
+  list: UpNextList
+}
+/**
+ * Full state of one board's Up next list (0.11, Up next; ts-0469-gy).
+ */
+export interface UpNextList {
+  board: string
+  cap: number
+  entries: UpNextEntry[]
+  overlap: boolean
+  paused: boolean
+  paused_entry?: string | null
+  paused_reason?: string | null
+  paused_run?: string | null
+  paused_since_ms?: number | null
+}
+/**
+ * `up_next.move` params (0.11, Up next; ts-0469-gy): moves a pending entry to 0-based `position`.
+ */
+export interface UpNextMoveParams {
+  board: string
+  id: string
+  position: number
+}
+/**
+ * `up_next.remove` params (0.11, Up next; ts-0469-gy). Removes a pending or paused entry.
+ */
+export interface UpNextRemoveParams {
+  board: string
+  id: string
+}
+/**
+ * `up_next.resume` params (0.11, Up next; ts-0469-gy): clears the pause and puts the paused entry back to pending.
+ */
+export interface UpNextResumeParams {
+  board: string
+  id?: string | null
+}
+/**
+ * `up_next.set_options` params (0.11, Up next; ts-0469-gy): toggles independent entry overlap and/or sets the cap.
+ */
+export interface UpNextSetOptionsParams {
+  board: string
+  cap?: number | null
+  overlap?: boolean | null
+}
+/**
+ * `up_next.skip` params (0.11, Up next; ts-0469-gy): clears the pause and marks the paused entry skipped.
+ */
+export interface UpNextSkipParams {
+  board: string
+  id?: string | null
 }
 /**
  * `run.usage` params (ts-0562-us): every project's usage, or only what was recorded at or after `since_ms`.

@@ -688,6 +688,46 @@ fn samples() -> Vec<(Method, Value, Value)> {
             json!({ "session": "desk-board-1", "entries": [{ "id": "sq-1", "session": "desk-board-1", "position": 1, "task": "plan:ts-0463-jg", "text": "check store", "status": "done", "created_ms": 1, "updated_ms": 3 }] }),
         ),
         (
+            Method::UpNextAdd,
+            json!({ "board": "b-1", "tasks": ["plan:ts-1"] }),
+            json!({ "entry": { "id": "un-1", "board": "b-1", "position": 0, "kind": "task", "tasks": ["plan:ts-1"], "added_by": "person", "status": "pending", "created_ms": 1, "updated_ms": 1 } }),
+        ),
+        (
+            Method::UpNextList,
+            json!({ "board": "b-1" }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextMove,
+            json!({ "board": "b-1", "id": "un-1", "position": 0 }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextRemove,
+            json!({ "board": "b-1", "id": "un-1" }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextSetOptions,
+            json!({ "board": "b-1", "overlap": true, "cap": 3 }),
+            json!({ "list": { "board": "b-1", "overlap": true, "cap": 3, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextResume,
+            json!({ "board": "b-1" }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextSkip,
+            json!({ "board": "b-1" }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
+            Method::UpNextAdvance,
+            json!({ "board": "b-1" }),
+            json!({ "list": { "board": "b-1", "overlap": false, "cap": 2, "paused": false, "entries": [] } }),
+        ),
+        (
             Method::WorkspaceList,
             json!({ "board": "bd-1" }),
             json!({ "workspaces": [workspace()] }),

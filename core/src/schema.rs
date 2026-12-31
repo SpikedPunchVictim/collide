@@ -343,6 +343,16 @@ pub fn registry() -> Registry {
     registry.add::<owner::SessionQueueEntryResult>();
     registry.add::<owner::SessionQueueNextResult>();
     registry.add::<owner::SessionQueueListResult>();
+    registry.add::<owner::UpNextAddParams>();
+    registry.add::<owner::UpNextListParams>();
+    registry.add::<owner::UpNextMoveParams>();
+    registry.add::<owner::UpNextRemoveParams>();
+    registry.add::<owner::UpNextSetOptionsParams>();
+    registry.add::<owner::UpNextResumeParams>();
+    registry.add::<owner::UpNextSkipParams>();
+    registry.add::<owner::UpNextAdvanceParams>();
+    registry.add::<owner::UpNextEntryResult>();
+    registry.add::<owner::UpNextListResult>();
     registry.add::<owner::DeskOpenParams>();
     registry.add::<owner::PlanOpenParams>();
     registry.add::<owner::DeskOpenResult>();

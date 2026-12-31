@@ -194,6 +194,7 @@ pub fn queue_kind_label(kind: QueueKind) -> &'static str {
         QueueKind::SourceCheck => "Source check",
         QueueKind::StatusCheck => "Status check",
         QueueKind::QuestionsKeep => "Where to keep questions",
+        QueueKind::UpNextPaused => "Up next paused",
     }
 }
 
@@ -221,7 +222,8 @@ pub fn notification_kind_for_queue(kind: QueueKind) -> NotificationEventKind {
         | QueueKind::NetworkHost
         | QueueKind::SourceCheck
         | QueueKind::StatusCheck
-        | QueueKind::QuestionsKeep => NotificationEventKind::NeedsHumanInput,
+        | QueueKind::QuestionsKeep
+        | QueueKind::UpNextPaused => NotificationEventKind::NeedsHumanInput,
     }
 }
 

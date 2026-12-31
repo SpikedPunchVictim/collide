@@ -61,6 +61,7 @@ export const QUEUE_KIND_WORDS: Record<QueueKind, string> = {
   source_check: 'Source unreachable',
   status_check: 'Status not mapped',
   questions_keep: 'Where to keep questions',
+  up_next_paused: 'Up next paused',
 }
 
 export const ANSWER_WORDS: Record<AnswerKind, string> = {
