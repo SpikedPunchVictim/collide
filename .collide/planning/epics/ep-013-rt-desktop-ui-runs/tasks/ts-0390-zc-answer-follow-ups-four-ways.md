@@ -1,7 +1,7 @@
 ---
 id: ts-0390-zc
 kind: task
-status: ready
+status: active
 title: "Answer a run's follow-ups with Keep, Fold, Carry or Dismiss"
 owners: []
 links:
