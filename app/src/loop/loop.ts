@@ -846,7 +846,9 @@ class LoopController implements Loop {
   }
 
   async resolveFollowUpQuestion(key: string, choice: string): Promise<string | null> {
-    const found = this.state.followUps.find((each) => each.key === key && isOpenFollowUp(each))
+    const found = this.state.followUps.find(
+      (each) => each.key === key && each.where !== 'branch' && isOpenFollowUp(each),
+    )
     if (found === undefined || this.state.sending) return null
     const board = this.state.followed?.board ?? null
     if (board === null) return 'Collide does not know which board this run is on.'

@@ -817,7 +817,7 @@ function FollowUpRow({
           </Button>
         </form>
       ) : null}
-      {isQuestion && isOpen && actions.resolveFollowUpQuestion !== undefined ? (
+      {isQuestion && isOpen && each.where !== 'branch' && actions.resolveFollowUpQuestion !== undefined ? (
         <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-2 text-sm">
           {each.options !== undefined && each.options.length > 0 ? (
             <div className="flex flex-wrap gap-2">

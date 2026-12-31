@@ -777,6 +777,43 @@ describe('loop controller Task flow operations', () => {
       decision: 'File',
     })
   })
+
+  test('resolveFollowUpQuestion ignores branch-added questions and still resolves kept open questions', async () => {
+    const branchQuestion = task('plan:qu-0306-ff', 'Branch question', 'open', 'ready', {
+      checkout: '/tmp/work/r-1',
+      kind: 'question',
+      path: '.collide/planning/epics/ep-006-wq-task-board/questions/qu-0306-ff.md',
+      body: '## Question\n\nAdded on branch.\n',
+      fields: { options: ['A', 'B'], recommended: 'A' },
+      version: 'v-branch-q',
+    })
+    const keptQuestion = task('plan:qu-0307-gg', 'Kept open question', 'open', 'ready', {
+      kind: 'question',
+      path: '.collide/planning/epics/ep-006-wq-task-board/questions/qu-0307-gg.md',
+      body: '## Question\n\nAlready shared.\n',
+      fields: { run: 'r-1', options: ['One', 'Two'], recommended: 'One' },
+      version: 'v-kept-q',
+    })
+    const { world, loop } = await openPlanReview([branchQuestion, keptQuestion])
+    world.diffs.set('r-1', diff([
+      { path: '.collide/planning/epics/ep-006-wq-task-board/questions/qu-0306-ff.md', status: 'added', additions: 4, deletions: 0 },
+    ]))
+    await loop.open()
+    await loop.idle()
+
+    expect(loop.getState().followUps.find((each) => each.id === 'qu-0306-ff')?.where).toBe('branch')
+    expect(await loop.resolveFollowUpQuestion('plan:qu-0306-ff', 'A')).toBeNull()
+    expect(world.callsTo('task.apply')).toEqual([])
+
+    expect(loop.getState().followUps.find((each) => each.id === 'qu-0307-gg')?.where).toBe('kept')
+    expect(await loop.resolveFollowUpQuestion('plan:qu-0307-gg', 'One')).toBeNull()
+    expect(world.callsTo('task.apply')).toEqual([
+      {
+        board: 'b-alpha',
+        apply: { op: 'resolve', id: 'plan:qu-0307-gg', version: 'v-kept-q', args: { choice: 'One' } },
+      },
+    ])
+  })
 })
 
 describe('Queue review follow-ups view', () => {
@@ -843,6 +880,23 @@ describe('Queue review follow-ups view', () => {
     expect(formatQuestionReprompt(answered, 'File')).toBe(
       'Answer to question qu-0305-ee (Which backend?): File',
     )
+  })
+
+  test('does not render answer controls for open branch-added questions, but does for kept open questions', () => {
+    const branchHtml = render([
+      privateQuestion('qu-0306-ff', 'Branch question', { where: 'branch' }),
+    ])
+    expect(branchHtml).toContain('Comes with Accept')
+    expect(branchHtml).not.toContain('Take recommendation')
+    expect(branchHtml).not.toContain('Send answer')
+    expect(branchHtml).not.toContain('Write your own answer')
+
+    const keptHtml = render([
+      privateQuestion('qu-0307-gg', 'Kept open question', { where: 'kept' }),
+    ])
+    expect(keptHtml).toContain('Take recommendation')
+    expect(keptHtml).toContain('File (Recommended)')
+    expect(keptHtml).toContain('Send answer')
   })
 })
 
