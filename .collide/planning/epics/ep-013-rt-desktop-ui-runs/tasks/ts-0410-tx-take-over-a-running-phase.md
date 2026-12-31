@@ -1,7 +1,7 @@
 ---
 id: ts-0410-tx
 kind: task
-status: active
+status: review
 title: "Take over a running phase in a terminal"
 owners: []
 links:
